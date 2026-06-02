@@ -11,7 +11,7 @@
 #   INSTALL_VERBOSE=1              verbose output
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/Sahaj-Tech-ltd/overkill/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Sahaj-Tech-ltd/overkill/main/prod/install.sh | sh
 #   sh install.sh
 
 set -eu
@@ -43,7 +43,7 @@ detect_platform() {
         Darwin) os=darwin ;;
         MINGW*|MSYS*|CYGWIN*)
             die "Native Windows detected. Use the PowerShell installer instead:
-  irm https://raw.githubusercontent.com/Sahaj-Tech-ltd/overkill/main/install.ps1 | iex
+  irm https://raw.githubusercontent.com/Sahaj-Tech-ltd/overkill/main/prod/install.ps1 | iex
 Or use WSL with this installer, or build from source: 'go install ${GO_PKG}@latest'."
             ;;
         *) die "unsupported OS: $uname_s" ;;
