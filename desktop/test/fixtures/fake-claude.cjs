@@ -51,6 +51,14 @@ if (args.includes('--input-format')) {
           out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue;
         }
         const text = content;
+        if (/slow/.test(text)) {
+          setTimeout(() => {
+            out({type: 'assistant', message: {content: [{type: 'text', text: `done: ${text}`}]}});
+            out({type: 'rate_limit_event', rate_limit_info: {status: 'allowed', resetsAt: 1900000000, rateLimitType: 'seven_day', unifiedWindows: {five_hour: {utilization: 0.12, resetsAt: 1890000000, status: 'allowed'}, seven_day: {utilization: 0.69, resetsAt: 1900000000, status: 'allowed'}}}});
+            out({type: 'result', subtype: 'success', is_error: false, result: `done: ${text}`, total_cost_usd: 0, duration_ms: 1});
+          }, 300);
+          continue;
+        }
         if (/edit files/.test(text)) {
           fs.writeFileSync('a.txt', 'one\ntwo\n'); fs.writeFileSync('new.txt', 'fresh\n'); fs.rmSync('gone.txt', {force: true}); fs.writeFileSync('ignored.log', 'noise');
           out({type: 'assistant', message: {content: [{type: 'text', text: 'edited'}]}});

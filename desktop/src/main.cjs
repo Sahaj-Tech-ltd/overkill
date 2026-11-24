@@ -101,7 +101,7 @@ else {
         return image.resize({width: Math.min(240, image.getSize().width)}).toDataURL();
       }}),
       undoChanges: input => hub.undoChanges({id: input?.id, force: input?.force === true}),
-      send: input => hub.send(input), interrupt: id => hub.interrupt(id), options: id => hub.sessionOptions(id), configure: input => hub.configure(input), decide: input => hub.decide(input), close: id => hub.closeSession(id),
+      send: input => hub.send(input), unqueue: input => hub.unqueue({session: input?.session, id: input?.id, steer: input?.steer === true}), interrupt: id => hub.interrupt(id), options: id => hub.sessionOptions(id), configure: input => hub.configure(input), decide: input => hub.decide(input), close: id => hub.closeSession(id),
       review: input => hub.review(input), findings: input => hub.sendFindings(input), autoReview: value => hub.setAutoReview(value),
       workspace: () => workspace,
     };

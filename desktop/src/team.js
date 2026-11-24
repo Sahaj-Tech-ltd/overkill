@@ -561,11 +561,16 @@
       el('label', {for: textarea.id, class: 'sr-only', text: `Message to ${s.info.account}`}), textarea,
       el('div', {class: 'composer-actions'},
         el('div', {class: 'composer-controls'}, attach, s.pickMode),
-        el('span', {class: 'composer-hint', id: `team-hint-${id}`, text: s.info.provider === 'claude' ? 'Type / for commands · Enter to send' : 'Enter to send · Shift+Enter for a new line'}),
+        s.hint = el('span', {class: 'composer-hint', id: `team-hint-${id}`}),
         s.pickModel, s.pickEffort, send));
     textarea.addEventListener('keydown', event => {
       if (menuKey(s, event)) return;
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        // While working: Enter queues; Ctrl+Enter steers Codex's running turn.
+        s.submitMode = (event.ctrlKey || event.metaKey) && s.info.status === 'running' && s.options?.canSteer ? 'steer' : '';
+        form.requestSubmit();
+      }
     });
     textarea.addEventListener('input', () => updateMenu(s));
     textarea.addEventListener('blur', () => setTimeout(() => closeMenu(s), 150));
@@ -582,13 +587,18 @@
         text += `\n\nAttached file \`${a.title}\`:\n${fence}\n${a.text.replace(/\n$/, '')}\n${fence}`;
       }
       if (text.length > 64000) { showError('The message with its attached files is over 64,000 characters. Remove a file or attach a shorter one.'); return; }
+      const mode = s.submitMode; s.submitMode = '';
       attempt(async () => {
-        await hub.send({session: id, text, images: sent.filter(a => a.path).map(a => a.path)});
+        const result = await hub.send({session: id, text, images: sent.filter(a => a.path).map(a => a.path), mode: mode || undefined});
         textarea.value = ''; s.attachments = s.attachments.filter(a => !sent.includes(a)); renderAttachments(s);
+        if (result?.queued) announce(mode === 'steer' ? 'This turn cannot be steered, so the message was queued instead.' : 'Queued. It is sent when the current answer finishes.');
+        else if (result?.steered) announce('Sent to the running answer.');
       });
     });
-    s.textarea = textarea; s.send = send;
-    const chips = el('div', {class: 'context-chips'},
+    s.textarea = textarea; s.send = send; s.basePlaceholder = textarea.placeholder;
+    s.queueList = el('ul', {class: 'queue-list', 'aria-label': 'Queued messages', hidden: true});
+    s.usage = el('span', {class: 'usage-meter', hidden: true});
+    const chips = el('div', {class: 'context-chips'}, s.usage,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
     const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
@@ -598,7 +608,7 @@
           el('span', {class: 'state-badge', id: `team-state-${id}`})),
         actions),
       s.log,
-      el('div', {class: 'dock'}, s.approvalsBox, s.working, chips, s.menu, form));
+      el('div', {class: 'dock'}, s.approvalsBox, s.working, s.queueList, chips, s.menu, form));
     // Drop images or files anywhere on the session.
     let depth = 0;
     const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
@@ -687,6 +697,9 @@
     s.pickMode.disabled = !!options.lockedMode;
     s.pickMode.title = options.lockedMode ? 'Reviewers stay read-only' : choices.modes.find(m => m.value === settings.mode)?.description || '';
     s.pickMode.dataset.mode = settings.mode;
+    if (options.usage) renderUsage(s, options.usage);
+    if (options.queue) renderQueue(s, options.queue);
+    updatePanel(s);
   }
   async function changeSetting(s, key, select) {
     const value = select.value, previous = s.options?.settings?.[key] ?? '';
@@ -749,7 +762,60 @@
     if (badge) { badge.textContent = STATUS[st] || st; badge.dataset.state = st; }
     if (s.stop) s.stop.hidden = st !== 'running';
     if (s.working) s.working.hidden = st !== 'running' || s.approvals.size > 0;
-    if (s.send) s.send.disabled = s.textarea.disabled = st === 'running' || st === 'closed' || st === 'starting';
+    // The composer stays open while working: messages then queue (or steer Codex).
+    if (s.send) s.send.disabled = s.textarea.disabled = st === 'closed';
+    if (s.send) { const label = st === 'running' ? 'Queue message' : 'Send'; s.send.setAttribute('aria-label', label); s.send.title = label; s.send.dataset.mode = st === 'running' ? 'queue' : 'send'; }
+    if (s.hint) {
+      const steer = s.options?.canSteer;
+      s.hint.textContent = st === 'running'
+        ? (steer ? 'Enter to queue · Ctrl+Enter to steer now' : 'Enter to queue · runs after this answer')
+        : s.info.provider === 'claude' ? 'Type / for commands · Enter to send' : 'Enter to send · Shift+Enter for a new line';
+    }
+    if (s.textarea) s.textarea.placeholder = st === 'running' ? 'Queue a follow-up while it works' : s.basePlaceholder || s.textarea.placeholder;
+  }
+  function renderQueue(s, items) {
+    s.queueItems = items || [];
+    s.queueList.replaceChildren(...s.queueItems.map((q, i) => {
+      const remove = button('', 'icon-btn', () => attempt(async () => { await hub.unqueue({session: s.info.id, id: q.id}); announce('Removed from the queue.'); s.textarea.focus(); }), {'aria-label': `Remove queued message ${i + 1}`, title: 'Remove from queue'});
+      remove.append(icon('close'));
+      const actions = el('div', {class: 'queue-actions'});
+      if (s.options?.canSteer && i === 0) actions.append(button('Steer now', 'pill ghost', () => attempt(async () => {
+        const r = await hub.unqueue({session: s.info.id, id: q.id, steer: true});
+        announce(r?.steered ? 'Sent to the running answer.' : 'This turn cannot be steered; the message stays queued.');
+      }), {'aria-label': `Steer now with queued message ${i + 1}`}));
+      actions.append(remove);
+      return el('li', {class: 'queued'},
+        el('span', {class: 'queued-label', text: i === 0 ? 'Next' : `${i + 1}`}),
+        el('span', {class: 'queued-text', text: q.text, title: q.text}),
+        q.images ? el('span', {class: 'queued-meta', text: q.images === 1 ? '1 image' : `${q.images} images`}) : null,
+        actions);
+    }));
+    s.queueList.hidden = s.queueItems.length === 0;
+  }
+  function relTime(ms) {
+    const mins = Math.round((ms - Date.now()) / 60000);
+    if (mins <= 0) return 'soon';
+    if (mins < 60) return `in ${mins} min`;
+    if (mins < 60 * 24) return `in ${Math.round(mins / 60)} h`;
+    return new Date(ms).toLocaleString(undefined, {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+  }
+  function renderUsage(s, usage) {
+    const windows = usage?.windows || [];
+    s.usage.hidden = windows.length === 0;
+    if (!windows.length) return;
+    const worst = Math.max(...windows.map(w => w.usedPercent));
+    s.usage.dataset.level = usage.limited || worst >= 95 ? 'bad' : worst >= 80 ? 'warn' : 'ok';
+    s.usage.replaceChildren(...windows.map(w => {
+      const fill = el('span', {class: 'usage-fill'});
+      fill.style.width = `${Math.max(0, Math.min(100, w.usedPercent))}%`; // CSSOM, allowed by the CSP
+      return el('span', {class: 'usage-window', 'data-level': w.limited || w.usedPercent >= 95 ? 'bad' : w.usedPercent >= 80 ? 'warn' : 'ok', title: `${w.label} limit: ${w.usedPercent}% used${w.resetsAt ? `, resets ${relTime(w.resetsAt)}` : ''}`},
+        el('span', {class: 'usage-label', text: w.label}),
+        el('span', {class: 'usage-bar', 'aria-hidden': 'true'}, fill),
+        el('span', {class: 'usage-pct', text: `${w.usedPercent}%`}),
+        el('span', {class: 'sr-only', text: ` used${w.resetsAt ? `, resets ${relTime(w.resetsAt)}` : ''}.`}));
+    }));
+    const was = s.usageLevel; s.usageLevel = s.usage.dataset.level;
+    if (selected === s.info.id && was && was !== s.usageLevel && s.usageLevel !== 'ok') announce(`${s.info.account} has used ${worst}% of a usage limit.`);
   }
   function renderTabs() {
     const tabs = $('team-tabs');
@@ -933,7 +999,8 @@
         if (first >= 0) text = e.text.slice(0, first);
         const extras = el('div', {class: 'sent-extras'},
           ...files.map(f => el('details', {class: 'sent-file'}, el('summary', {}, icon('file'), el('span', {text: f.name}), el('span', {class: 'sent-file-size', text: ` · ${f.body.split('\n').length} lines`})), el('pre', {class: 'sent-file-body', text: f.body}))),
-          e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null);
+          e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null,
+          e.steered ? el('p', {class: 'sent-images', text: 'Added to the running answer'}) : null);
         entry(s, 'user', 'You', el('pre', {text}), extras.childNodes.length ? extras : null);
         break;
       }
@@ -1037,6 +1104,8 @@
         if (e.message === s.lastError) break;
         s.lastError = e.message; entry(s, 'error', 'Problem', el('p', {text: e.message})); announce(`${who}: ${e.message}`); break;
       case 'options': renderOptions(s, e); break;
+      case 'queue': renderQueue(s, e.items); break;
+      case 'usage': renderUsage(s, e); break;
       case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);

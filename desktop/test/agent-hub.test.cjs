@@ -147,6 +147,44 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('messages sent mid-answer queue (Claude Code) or steer (Codex), and usage limits are reported', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  assert.deepEqual(await hub.send({session: claude.id, text: 'slow one'}), {sent: true});
+  assert.deepEqual(await hub.send({session: claude.id, text: 'slow two', mode: 'steer'}), {queued: true}, 'claude cannot steer, so it queues');
+  assert.deepEqual(await hub.send({session: claude.id, text: 'slow three'}), {queued: true});
+  const queued = events.filter(sessionEvent('queue', e => e.session === claude.id)).pop().event.items;
+  assert.deepEqual(queued.map(q => q.text), ['slow two', 'slow three']);
+  assert.equal(hub.sessionOptions(claude.id).queue.length, 2);
+  assert.deepEqual(await hub.unqueue({session: claude.id, id: queued[0].id, steer: true}), {steered: false}, 'claude keeps it queued');
+  await hub.unqueue({session: claude.id, id: queued[1].id});
+  await assert.rejects(hub.unqueue({session: claude.id, id: queued[1].id}), /already went out/);
+  await waitFor(sessionEvent('turn_end', e => e.session === claude.id && e.text === 'done: slow two'), 'queued message ran after the first');
+  await new Promise(r => setTimeout(r, 400));
+  const sent = events.filter(sessionEvent('message', e => e.session === claude.id)).map(e => e.event.text);
+  assert.deepEqual(sent, ['slow one', 'slow two'], 'the removed message never went out');
+  const usage = events.filter(sessionEvent('usage', e => e.session === claude.id)).pop().event;
+  assert.deepEqual(usage.windows.map(w => [w.label, w.usedPercent]), [['5-hour', 12], ['Weekly', 69]]);
+  assert.equal(hub.sessionOptions(claude.id).usage.windows.length, 2);
+
+  const codex = await hub.startSession({name: 'op', workspace});
+  const limits = await waitFor(sessionEvent('usage', e => e.session === codex.id), 'codex limits');
+  assert.deepEqual(limits.event.windows.map(w => [w.label, w.usedPercent]), [['5-hour', 40], ['Weekly', 85]]);
+  await hub.send({session: codex.id, text: 'slow work'});
+  await waitFor(() => hub.listSessions().find(s => s.id === codex.id).status === 'running', 'codex running');
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(await hub.send({session: codex.id, text: 'also add tests', mode: 'steer'}), {steered: true});
+  assert.ok(events.some(sessionEvent('message', e => e.session === codex.id && e.steered && e.text === 'also add tests')));
+  assert.deepEqual(await hub.send({session: codex.id, text: 'then document it'}), {queued: true});
+  const item = events.filter(sessionEvent('queue', e => e.session === codex.id)).pop().event.items[0];
+  assert.deepEqual(await hub.unqueue({session: codex.id, id: item.id, steer: true}), {steered: true}, 'a queued codex message can be steered in');
+  const end = await waitFor(sessionEvent('turn_end', e => e.session === codex.id), 'codex steered turn');
+  assert.match(end.event.text, /slow done with also add tests, then document it/);
+  assert.equal(hub.sessionOptions(codex.id).queue.length, 0);
+});
+
 test('each turn reports its file changes with a diff, and undo restores them', async t => {
   const snapRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-snap-'));
   t.after(() => fs.rmSync(snapRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
@@ -262,9 +300,9 @@ test('images from the attachments folder reach both CLIs; other paths are refuse
   await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
   await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
   const claude = await hub.startSession({name: 'lead', workspace});
-  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [outside]}), /captured or pasted in this app/);
-  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [notImage]}), /captured or pasted in this app/);
-  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [path.join(attachmentsDir, '..', path.basename(attachmentsDir), '..', 'x.png')]}), /missing/);
+  await assert.rejects(hub.send({session: claude.id, text: 'look', images: [outside]}), /captured or pasted in this app/);
+  await assert.rejects(hub.send({session: claude.id, text: 'look', images: [notImage]}), /captured or pasted in this app/);
+  await assert.rejects(hub.send({session: claude.id, text: 'look', images: [path.join(attachmentsDir, '..', path.basename(attachmentsDir), '..', 'x.png')]}), /missing/);
   await hub.send({session: claude.id, text: 'look', images: [shot]});
   const end = await waitFor(sessionEvent('turn_end', e => e.session === claude.id), 'claude image turn');
   assert.deepEqual(JSON.parse(end.event.text), [{type: 'text', text: 'look'}, {type: 'image', media_type: 'image/png', bytes: png.length}]);
@@ -275,7 +313,7 @@ test('images from the attachments folder reach both CLIs; other paths are refuse
   const plain = setup(t);
   await plain.hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
   const s = await plain.hub.startSession({name: 'lead', workspace: plain.workspace});
-  assert.throws(() => plain.hub.send({session: s.id, text: 'look', images: [shot]}), /not available/);
+  await assert.rejects(plain.hub.send({session: s.id, text: 'look', images: [shot]}), /not available/);
 });
 
 test('codex review fails over to another reviewer when one hits its limit', async t => {

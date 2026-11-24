@@ -232,7 +232,8 @@ class Session extends EventEmitter {
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || ''}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
-  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode}; }
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
+  setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
   emitOptions() { this.out({kind: 'options', ...this.options()}); }
   checkSetting(input) {
     const change = {};
@@ -386,6 +387,14 @@ class ClaudeSession extends Session {
       this.connectedModel = m.model || this.connectedModel || '?';
       return;
     }
+    if (m.type === 'rate_limit_event') {
+      const info = m.rate_limit_info || {};
+      const entries = info.unifiedWindows && typeof info.unifiedWindows === 'object' ? Object.entries(info.unifiedWindows) : info.rateLimitType ? [[info.rateLimitType, info]] : [];
+      const windows = entries.filter(([, w]) => w && typeof w.utilization === 'number')
+        .map(([key, w]) => ({label: windowLabel(key), usedPercent: Math.round(w.utilization * 100), resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0, limited: w.status === 'rejected'}));
+      this.setUsage({windows, limited: info.status === 'rejected' || windows.some(w => w.limited), resetsAt: info.resetsAt ? info.resetsAt * 1000 : 0});
+      return;
+    }
     if (m.type === 'stream_event') {
       const e = m.event || {};
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { this.turnText += e.delta.text; this.out({kind: 'text_delta', text: e.delta.text}); }
@@ -486,6 +495,7 @@ class CodexSession extends Session {
       this.out({kind: 'info', text: `${this.resumeId ? 'Resumed' : 'Connected'} · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
       await this.loadModels(started);
       this.setStatus('idle');
+      void this.readLimits();
     } catch (error) { this.fail(`Codex did not start: ${error.message}`); this.close(); throw error; }
     return this;
   }
@@ -511,6 +521,23 @@ class CodexSession extends Session {
     const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
     try { const r = await this.call('turn/start', {threadId: this.threadId, input, ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
+  }
+  // Add to the turn that is running now (Codex turn/steer).
+  async steer(text, images = []) {
+    validText(text);
+    if (this.status !== 'running' || !this.turnId) throw new Error('Nothing is running to steer.');
+    const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
+    await this.call('turn/steer', {threadId: this.threadId, expectedTurnId: this.turnId, input}, 20000);
+    this.out({kind: 'message', role: 'user', text, images: images.length, steered: true});
+  }
+  async readLimits() {
+    try { this.onLimits((await this.call('account/rateLimits/read', {}, 20000))?.rateLimits); } catch {}
+  }
+  onLimits(snapshot) {
+    if (!snapshot) return;
+    const windows = [snapshot.primary, snapshot.secondary].filter(w => w && typeof w.usedPercent === 'number')
+      .map(w => ({label: windowLabel(w.windowDurationMins), usedPercent: w.usedPercent, resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0}));
+    this.setUsage({windows, limited: !!snapshot.rateLimitReachedType, plan: snapshot.planType || ''});
   }
   async review(target, label) {
     this.ready();
@@ -554,6 +581,7 @@ class CodexSession extends Session {
       case 'item/started': this.item(p.item, 'running'); break;
       case 'item/completed': this.item(p.item, 'completed'); break;
       case 'error': if (!p.willRetry) { this.lastError = p.error?.message || 'Codex reported an error.'; this.limit = p.error?.codexErrorInfo === 'usageLimitExceeded'; this.fail(this.lastError); } break;
+      case 'account/rateLimits/updated': this.onLimits(p.rateLimits); break;
       case 'turn/completed': {
         const turn = p.turn || {}, ok = turn.status === 'completed';
         this.lastAnswer = this.turnText;
@@ -632,6 +660,12 @@ function codexTranscript(thread) {
 // Keep the last 120 messages, each at most 20,000 characters.
 function trimTranscript(entries) { return entries.slice(-120).map(e => ({role: e.role, text: e.text.length > 20000 ? `${e.text.slice(0, 20000)}\n\n…` : e.text})); }
 
+// Usage windows from either CLI, named for people.
+function windowLabel(value) {
+  if (typeof value === 'number') return value <= 360 ? `${Math.round(value / 60)}-hour` : value >= 10000 && value <= 10200 ? 'Weekly' : value >= 1440 && value % 1440 === 0 ? `${value / 1440}-day` : `${Math.round(value / 60)}-hour`;
+  const known = {five_hour: '5-hour', seven_day: 'Weekly', seven_day_opus: 'Weekly (Opus)', seven_day_sonnet: 'Weekly (Sonnet)', overage: 'Extra usage'};
+  return known[value] || String(value || 'Usage').replace(/_/g, ' ');
+}
 // Plan steps from either CLI, in one shape: {text, status: pending|in_progress|completed}.
 function planItems(list) {
   const status = value => value === 'completed' ? 'completed' : value === 'in_progress' || value === 'inProgress' ? 'in_progress' : 'pending';
@@ -901,11 +935,63 @@ class AgentHub extends EventEmitter {
     }
     return options;
   }
-  send(input) {
+  // While a session is working, a message is queued (sent when the answer
+  // ends) or, for Codex with mode "steer", added to the running turn.
+  async send(input) {
     const s = this.session(input?.session);
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
+    if (s.status === 'closed') throw new Error('This session has ended. Start a new one.');
     if (s.role === 'main') this.reviewRounds = 0;
-    return this.sendTo(s, text, images).then(() => ({sent: true}));
+    if (s.status === 'running' || s.status === 'starting' || s.queue?.length) {
+      // Claude Code has no mid-turn steering; it and unsteerable Codex turns queue instead.
+      if (input?.mode === 'steer' && typeof s.steer === 'function' && s.status === 'running' && !s.queue?.length) {
+        try { await s.steer(text, images); return {steered: true}; }
+        catch (error) { if (s.status !== 'running') throw error; }
+      }
+      s.queue = s.queue || [];
+      if (s.queue.length >= 20) throw new Error('At most 20 messages can wait in the queue.');
+      s.queue.push({id: `q${crypto.randomBytes(5).toString('hex')}`, text, images});
+      this.emitQueue(s);
+      if (s.status === 'idle') this.drainQueue(s);
+      return {queued: true};
+    }
+    await this.sendTo(s, text, images);
+    return {sent: true};
+  }
+  emitQueue(s) {
+    s.queueView = () => (s.queue || []).map(q => ({id: q.id, text: clip(q.text, 500), images: q.images.length}));
+    this.event({type: 'session_event', event: {session: s.id, kind: 'queue', items: s.queueView()}});
+  }
+  // Remove a queued message, or with steer: true send it into the running turn now.
+  async unqueue(input) {
+    const s = this.session(input?.session);
+    const index = (s.queue || []).findIndex(q => q.id === input?.id);
+    if (index < 0) throw new Error('That message already went out.');
+    const [item] = s.queue.splice(index, 1);
+    if (input?.steer) {
+      try {
+        if (typeof s.steer !== 'function' || s.status !== 'running') throw new Error('not steerable');
+        await s.steer(item.text, item.images);
+        this.emitQueue(s);
+        return {steered: true};
+      } catch {
+        s.queue.splice(index, 0, item);
+        this.emitQueue(s);
+        if (s.status === 'idle') this.drainQueue(s);
+        return {steered: false};
+      }
+    }
+    this.emitQueue(s);
+    return {removed: true};
+  }
+  // Send the next queued message once the session is idle again.
+  drainQueue(s) {
+    setTimeout(() => {
+      if (s.status !== 'idle' || !s.queue?.length) return;
+      const next = s.queue.shift();
+      this.emitQueue(s);
+      this.sendTo(s, next.text, next.images).catch(error => s.fail(`A queued message could not be sent: ${error.message}`));
+    }, 0);
   }
   // Every message to a session goes through here so the workspace is
   // snapshotted before the turn; the turn's file changes are computed when it ends.
@@ -1001,6 +1087,8 @@ class AgentHub extends EventEmitter {
   onSessionEvent(session, event) {
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});
+    if (event.kind === 'status' && event.status === 'idle' && session.queue?.length) this.drainQueue(session);
+    if (event.kind === 'turn_end' && typeof session.readLimits === 'function') void session.readLimits();
     if (event.kind !== 'turn_end') return;
     if (session.turnBase) {
       const before = session.turnBase; session.turnBase = null;
@@ -1019,7 +1107,7 @@ class AgentHub extends EventEmitter {
       if (this.autoReview && this.reviewRounds < 2) { this.reviewRounds++; this.sendFindings({reviewer: session.id, lead: job.lead}).catch(error => this.event({type: 'notice', text: error.message})); }
       return;
     }
-    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2) {
+    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length) {
       this.review({lead: session.id, mode: 'check'}).catch(error => this.event({type: 'notice', text: `Automatic review skipped: ${error.message}`}));
     }
   }
