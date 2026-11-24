@@ -146,9 +146,14 @@ function onPath(names, env = process.env) {
 }
 // Resolves {command, prefix} so tests can run fake CLIs through Node.
 function findBinary(provider, env = process.env) {
+  const win = process.platform === 'win32';
+  if (provider === 'ssh' || provider === 'docker') {
+    const found = env[`OVERKILL_${provider.toUpperCase()}_BIN`] || onPath(win ? [`${provider}.exe`] : [provider], env);
+    if (found) return {command: found, prefix: []};
+    throw new Error(provider === 'ssh' ? 'ssh is not installed on this computer.' : 'Docker is not installed on this computer.');
+  }
   const override = env[provider === 'claude' ? 'OVERKILL_CLAUDE_BIN' : 'OVERKILL_CODEX_BIN'];
   if (override) return {command: override, prefix: []};
-  const win = process.platform === 'win32';
   if (provider === 'claude') {
     const found = onPath(win ? ['claude.exe'] : ['claude'], env) || [path.join(homeDir(), '.local', 'bin', win ? 'claude.exe' : 'claude')].find(isFile);
     if (found) return {command: found, prefix: []};
@@ -169,6 +174,41 @@ function findBinary(provider, env = process.env) {
 
 function launch(binary, args, options) {
   return spawn(binary.command, [...binary.prefix, ...args], {windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...options});
+}
+// Runs the CLI somewhere else: over SSH, inside a running container, or in a
+// fresh container that mounts the workspace and the account's own sign-in.
+const RUNTIME_TYPES = ['ssh', 'docker-exec', 'docker-run'];
+const shq = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
+function runtimeLaunch(rt, {provider, binary, args, workspace, account, binaries}) {
+  const env = accountEnv(account);
+  if (!rt) return {binary, args, env, cwd: workspace};
+  const cli = rt.cli || provider;
+  delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME;
+  if (rt.type === 'ssh') {
+    const remote = `cd ${shq(rt.path || '.')} && exec ${cli} ${args.map(shq).join(' ')}`;
+    return {binary: binaries('ssh'), args: ['-T', '-o', 'BatchMode=yes', ...(rt.port ? ['-p', String(rt.port)] : []), rt.host, remote], env, cwd: workspace};
+  }
+  if (rt.type === 'docker-exec') return {binary: binaries('docker'), args: ['exec', '-i', '-w', rt.path || '/workspace', rt.container, cli, ...args], env, cwd: workspace};
+  const mount = rt.path || '/workspace', home = provider === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR';
+  return {binary: binaries('docker'), args: ['run', '--rm', '-i', '-v', `${workspace}:${mount}`, '-w', mount, '-v', `${account.config_dir}:/overkill-account`, '-e', `${home}=/overkill-account`, rt.image, cli, ...args], env, cwd: workspace};
+}
+function checkRuntime(input) {
+  const type = String(input?.type || '');
+  if (!RUNTIME_TYPES.includes(type)) throw new Error('Pick SSH, a running container, or a fresh container.');
+  const field = (key, re, message, required) => { const v = String(input?.[key] || '').trim(); if (required && !v) throw new Error(message); if (v && !re.test(v)) throw new Error(message); return v; };
+  const rt = {name: validName(input?.name), type};
+  rt.path = field('path', /^[^\0\r\n'"`$;&|<>]{1,400}$/, 'That folder path is not valid.', false);
+  rt.cli = field('cli', /^[\w./-]{1,200}$/, 'The CLI command can only hold letters, digits, dots, slashes and hyphens.', false);
+  if (type === 'ssh') {
+    rt.host = field('host', /^[\w][\w.@-]{0,200}$/, 'Give the SSH host, e.g. me@box or an alias from ~/.ssh/config.', true);
+    const port = String(input?.port || '').trim();
+    if (port && !/^\d{1,5}$/.test(port)) throw new Error('The port must be a number.');
+    if (port) rt.port = Number(port);
+  }
+  if (type === 'docker-exec') rt.container = field('container', /^[\w][\w.-]{0,200}$/, 'Give the name of a running container.', true);
+  if (type === 'docker-run') rt.image = field('image', /^[\w][\w./:@-]{0,300}$/, 'Give an image that has the CLI installed, e.g. node:22 with claude added.', true);
+  for (const key of Object.keys(rt)) if (rt[key] === '') delete rt[key];
+  return rt;
 }
 function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
@@ -275,7 +315,7 @@ class Session extends EventEmitter {
     for (const key of Object.keys(t)) this.stats[key] += t[key];
     this.out({kind: 'stats', stats: {...this.stats}, turn: t});
   }
-  info() { return {id: this.id, account: this.account.name, bot: this.bot || '', provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
+  info() { return {id: this.id, account: this.account.name, bot: this.bot || '', provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null, runtime: this.runtime ? {name: this.runtime.name, type: this.runtime.type} : null}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
   options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}, rules: this.rules.slice()}; }
@@ -377,11 +417,11 @@ class ClaudeSession extends Session {
     if (this.account.model) args.push('--model', this.account.model);
     if (this.resumeId) args.push('--resume', this.resumeId);
     if (this.resumeId && this.fork) args.push('--fork-session');
-    if (this.mcpConfig) args.push('--mcp-config', this.mcpConfig);
+    if (this.mcpConfig && !this.runtime) args.push('--mcp-config', this.mcpConfig);
     if (this.systemPrompt) args.push('--append-system-prompt', this.systemPrompt);
-    const env = accountEnv(this.account);
-    env.MCP_TOOL_TIMEOUT = String(31 * 60 * 1000);
-    this.child = launch(this.binary, args, {cwd: this.workspace, env});
+    const spec = runtimeLaunch(this.runtime, {provider: 'claude', binary: this.binary, args, workspace: this.workspace, account: this.account, binaries: this.runtimeBinaries});
+    spec.env.MCP_TOOL_TIMEOUT = String(31 * 60 * 1000);
+    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env});
     this.child.on('error', error => { this.fail(`Could not start Claude Code: ${error.message}`); this.setStatus('closed'); });
     let stderr = '';
     this.child.stderr.on('data', d => { stderr = tail(stderr + d, 2000); });
@@ -545,7 +585,8 @@ class CodexSession extends Session {
     return extra;
   }
   async start() {
-    this.child = launch(this.binary, ['app-server', ...codexMcpArgs(this.mcpServers)], {cwd: this.workspace, env: accountEnv(this.account)});
+    const spec = runtimeLaunch(this.runtime, {provider: 'codex', binary: this.binary, args: ['app-server', ...(this.runtime ? [] : codexMcpArgs(this.mcpServers))], workspace: this.workspace, account: this.account, binaries: this.runtimeBinaries});
+    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env});
     let stderr = '';
     this.child.stderr.on('data', d => { stderr = tail(stderr + d, 2000); });
     this.child.on('error', error => { this.fail(`Could not start Codex: ${error.message}`); this.setStatus('closed'); });
@@ -958,6 +999,8 @@ class AgentHub extends EventEmitter {
     const account = await this.store.get(name);
     const bot = input?.bot ? await this.getBot(input.bot) : null;
     if (bot && bot.account !== name) throw new Error(`${bot.name} runs on ${bot.account}.`);
+    const runtime = input?.runtime ? await this.getRuntime(input.runtime) : null;
+    if (runtime && input?.worktree === true) throw new Error('Worktrees run on this computer; pick one or the other.');
     if (input?.worktree === true && !input.resumeId) {
       if (!this.worktrees) throw new Error('Worktrees are not available.');
       if (account.role === 'reviewer') throw new Error('Reviewers read the main checkout; start a builder in a worktree instead.');
@@ -969,17 +1012,18 @@ class AgentHub extends EventEmitter {
     if (account.provider === 'claude') {
       const options = {workspace, binary, role: account.role, resumeId: input.resumeId, fork: input.fork};
       const lead = account.role === 'main' ? await this.leadOptions() : {};
-      const servers = {...(lead.servers || {})}, tools = this.toolsServer(account, workspace, bot);
+      const servers = {...(lead.servers || {})}, tools = runtime ? null : this.toolsServer(account, workspace, bot);
       if (tools) servers['overkill-tools'] = tools;
       const prompt = [lead.systemPrompt, bot ? botPrompt(bot) : ''].filter(Boolean).join('\n\n');
       if (prompt) options.systemPrompt = prompt;
       if (Object.keys(servers).length) options.mcpConfig = await this.writeMcpConfig(`${account.name}-${Date.now().toString(36)}`, servers);
       session = new ClaudeSession(account, options);
     } else {
-      const tools = this.toolsServer(account, workspace, bot);
+      const tools = runtime ? null : this.toolsServer(account, workspace, bot);
       session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork, mcpServers: tools ? {overkill_tools: tools} : {}, instructions: bot ? botPrompt(bot) : ''});
     }
     session.bot = bot ? bot.name : '';
+    session.runtime = runtime; session.runtimeBinaries = this.binaries;
     if (bot && (bot.model || bot.effort)) session.botSettings = {...(bot.model ? {model: bot.model} : {}), ...(bot.effort ? {effort: bot.effort} : {})};
     session.worktree = worktree;
     session.on('event', event => this.onSessionEvent(session, event));
@@ -1301,6 +1345,35 @@ class AgentHub extends EventEmitter {
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
   loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
+  // ----------------------------------------------------------- runtimes --
+  // Where a session's CLI runs: this computer (default), an SSH host, a
+  // running container, or a fresh container per session.
+  runtimesFile() { return path.join(this.store.root, 'runtimes.json'); }
+  async runtimes() { try { const list = JSON.parse(await fsp.readFile(this.runtimesFile(), 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; } }
+  async getRuntime(name) { const rt = (await this.runtimes()).find(r => r.name === name); if (!rt) throw new Error(`There is no runtime called ${name}.`); return rt; }
+  async saveRuntime(input) {
+    const rt = checkRuntime(input);
+    const list = (await this.runtimes()).filter(r => r.name !== rt.name && r.name !== input?.previous);
+    list.push(rt); list.sort((a, b) => a.name.localeCompare(b.name));
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    await fsp.writeFile(this.runtimesFile(), JSON.stringify(list, null, 2), {mode: 0o600});
+    return list;
+  }
+  async removeRuntime(name) {
+    const list = (await this.runtimes()).filter(r => r.name !== name);
+    await fsp.writeFile(this.runtimesFile(), JSON.stringify(list, null, 2), {mode: 0o600});
+    return list;
+  }
+  // Checks the CLI answers there, e.g. `ssh box claude --version`.
+  async testRuntime(input) {
+    const rt = await this.getRuntime(input?.runtime);
+    const account = await this.store.get(validName(input?.account));
+    const spec = runtimeLaunch(rt, {provider: account.provider, binary: this.binaries(account.provider), args: ['--version'], workspace: input?.workspace && path.isAbsolute(input.workspace) ? input.workspace : os.homedir(), account, binaries: this.binaries});
+    const result = await run(spec.binary, spec.args, spec.env, {timeout: 60000});
+    const text = tail(`${result.stdout}${result.stderr}`.trim(), 600);
+    return {ok: result.code === 0, detail: text || `exit ${result.code}`};
+  }
+
   // --------------------------------------------------------------- bots --
   // Named bots: an account plus a persona, model and effort, with their own
   // Overkill memory (todos, journal, notes) kept under the bot's name.
@@ -1695,4 +1768,4 @@ function isGitRepo(dir) {
   return false;
 }
 
-module.exports = {codexMcpArgs, commandRule, AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};
+module.exports = {runtimeLaunch, checkRuntime, codexMcpArgs, commandRule, AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};

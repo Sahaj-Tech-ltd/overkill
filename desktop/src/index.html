@@ -45,6 +45,7 @@
       <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
       <button id="team-phone-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"/></svg><span>Phone &amp; push</span><span id="team-phone-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-voice-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span><span id="team-voice-dot" class="side-count gw-live" hidden>listening</span></button>
+      <button id="team-runtimes-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></svg><span>Runtimes</span></button>
       <button id="team-bots-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span>Bots</span></button>
       <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
@@ -386,6 +387,27 @@
     <p id="team-voice-heard" class="voice-heard" aria-live="polite"></p>
     <p id="team-voice-error" class="dialog-error" role="alert" hidden></p>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-voice-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-runtimes" class="wide-dialog" aria-labelledby="team-runtimes-title">
+    <h2 id="team-runtimes-title">Runtimes</h2>
+    <p class="dialog-help">Run a session's Claude Code or Codex somewhere other than this computer. Over SSH and in a running container, the CLI uses its own sign-in there. A fresh container mounts this workspace and the account's sign-in, and is thrown away when the session ends. Overkill's own tools stay on this computer.</p>
+    <ul id="team-runtimes-list" class="schedule-list" aria-label="Runtimes"></ul>
+    <form id="team-runtimes-form" class="schedule-form">
+      <h3 id="team-runtimes-form-title">New runtime</h3>
+      <div class="schedule-grid">
+        <label for="team-rt-name">Name</label><input id="team-rt-name" type="text" maxlength="32" pattern="[a-z0-9][a-z0-9_-]*" placeholder="e.g. devbox" required>
+        <label for="team-rt-type">Where</label><select id="team-rt-type"><option value="ssh">SSH host</option><option value="docker-exec">Running Docker container</option><option value="docker-run">Fresh Docker container per session</option></select>
+        <label for="team-rt-host" data-rt="ssh">Host</label><input id="team-rt-host" data-rt="ssh" type="text" maxlength="200" placeholder="me@box, or an alias from ~/.ssh/config">
+        <label for="team-rt-port" data-rt="ssh">Port</label><input id="team-rt-port" data-rt="ssh" type="text" inputmode="numeric" maxlength="5" placeholder="22">
+        <label for="team-rt-container" data-rt="docker-exec">Container</label><input id="team-rt-container" data-rt="docker-exec" type="text" maxlength="200" placeholder="container name">
+        <label for="team-rt-image" data-rt="docker-run">Image</label><input id="team-rt-image" data-rt="docker-run" type="text" maxlength="300" placeholder="an image with claude or codex installed">
+        <label for="team-rt-path">Folder there</label><input id="team-rt-path" type="text" maxlength="400" placeholder="/workspace">
+        <label for="team-rt-cli">CLI command</label><input id="team-rt-cli" type="text" maxlength="200" placeholder="claude or codex (default)">
+      </div>
+      <p id="team-runtimes-error" class="dialog-error" role="alert" hidden></p>
+      <p id="team-runtimes-status" class="dialog-help" role="status"></p>
+      <div class="dialog-actions"><button id="team-runtimes-new" type="button" hidden>New runtime</button><span class="spacer"></span><button id="team-runtimes-close" type="button">Close</button><button type="submit" class="accent">Save runtime</button></div>
+    </form>
   </dialog>
   <dialog id="team-bots" class="wide-dialog" aria-labelledby="team-bots-title">
     <h2 id="team-bots-title">Bots</h2>

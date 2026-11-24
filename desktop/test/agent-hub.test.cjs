@@ -671,3 +671,43 @@ test('agents draft a skill from the session and save it for every account or the
   hub.setAutoSkills(true);
   assert.ok(!events.some(e => e.type === 'skill_suggestion'));
 });
+
+test('runtimes run the CLI over SSH or in Docker, without local-only tools', async t => {
+  const {runtimeLaunch, checkRuntime} = require('../src/agent-hub.cjs');
+  const log = path.join(os.tmpdir(), `ok-rt-${process.pid}-${Date.now()}.log`);
+  process.env.FAKE_RUNTIME_LOG = log;
+  t.after(() => { delete process.env.FAKE_RUNTIME_LOG; fs.rmSync(log, {force: true}); });
+  const withRuntimes = provider => provider === 'ssh' || provider === 'docker' ? {command: process.execPath, prefix: [path.join(fixtures, 'fake-runtime.cjs')]} : binaries(provider);
+  const {hub, workspace, waitFor} = setup(t, {binaries: withRuntimes});
+  assert.throws(() => checkRuntime({name: 'box', type: 'ssh', host: '-oProxyCommand=calc'}), /SSH host/);
+  assert.throws(() => checkRuntime({name: 'box', type: 'ssh', host: 'me@box', path: '/x; rm -rf /'}), /folder path/);
+  assert.throws(() => checkRuntime({name: 'box', type: 'docker-run'}), /image/);
+  assert.throws(() => checkRuntime({name: 'box', type: 'k8s'}), /Pick/);
+  const spec = runtimeLaunch({name: 'box', type: 'ssh', host: 'me@box', port: 2222, path: '/srv/app'}, {provider: 'claude', binary: binaries('claude'), args: ['-p', "it's"], workspace, account: {provider: 'claude', config_dir: '/cfg'}, binaries: withRuntimes});
+  assert.deepEqual(spec.args.slice(0, 6), ['-T', '-o', 'BatchMode=yes', '-p', '2222', 'me@box']);
+  assert.equal(spec.args[6], `cd '/srv/app' && exec claude '-p' 'it'\\''s'`);
+  assert.equal(spec.env.CLAUDE_CONFIG_DIR, undefined, 'the remote uses its own sign-in');
+  const run = runtimeLaunch({name: 'jail', type: 'docker-run', image: 'node:22'}, {provider: 'claude', binary: binaries('claude'), args: ['-p'], workspace, account: {provider: 'claude', config_dir: '/cfg'}, binaries: withRuntimes});
+  assert.deepEqual(run.args, ['run', '--rm', '-i', '-v', `${workspace}:/workspace`, '-w', '/workspace', '-v', '/cfg:/overkill-account', '-e', 'CLAUDE_CONFIG_DIR=/overkill-account', 'node:22', 'claude', '-p']);
+
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.saveRuntime({name: 'box', type: 'ssh', host: 'me@box', path: '/srv/app'});
+  await hub.saveRuntime({name: 'dev', type: 'docker-exec', container: 'devbox'});
+  assert.deepEqual((await hub.runtimes()).map(r => [r.name, r.type]), [['box', 'ssh'], ['dev', 'docker-exec']]);
+  assert.deepEqual(await hub.testRuntime({runtime: 'box', account: 'lead'}), {ok: true, detail: '2.1.0 (Claude Code)'});
+  await assert.rejects(hub.startSession({name: 'lead', workspace, runtime: 'box', worktree: true}), /Worktrees/);
+  for (const name of ['box', 'dev']) {
+    const info = await hub.startSession({name: 'lead', workspace, runtime: name});
+    assert.equal(info.runtime.name, name);
+    await hub.send({session: info.id, text: 'hello'});
+    const end = await waitFor(sessionEvent('turn_end', e => e.session === info.id), `${name} reply`);
+    assert.equal(end.event.text, 'Hello');
+  }
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(c => !c.argv.join(' ').includes('--version'));
+  assert.equal(calls[0].argv[3], 'me@box');
+  assert.ok(!calls[0].argv[4].includes('--mcp-config'), 'local MCP servers are not passed to a remote');
+  assert.deepEqual(calls[1].argv.slice(0, 6), ['exec', '-i', '-w', '/workspace', 'devbox', 'claude']);
+  assert.ok(calls.every(c => c.configDir === null));
+  await hub.removeRuntime('box');
+  assert.deepEqual((await hub.runtimes()).map(r => r.name), ['dev']);
+});

@@ -538,7 +538,7 @@
     if (account) renderAccountActions(account);
     return s;
   }
-  const roleLabel = info => info.bot ? `bot on ${info.account}` : meta.labels[info.role] || info.role;
+  const roleLabel = info => `${info.bot ? `bot on ${info.account}` : meta.labels[info.role] || info.role}${info.runtime ? ` · on ${info.runtime.name}` : ''}`;
   const nameOf = info => info.bot || info.account;
   function button(text, cls, onClick, props = {}) { const b = el('button', {type: 'button', class: cls, text, ...props}); b.addEventListener('click', onClick); return b; }
   function buildPanel(s) {
@@ -1806,6 +1806,7 @@
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
     add('Panels', 'Bots: named agents with a persona', () => $('team-bots-open').click());
+    add('Panels', 'Runtimes: run sessions over SSH or in Docker', () => $('team-runtimes-open').click());
     add('App', 'Import from Hermes, OpenClaw, Claude Code, Codex, Cursor', () => openImport());
     if (live) add('This session', 'Save this work as a skill…', () => openSkill(s));
     add('Panels', 'Phone remote control and push notifications', () => $('team-phone-open').click());
@@ -2487,6 +2488,57 @@
       await voiceApi.listen({mode: 'wake', wake: voicePrefs.wake || 'hey overkill'});
       handsFree = true; paintVoice(); announce('Hands-free is on.');
     } catch (error) { handsFree = false; paintVoice(); voiceError(error); }
+  });
+
+  // ------------------------------------------------------------- runtimes --
+  let rtList = [], editingRt = '', rtBack = null;
+  const RT_LABEL = {'ssh': 'SSH', 'docker-exec': 'Container', 'docker-run': 'Fresh container'};
+  const rtError = m => { $('team-runtimes-error').textContent = m ? clean(m) : ''; $('team-runtimes-error').hidden = !m; };
+  function syncRtType() { const type = $('team-rt-type').value; for (const node of document.querySelectorAll('#team-runtimes-form [data-rt]')) node.hidden = node.dataset.rt !== type; }
+  function editRt(r) {
+    editingRt = r?.name || '';
+    $('team-rt-name').value = r?.name || ''; $('team-rt-type').value = r?.type || 'ssh';
+    for (const key of ['host', 'port', 'container', 'image', 'path', 'cli']) $(`team-rt-${key}`).value = r?.[key] ?? '';
+    $('team-runtimes-form-title').textContent = r ? `Edit ${r.name}` : 'New runtime';
+    $('team-runtimes-new').hidden = !r; rtError(''); syncRtType();
+  }
+  const rtWhere = r => r.type === 'ssh' ? `${r.host}${r.port ? `:${r.port}` : ''}` : r.type === 'docker-exec' ? r.container : r.image;
+  function renderRuntimes(list) {
+    rtList = list || rtList;
+    const usable = accounts.filter(a => a.role !== 'reviewer');
+    $('team-runtimes-list').replaceChildren(...(rtList.length ? rtList.map(r => {
+      const pick = el('select', {'aria-label': `Account to run on ${r.name}`}, ...usable.map(a => el('option', {value: a.name, text: a.name})));
+      return el('li', {'data-name': r.name},
+        el('div', {class: 'schedule-main'}, el('p', {class: 'schedule-prompt', text: r.name}), el('p', {class: 'schedule-meta', text: `${RT_LABEL[r.type]} · ${rtWhere(r)}${r.path ? ` · ${r.path}` : ''}${r.cli ? ` · ${r.cli}` : ''}`})),
+        el('div', {class: 'schedule-actions'}, pick,
+          button('Test', 'subtle', () => attempt(async () => {
+            $('team-runtimes-status').textContent = `Checking ${r.name}…`;
+            const res = await hub.testRuntime({runtime: r.name, account: pick.value});
+            $('team-runtimes-status').textContent = `${res.ok ? '✓' : '✗'} ${r.name}: ${res.detail}`;
+          }), {'aria-label': `Test ${r.name}`}),
+          button('Start', 'subtle', () => attempt(async () => {
+            if (!folder) throw new Error('Choose a workspace first.');
+            const info = await hub.start({name: pick.value, runtime: r.name}); $('team-runtimes').close(); ensureSession(info); select(info.id, true); announce(`Started ${pick.value} on ${r.name}.`);
+          }), {'aria-label': `Start a session on ${r.name}`}),
+          button('Edit', 'subtle', () => editRt(r), {'aria-label': `Edit ${r.name}`}),
+          button('Delete', 'subtle', () => attempt(async () => { renderRuntimes(await hub.removeRuntime(r.name)); if (editingRt === r.name) editRt(null); }), {'aria-label': `Delete ${r.name}`})));
+    }) : [el('li', {class: 'side-empty', text: 'No runtimes yet. Sessions run on this computer.'})]));
+  }
+  $('team-rt-type').addEventListener('change', syncRtType);
+  $('team-runtimes-open').addEventListener('click', () => attempt(async () => {
+    rtBack = document.activeElement; $('team-runtimes-status').textContent = '';
+    renderRuntimes(await hub.runtimes()); editRt(null);
+    $('team-runtimes').showModal(); $('team-rt-name').focus();
+  }));
+  const closeRt = () => { $('team-runtimes').close(); (rtBack?.isConnected ? rtBack : $('team-runtimes-open')).focus(); };
+  $('team-runtimes-close').addEventListener('click', closeRt);
+  $('team-runtimes').addEventListener('cancel', event => { event.preventDefault(); closeRt(); });
+  $('team-runtimes-new').addEventListener('click', () => editRt(null));
+  $('team-runtimes-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = {name: $('team-rt-name').value.trim(), type: $('team-rt-type').value, previous: editingRt || undefined};
+    for (const key of ['host', 'port', 'container', 'image', 'path', 'cli']) if (!$(`team-rt-${key}`).hidden) input[key] = $(`team-rt-${key}`).value.trim();
+    try { renderRuntimes(await hub.saveRuntime(input)); announce(`Saved ${input.name}.`); editRt(null); } catch (error) { rtError(error); }
   });
 
   // ----------------------------------------------------------------- bots --
