@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   updateContract: input => ipcRenderer.invoke('desktop:coordination:updateContract', input),
   verification: input => ipcRenderer.invoke('desktop:coordination:verification', input),
   evaluation: input => ipcRenderer.invoke('desktop:coordination:evaluation', input),
-  hub: Object.freeze(Object.fromEntries(['roles', 'accounts', 'status', 'add', 'setRole', 'remove', 'login', 'loginCode', 'loginCancel', 'openSignIn', 'logout', 'sessions', 'start', 'history', 'historySearch', 'historyUpdate', 'resume', 'fork', 'files', 'compact', 'usage', 'startLoop', 'stopLoop', 'loopState', 'policies', 'setPolicy', 'startDebate', 'stopDebate', 'rewindPreview', 'rewind', 'changeDiff', 'undoChanges', 'saveImage', 'worktreeStatus', 'worktreeMerge', 'worktreeRemove', 'reveal', 'send', 'unqueue', 'interrupt', 'options', 'configure', 'decide', 'removeRule', 'close', 'review', 'findings', 'autoReview', 'workspace']
+  hub: Object.freeze(Object.fromEntries(['roles', 'accounts', 'status', 'add', 'setRole', 'remove', 'login', 'loginCode', 'loginCancel', 'openSignIn', 'logout', 'sessions', 'start', 'history', 'historySearch', 'historyUpdate', 'resume', 'fork', 'files', 'compact', 'usage', 'startLoop', 'stopLoop', 'loopState', 'policies', 'setPolicy', 'startDebate', 'stopDebate', 'bots', 'saveBot', 'removeBot', 'startBot', 'draftSkill', 'saveSkill', 'setAutoSkills', 'rewindPreview', 'rewind', 'changeDiff', 'undoChanges', 'saveImage', 'worktreeStatus', 'worktreeMerge', 'worktreeRemove', 'reveal', 'send', 'unqueue', 'interrupt', 'options', 'configure', 'decide', 'removeRule', 'close', 'review', 'findings', 'autoReview', 'workspace']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:hub:${name}`, input)]).concat([['onEvent', callback => {
       const listener = (_event, value) => callback(value);
       ipcRenderer.on('desktop:hub-event', listener);
@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   cli: Object.freeze(Object.fromEntries(['extensions', 'toggleExtension', 'doctor', 'skillSearch', 'skillInstall', 'skillList', 'pluginList', 'pluginInstall', 'pluginRemove', 'pluginDoctor', 'updateCheck', 'modulesCheck', 'usage'].map(name => [name, input => ipcRenderer.invoke(`desktop:cli:${name}`, input)]))),
   remote: Object.freeze(Object.fromEntries(['state', 'start', 'stop', 'links', 'rotate', 'revoke', 'push', 'setPush', 'testPush'].map(name => [name, input => ipcRenderer.invoke(`desktop:remote:${name}`, input)]))),
   voice: Object.freeze(Object.fromEntries(['state', 'start', 'listen', 'stop', 'speak', 'stopSpeaking', 'voices'].map(name => [name, input => ipcRenderer.invoke(`desktop:voice:${name}`, input)]))),
+  importer: Object.freeze({scan: () => ipcRenderer.invoke('desktop:import:scan'), apply: input => ipcRenderer.invoke('desktop:import:apply', input)}),
   gateways: Object.freeze(Object.fromEntries(['channels', 'state', 'save', 'start', 'stop', 'pairing', 'approve', 'deny'].map(name => [name, input => ipcRenderer.invoke(`desktop:gateway:${name}`, input)]))),
   schedules: Object.freeze(Object.fromEntries(['list', 'add', 'remove', 'enable', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:schedule:${name}`, input)]))),
   terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']

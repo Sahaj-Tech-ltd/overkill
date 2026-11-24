@@ -538,7 +538,8 @@
     if (account) renderAccountActions(account);
     return s;
   }
-  const roleLabel = info => meta.labels[info.role] || info.role;
+  const roleLabel = info => info.bot ? `bot on ${info.account}` : meta.labels[info.role] || info.role;
+  const nameOf = info => info.bot || info.account;
   function button(text, cls, onClick, props = {}) { const b = el('button', {type: 'button', class: cls, text, ...props}); b.addEventListener('click', onClick); return b; }
   function buildPanel(s) {
     const id = s.info.id;
@@ -668,7 +669,7 @@
     if (s.info.worktree) chips.lastChild.append(el('span', {class: 'branch-mark', 'aria-hidden': 'true', text: '⑂'}), el('span', {text: s.info.worktree.branch}));
     const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
       el('div', {class: 'panel-top'},
-        el('div', {class: 'panel-title'}, el('h2', {text: s.info.account}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
+        el('div', {class: 'panel-title'}, el('h2', {text: nameOf(s.info)}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
           el('span', {class: 'panel-conversation', hidden: true}),
           el('span', {class: 'state-badge', id: `team-state-${id}`})),
         actions),
@@ -969,7 +970,7 @@
       const active = s.info.id === selected, waiting = s.approvals.size;
       const tab = el('button', {type: 'button', role: 'tab', id: `team-tab-${s.info.id}`, 'aria-controls': `team-panel-${s.info.id}`, 'aria-selected': String(active), tabIndex: active ? 0 : -1, 'data-state': waiting ? 'waiting' : s.info.status, 'data-provider': s.info.provider},
         el('span', {class: 'dot', 'aria-hidden': 'true'}),
-        el('span', {class: 'tab-text'}, el('span', {class: 'tab-name', text: s.info.account}), el('span', {class: 'tab-role', text: ` ${roleLabel(s.info)}`})),
+        el('span', {class: 'tab-text'}, el('span', {class: 'tab-name', text: nameOf(s.info)}), el('span', {class: 'tab-role', text: ` ${roleLabel(s.info)}`})),
         waiting ? el('span', {class: 'count', text: String(waiting)}) : null,
         el('span', {class: 'sr-only', text: waiting ? `, ${waiting} waiting for approval` : s.info.status === 'running' ? ', working' : ''}));
       tab.addEventListener('click', () => select(s.info.id, false));
@@ -1222,7 +1223,8 @@
     const b = {node: el('div', {class: 'answer'}), text};
     const copy = button('Copy', 'entry-action', () => copyText(b.text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }).catch(showError), {'aria-label': 'Copy this answer', title: 'Copy this answer as Markdown'});
     const send = button('Send to…', 'entry-action', () => openHandoff(s, b.text), {'aria-label': 'Send this answer to another session', 'aria-haspopup': 'dialog'});
-    entry(s, 'assistant', who, b.node, el('div', {class: 'entry-actions'}, copy, send));
+    const skill = button('Save as skill', 'entry-action', () => openSkill(s), {'aria-label': 'Turn this work into a reusable skill', 'aria-haspopup': 'dialog'});
+    entry(s, 'assistant', who, b.node, el('div', {class: 'entry-actions'}, copy, send, skill));
     return b;
   }
   // A plain record of the conversation, for export.
@@ -1803,6 +1805,9 @@
     add('Panels', 'Source control', () => $('team-git-open').click());
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
+    add('Panels', 'Bots: named agents with a persona', () => $('team-bots-open').click());
+    add('App', 'Import from Hermes, OpenClaw, Claude Code, Codex, Cursor', () => openImport());
+    if (live) add('This session', 'Save this work as a skill…', () => openSkill(s));
     add('Panels', 'Phone remote control and push notifications', () => $('team-phone-open').click());
     add('Panels', 'Voice: dictation, hands-free, read aloud', () => $('team-voice-open').click());
     add('Panels', 'Memory: soul, standing orders, learnings…', () => $('team-memory-open').click());
@@ -2483,6 +2488,117 @@
       handsFree = true; paintVoice(); announce('Hands-free is on.');
     } catch (error) { handsFree = false; paintVoice(); voiceError(error); }
   });
+
+  // ----------------------------------------------------------------- bots --
+  let botList = [], editingBot = '', botsBack = null;
+  const botError = m => { $('team-bots-error').textContent = m ? clean(m) : ''; $('team-bots-error').hidden = !m; };
+  function editBot(b) {
+    editingBot = b?.name || '';
+    $('team-bot-name').value = b?.name || ''; $('team-bot-model').value = b?.model || ''; $('team-bot-effort').value = b?.effort || ''; $('team-bot-persona').value = b?.persona || '';
+    $('team-bot-account').value = b?.account || $('team-bot-account').value;
+    $('team-bots-form-title').textContent = b ? `Edit ${b.name}` : 'New bot';
+    $('team-bots-new').hidden = !b; botError('');
+    (b ? $('team-bot-persona') : $('team-bot-name')).focus();
+  }
+  function renderBots(list) {
+    botList = list || botList;
+    $('team-bots-list').replaceChildren(...(botList.length ? botList.map(b => el('li', {'data-name': b.name},
+      el('div', {class: 'schedule-main'}, el('p', {class: 'schedule-prompt', text: b.name}), el('p', {class: 'schedule-meta', text: `on ${b.account}${b.model ? ` · ${b.model}` : ''}${b.effort ? ` · ${b.effort}` : ''}`}), el('p', {class: 'schedule-result', text: (b.persona || 'No persona').replace(/\s+/g, ' ').slice(0, 160)})),
+      el('div', {class: 'schedule-actions'},
+        button('Start', 'subtle', () => attempt(async () => { if (!folder) throw new Error('Choose a workspace first.'); const info = await hub.startBot({bot: b.name}); $('team-bots').close(); ensureSession(info); select(info.id, true); announce(`${b.name} started.`); }), {'aria-label': `Start a session with ${b.name}`}),
+        button('Edit', 'subtle', () => editBot(b), {'aria-label': `Edit ${b.name}`}),
+        button('Delete', 'subtle', () => attempt(async () => { if (!(await confirmDialog({title: `Delete ${b.name}?`, body: 'Its saved notes and journal stay on this computer.', ok: 'Delete'}))) return; renderBots(await hub.removeBot(b.name)); if (editingBot === b.name) editBot(null); }), {'aria-label': `Delete ${b.name}`}))))
+      : [el('li', {class: 'side-empty', text: 'No bots yet. Make one below.'})]));
+  }
+  $('team-bots-open').addEventListener('click', () => attempt(async () => {
+    botsBack = document.activeElement;
+    $('team-bot-account').replaceChildren(...accounts.map(a => el('option', {value: a.name, text: `${a.name} · ${PROVIDER[a.provider]}`})));
+    renderBots(await hub.bots());
+    editBot(null);
+    $('team-bots').showModal(); $('team-bot-name').focus();
+  }));
+  const closeBots = () => { $('team-bots').close(); (botsBack?.isConnected ? botsBack : $('team-bots-open')).focus(); };
+  $('team-bots-close').addEventListener('click', closeBots);
+  $('team-bots').addEventListener('cancel', event => { event.preventDefault(); closeBots(); });
+  $('team-bots-new').addEventListener('click', () => editBot(null));
+  $('team-bots-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      renderBots(await hub.saveBot({name: $('team-bot-name').value.trim(), account: $('team-bot-account').value, model: $('team-bot-model').value.trim(), effort: $('team-bot-effort').value, persona: $('team-bot-persona').value, previous: editingBot || undefined}));
+      announce(`Saved ${$('team-bot-name').value.trim()}.`); editBot(null);
+    } catch (error) { botError(error); }
+  });
+
+  // --------------------------------------------------------------- skills --
+  let skillFor = null, skillBack = null;
+  const skillError = m => { $('team-skill-error').textContent = m ? clean(m) : ''; $('team-skill-error').hidden = !m; };
+  async function openSkill(s) {
+    skillFor = s; skillBack = document.activeElement; skillError('');
+    $('team-skill-name').value = ''; $('team-skill-content').value = 'Writing the skill from this session…';
+    $('team-skill-save').disabled = true;
+    $('team-skill').showModal(); $('team-skill-content').focus();
+    try {
+      const d = await hub.draftSkill(s.info.id);
+      $('team-skill-name').value = d.name; $('team-skill-content').value = d.content; $('team-skill-save').disabled = false;
+      $('team-skill-name').focus();
+    } catch (error) { $('team-skill-content').value = ''; skillError(error); }
+  }
+  const closeSkill = () => { $('team-skill').close(); (skillBack?.isConnected ? skillBack : skillFor?.textarea)?.focus(); };
+  $('team-skill-close').addEventListener('click', closeSkill);
+  $('team-skill').addEventListener('cancel', event => { event.preventDefault(); closeSkill(); });
+  $('team-skill-auto').addEventListener('change', () => attempt(() => hub.setAutoSkills($('team-skill-auto').checked)));
+  $('team-skill-save').addEventListener('click', async () => {
+    const input = {name: $('team-skill-name').value.trim(), content: $('team-skill-content').value, scope: $('team-skill-scope').value, session: skillFor?.info.id};
+    try { await hub.saveSkill(input); closeSkill(); announce(`Saved the ${input.name} skill.`); }
+    catch (error) {
+      if (/already exists/.test(String(error.message)) && await confirmDialog({title: `Replace ${input.name}?`, body: 'A skill with this name already exists. Replace it with this one?', ok: 'Replace'})) {
+        try { await hub.saveSkill({...input, overwrite: true}); closeSkill(); announce(`Replaced the ${input.name} skill.`); } catch (e) { skillError(e); }
+      } else skillError(error);
+    }
+  });
+  hub.onEvent(event => {
+    if (event.type !== 'skill_suggestion') return;
+    const s = sessions.get(event.session);
+    if (!s) return;
+    const note = el('div', {class: 'entry info skill-suggest', role: 'status'}, el('span', {text: `That took ${event.tools} tool calls. Save it as a skill so next time is faster?`}),
+      button('Save as skill', 'subtle', () => { note.remove(); openSkill(s); }), button('No thanks', 'subtle', () => note.remove()));
+    s.log.append(note);
+  });
+
+  // --------------------------------------------------------------- import --
+  let importBack = null, importScan = null;
+  async function paintImport() {
+    importScan = await window.overkill.importer.scan();
+    const sources = (importScan.sources || []).filter(src => src.items?.length);
+    $('team-import-list').replaceChildren(...(sources.length ? sources.map(src => el('section', {class: 'ext-group'}, el('h3', {text: `${src.label} · ${src.root}`}),
+      el('ul', {class: 'mem-list'}, ...src.items.map(item => {
+        const id = `imp-${item.id}`.replace(/[^\w-]/g, '-');
+        const box = el('input', {type: 'checkbox', id, 'data-item': item.id, disabled: !!item.conflict}); box.checked = !item.conflict;
+        return el('li', {}, box, el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: `${item.kind}: ${item.title}`}), el('p', {class: 'mem-meta', text: `${item.conflict ? 'Already there · ' : ''}→ ${item.target} · ${(item.preview || '').replace(/\s+/g, ' ').slice(0, 140)}`})));
+      }))))
+      : [el('p', {class: 'side-empty', text: 'Nothing found from Hermes, OpenClaw, Claude Code, Codex or Cursor on this computer.'})]));
+    $('team-import-apply').disabled = !sources.length;
+  }
+  $('team-memory-import').addEventListener('click', () => { $('team-memory').close(); openImport(); });
+  $('team-import-close').addEventListener('click', () => { $('team-import').close(); importBack?.focus?.(); });
+  $('team-import').addEventListener('cancel', event => { event.preventDefault(); $('team-import').close(); importBack?.focus?.(); });
+  $('team-import-apply').addEventListener('click', async () => {
+    const items = [...$('team-import-list').querySelectorAll('input[data-item]:checked')].map(b => b.dataset.item);
+    if (!items.length) { $('team-import-status').textContent = 'Pick something to import.'; return; }
+    try {
+      const r = await window.overkill.importer.apply({items});
+      $('team-import-status').textContent = `Imported ${r.imported.length}${r.skipped.length ? `, skipped ${r.skipped.length}` : ''}.`;
+      announce($('team-import-status').textContent);
+      await paintImport();
+    } catch (error) { $('team-import-error').textContent = clean(error); $('team-import-error').hidden = false; }
+  });
+  async function openImport() {
+    importBack = document.activeElement; $('team-import-error').hidden = true; $('team-import-status').textContent = '';
+    $('team-import').showModal();
+    $('team-import-list').replaceChildren(el('p', {class: 'side-empty', text: 'Looking…'}));
+    try { await paintImport(); } catch (error) { $('team-import-error').textContent = clean(error); $('team-import-error').hidden = false; }
+    $('team-import-apply').focus();
+  }
 
   // ------------------------------------------------------------- gateways --
   const gateways = window.overkill.gateways;

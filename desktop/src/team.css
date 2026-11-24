@@ -842,3 +842,8 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .gw-channel legend input, .gw-bool input { flex: none; margin: 0; width: auto; }
 .gw-bool { justify-content: flex-start; width: auto; text-align: left; }
 .gw-bool span { flex: 1; }
+
+/* Skills, bots */
+.skill-suggest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.team-view .skill-suggest button.subtle { border: 1px solid #383838; border-radius: 999px; padding: 2px 10px; font-size: 12px; background: transparent; color: #d0d0d0; }
+#team-skill-content { margin-top: 10px; }

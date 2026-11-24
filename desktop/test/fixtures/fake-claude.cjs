@@ -20,8 +20,11 @@ if (args[0] === 'auth' && args[1] === 'login') {
 if (args[0] === '-p' && args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'text') {
   let input = '';
   process.stdin.on('data', d => { input += d; });
-  process.stdin.on('end', () => { process.stdout.write(`Update ${(/\+\+\+ b\/(\S+)/.exec(input) || [, 'files'])[1]}
-`); process.exit(0); });
+  process.stdin.on('end', () => {
+    if (/reusable skill/.test(args[1])) { process.stdout.write('```markdown\n---\nname: run-the-tests\ndescription: Use when asked to run and fix the test suite.\n---\n1. Run npm test.\n' + (/TOOLS USED: (.*)/.exec(input)?.[1] || '') + '\n```\n'); process.exit(0); }
+    process.stdout.write(`Update ${(/\+\+\+ b\/(\S+)/.exec(input) || [, 'files'])[1]}
+`); process.exit(0);
+  });
   return;
 }
 if (args.includes('--input-format')) {
@@ -82,6 +85,13 @@ if (args.includes('--input-format')) {
           out({type: 'stream_event', event: {type: 'message_delta', usage: {output_tokens: 500}}});
           out({type: 'assistant', message: {content: [{type: 'text', text: 'ok'}]}});
           out({type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0, duration_ms: 1, usage: {input_tokens: 9999, output_tokens: 9999}, modelUsage: {'fake-model': {outputTokens: 500, contextWindow: 200000}}});
+          continue;
+        }
+        if (/^who are you/.test(text)) {
+          const sp = args.includes('--append-system-prompt') ? args[args.indexOf('--append-system-prompt') + 1] : '';
+          const reply = `persona: ${sp.split('\n').pop()}`;
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
           continue;
         }
         if (/^please hit the limit/.test(text)) {

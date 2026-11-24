@@ -628,3 +628,46 @@ test('debate: two sessions argue for the set rounds, then the first sums up', as
     ['lead', 'SUMMARY: we agree on tests'],
   ]);
 });
+
+test('named bots carry a persona, their own tools memory and model, and validate input', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await assert.rejects(hub.saveBot({name: 'lead', account: 'lead'}), /share a name/);
+  await assert.rejects(hub.saveBot({name: 'scout', account: 'lead', effort: 'turbo'}), /Effort/);
+  await hub.saveBot({name: 'scout', account: 'lead', persona: 'You find bugs and speak like a pirate.', model: 'sonnet'});
+  assert.deepEqual((await hub.bots()).map(b => [b.name, b.account, b.model]), [['scout', 'lead', 'sonnet']]);
+  const info = await hub.startBot({bot: 'scout', workspace});
+  assert.equal(info.bot, 'scout');
+  assert.deepEqual(hub.toolsServer({name: 'lead'}, workspace, {name: 'scout'}).args.slice(-2), ['--session', 'bot-scout']);
+  await hub.send({session: info.id, text: 'who are you'});
+  const end = await waitFor(sessionEvent('turn_end', e => e.session === info.id), 'bot reply');
+  assert.equal(end.event.text, 'persona: You find bugs and speak like a pirate.');
+  await waitFor(sessionEvent('options', e => e.settings?.model === 'sonnet'), 'bot model applied');
+  await hub.removeBot('scout');
+  assert.deepEqual(await hub.bots(), []);
+});
+
+test('agents draft a skill from the session and save it for every account or the workspace', async t => {
+  const {hub, workspace, waitFor, events, root} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const lead = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === 'lead');
+  fs.mkdirSync(lead.config_dir, {recursive: true}); fs.writeFileSync(path.join(lead.config_dir, 'signed-in'), '');
+  const info = await hub.startSession({name: 'lead', workspace});
+  await assert.rejects(hub.draftSkill(info.id), /Finish at least one answer/);
+  await hub.send({session: info.id, text: 'please edit a file'});
+  const approval = await waitFor(sessionEvent('approval'), 'approval');
+  hub.decide({session: info.id, requestId: approval.event.requestId, allow: true});
+  await waitFor(sessionEvent('turn_end', e => e.text === 'edited'), 'edited');
+  const draft = await hub.draftSkill(info.id);
+  assert.equal(draft.name, 'run-the-tests');
+  assert.match(draft.content, /^---\nname: run-the-tests/);
+  assert.match(draft.content, /Write/, 'the tools used are passed to the drafter');
+  await assert.rejects(hub.saveSkill({name: 'Bad Name', content: 'x'}), /lowercase/);
+  const ws = await hub.saveSkill({name: draft.name, content: draft.content, scope: 'workspace', session: info.id});
+  assert.deepEqual(ws.written.map(f => path.relative(workspace, f)), [path.join('.claude', 'skills', 'run-the-tests', 'SKILL.md'), path.join('.codex', 'skills', 'run-the-tests', 'SKILL.md')]);
+  await assert.rejects(hub.saveSkill({name: draft.name, content: draft.content, scope: 'workspace', session: info.id}), /already exists/);
+  const user = await hub.saveSkill({name: draft.name, content: draft.content, scope: 'user'});
+  assert.ok(user.written.every(f => f.startsWith(root)) && user.written.length === 1);
+  hub.setAutoSkills(true);
+  assert.ok(!events.some(e => e.type === 'skill_suggestion'));
+});

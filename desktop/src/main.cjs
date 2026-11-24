@@ -25,6 +25,7 @@ const {PromptLibrary} = require('./prompts.cjs');
 const {Gateways} = require('./gateways.cjs');
 const {RemoteControl} = require('./remote.cjs');
 const {Voice} = require('./voice.cjs');
+const importer = require('./importer.cjs');
 const {ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
@@ -138,6 +139,8 @@ else {
       fork: id => hub.forkSession({session: id}),
       files: async query => { if (!workspace) return []; return searchFiles(workspace, typeof query === 'string' ? query : ''); },
       rewindPreview: id => hub.previewRewind({id}), rewind: id => hub.rewindFiles({id}),
+      bots: () => hub.bots(), saveBot: input => hub.saveBot(input && typeof input === 'object' ? {...input} : {}), removeBot: name => hub.removeBot(String(name || '')), startBot: input => hub.startBot({bot: input?.bot, workspace}),
+      draftSkill: id => hub.draftSkill(id), saveSkill: input => hub.saveSkill({name: input?.name, content: input?.content, scope: input?.scope, session: input?.session, overwrite: input?.overwrite === true}), setAutoSkills: on => hub.setAutoSkills(on === true),
       policies: () => hub.policies(), setPolicy: input => hub.setPolicy(input && typeof input === 'object' ? {...input} : {}),
       startDebate: input => hub.startDebate({a: input?.a, b: input?.b, topic: input?.topic, rounds: input?.rounds}), stopDebate: id => hub.stopDebate(id),
       startLoop: input => hub.startLoop({session: input?.session, prompt: input?.prompt, until: input?.until, max: input?.max, follow: input?.follow}), stopLoop: id => hub.stopLoop(id), loopState: id => hub.loopState(id),
@@ -239,6 +242,9 @@ else {
     register('desktop:tools:list', async () => (await toolsPool.get(workspace).tools()).map(t => ({name: t.name, description: t.description})));
     const overkillHome = () => process.env.OVERKILL_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'overkill') : path.join(os.homedir(), '.overkill'));
     const soulFile = () => path.join(overkillHome(), 'memories', 'soul.md');
+    hub.overkillHome = overkillHome();
+    register('desktop:import:scan', () => importer.scan({home: os.homedir(), overkillHome: overkillHome()}));
+    register('desktop:import:apply', input => importer.apply({items: Array.isArray(input?.items) ? input.items.map(String).slice(0, 500) : [], home: os.homedir(), overkillHome: overkillHome()}));
     register('desktop:soul:read', async () => { try { return {text: await fs.readFile(soulFile(), 'utf8'), path: soulFile()}; } catch { return {text: '', path: soulFile()}; } });
     register('desktop:soul:write', async text => {
       if (typeof text !== 'string' || text.length > 65536) throw new Error('soul.md must be text under 64 KB.');

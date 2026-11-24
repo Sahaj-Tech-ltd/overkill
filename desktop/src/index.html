@@ -45,6 +45,7 @@
       <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
       <button id="team-phone-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"/></svg><span>Phone &amp; push</span><span id="team-phone-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-voice-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span><span id="team-voice-dot" class="side-count gw-live" hidden>listening</span></button>
+      <button id="team-bots-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span>Bots</span></button>
       <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
       <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Prompts</span></button>
@@ -324,7 +325,7 @@
     <div class="mem-tabs" role="tablist" aria-label="Memory sections" id="team-memory-tabs"></div>
     <div id="team-memory-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
     <p id="team-memory-error" class="dialog-error" role="alert" hidden></p>
-    <div class="dialog-actions"><span class="spacer"></span><button id="team-memory-close" type="button">Close</button></div>
+    <div class="dialog-actions"><button id="team-memory-import" type="button">Import from other agents…</button><span class="spacer"></span><button id="team-memory-close" type="button">Close</button></div>
   </dialog>
   <dialog id="team-ext" class="wide-dialog memory-dialog" aria-labelledby="team-ext-title">
     <h2 id="team-ext-title">Extensions &amp; health</h2>
@@ -385,6 +386,42 @@
     <p id="team-voice-heard" class="voice-heard" aria-live="polite"></p>
     <p id="team-voice-error" class="dialog-error" role="alert" hidden></p>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-voice-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-bots" class="wide-dialog" aria-labelledby="team-bots-title">
+    <h2 id="team-bots-title">Bots</h2>
+    <p class="dialog-help">A bot is one of your accounts with its own name, persona, model and memory. Start one like any session; give it a gateway or put two in a debate.</p>
+    <ul id="team-bots-list" class="schedule-list" aria-label="Bots"></ul>
+    <form id="team-bots-form" class="schedule-form">
+      <h3 id="team-bots-form-title">New bot</h3>
+      <div class="schedule-grid">
+        <label for="team-bot-name">Name</label><input id="team-bot-name" type="text" maxlength="32" pattern="[a-z0-9][a-z0-9_-]*" placeholder="e.g. scout" required>
+        <label for="team-bot-account">Runs on</label><select id="team-bot-account" required></select>
+        <label for="team-bot-model">Model</label><input id="team-bot-model" type="text" maxlength="80" placeholder="optional, e.g. sonnet, haiku, gpt-5.5">
+        <label for="team-bot-effort">Effort</label><select id="team-bot-effort"><option value="">Default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select>
+        <label for="team-bot-persona">Persona</label><textarea id="team-bot-persona" rows="5" maxlength="8000" placeholder="Who this bot is and how it works, e.g. You are a careful reviewer. Look for bugs, missing tests and unsafe changes. Be brief."></textarea>
+      </div>
+      <p id="team-bots-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="team-bots-new" type="button" hidden>New bot</button><span class="spacer"></span><button id="team-bots-close" type="button">Close</button><button type="submit" class="accent">Save bot</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-skill" class="wide-dialog" aria-labelledby="team-skill-title">
+    <h2 id="team-skill-title">Save as a skill</h2>
+    <p class="dialog-help">The agent wrote this from what it just did. Edit it, then save it where agents will find it next time.</p>
+    <div class="schedule-grid">
+      <label for="team-skill-name">Name</label><input id="team-skill-name" type="text" maxlength="40">
+      <label for="team-skill-scope">Save for</label><select id="team-skill-scope"><option value="user">Every account (Claude Code, Codex and Overkill)</option><option value="workspace">This workspace only (.claude/skills and .codex/skills)</option></select>
+    </div>
+    <label for="team-skill-content" class="sr-only">SKILL.md</label>
+    <textarea id="team-skill-content" class="mem-soul" rows="16" maxlength="64000"></textarea>
+    <p id="team-skill-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><label class="gw-bool"><input id="team-skill-auto" type="checkbox"> Suggest a skill after long tasks</label><span class="spacer"></span><button id="team-skill-close" type="button">Cancel</button><button id="team-skill-save" type="button" class="accent">Save skill</button></div>
+  </dialog>
+  <dialog id="team-import" class="wide-dialog memory-dialog" aria-labelledby="team-import-title">
+    <h2 id="team-import-title">Import from other agents</h2>
+    <p class="dialog-help">Bring persona, memories, rules and skills from Hermes, OpenClaw, Claude Code, Codex and Cursor into Overkill. Nothing is overwritten and the originals are not changed.</p>
+    <div id="team-import-list" class="mem-panel"></div>
+    <p id="team-import-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span id="team-import-status" class="dialog-help" role="status"></span><span class="spacer"></span><button id="team-import-close" type="button">Close</button><button id="team-import-apply" type="button" class="accent">Import selected</button></div>
   </dialog>
   <dialog id="team-gateways" class="wide-dialog gateways-dialog" aria-labelledby="team-gateways-title" aria-describedby="team-gateways-help">
     <h2 id="team-gateways-title">Gateways</h2>

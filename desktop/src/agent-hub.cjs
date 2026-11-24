@@ -275,7 +275,7 @@ class Session extends EventEmitter {
     for (const key of Object.keys(t)) this.stats[key] += t[key];
     this.out({kind: 'stats', stats: {...this.stats}, turn: t});
   }
-  info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
+  info() { return {id: this.id, account: this.account.name, bot: this.bot || '', provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
   options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}, rules: this.rules.slice()}; }
@@ -509,7 +509,7 @@ class ClaudeSession extends Session {
 class CodexSession extends Session {
   constructor(account, options) {
     super(account, options);
-    this.binary = options.binary; this.version = options.version || '0.0.0'; this.mcpServers = options.mcpServers || {};
+    this.binary = options.binary; this.version = options.version || '0.0.0'; this.mcpServers = options.mcpServers || {}; this.instructions = options.instructions || '';
     this.sandbox = options.sandbox || 'workspace-write'; this.nextId = 0; this.calls = new Map(); this.turnText = '';
     this.resumeId = options.resumeId || ''; this.fork = !!options.fork;
     this.lockedMode = this.sandbox === 'read-only';
@@ -562,6 +562,7 @@ class CodexSession extends Session {
       await this.call('initialize', {clientInfo: {name: 'overkill_desktop', title: 'Overkill', version: this.version}});
       this.notify('initialized', {});
       const params = {cwd: this.workspace, approvalPolicy: 'on-request', sandbox: this.sandbox};
+      if (this.instructions) params.developerInstructions = this.instructions;
       const started = this.resumeId
         ? await this.call(this.fork ? 'thread/fork' : 'thread/resume', {threadId: this.resumeId, ...params})
         : await this.call('thread/start', params);
@@ -801,6 +802,7 @@ function flatten(content) {
 }
 function clip(text, max) { return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text; }
 const PROVIDER_LABEL = {claude: 'Claude Code', codex: 'Codex'};
+function botPrompt(bot) { return `You are ${bot.name}, a named assistant in Overkill.${bot.persona ? `\n\n${bot.persona}` : ''}`; }
 function limitHit(text) { return /usage limit|rate limit|hit your limit|limit reached|429/i.test(String(text || '')); }
 
 // Codex takes MCP servers as -c overrides; JSON strings and arrays are valid TOML.
@@ -824,9 +826,9 @@ class AgentHub extends EventEmitter {
     this.overkillTools = true;
   }
   // Overkill's own tools (memory, alarms, playbooks, canvas, TTS, gateways…) for every session.
-  toolsServer(account, workspace) {
+  toolsServer(account, workspace, bot = null) {
     if (!this.overkillTools || !this.overkillExecutable || !isFile(this.overkillExecutable)) return null;
-    return {type: 'stdio', command: this.overkillExecutable, args: ['tools-mcp', '--workspace', workspace, '--session', account.name]};
+    return {type: 'stdio', command: this.overkillExecutable, args: ['tools-mcp', '--workspace', workspace, '--session', bot ? `bot-${bot.name}` : account.name]};
   }
   setOverkillTools(on) { this.overkillTools = on !== false; return {overkillTools: this.overkillTools}; }
   event(value) { this.emit('event', value); }
@@ -954,6 +956,8 @@ class AgentHub extends EventEmitter {
     let workspace = input?.workspace, worktree = input?.inheritWorktree || null;
     if (typeof workspace !== 'string' || !path.isAbsolute(workspace) || !(await fsp.stat(workspace).catch(() => null))?.isDirectory()) throw new Error('Choose a workspace folder first.');
     const account = await this.store.get(name);
+    const bot = input?.bot ? await this.getBot(input.bot) : null;
+    if (bot && bot.account !== name) throw new Error(`${bot.name} runs on ${bot.account}.`);
     if (input?.worktree === true && !input.resumeId) {
       if (!this.worktrees) throw new Error('Worktrees are not available.');
       if (account.role === 'reviewer') throw new Error('Reviewers read the main checkout; start a builder in a worktree instead.');
@@ -965,15 +969,18 @@ class AgentHub extends EventEmitter {
     if (account.provider === 'claude') {
       const options = {workspace, binary, role: account.role, resumeId: input.resumeId, fork: input.fork};
       const lead = account.role === 'main' ? await this.leadOptions() : {};
-      const servers = {...(lead.servers || {})}, tools = this.toolsServer(account, workspace);
+      const servers = {...(lead.servers || {})}, tools = this.toolsServer(account, workspace, bot);
       if (tools) servers['overkill-tools'] = tools;
-      if (lead.systemPrompt) options.systemPrompt = lead.systemPrompt;
+      const prompt = [lead.systemPrompt, bot ? botPrompt(bot) : ''].filter(Boolean).join('\n\n');
+      if (prompt) options.systemPrompt = prompt;
       if (Object.keys(servers).length) options.mcpConfig = await this.writeMcpConfig(`${account.name}-${Date.now().toString(36)}`, servers);
       session = new ClaudeSession(account, options);
     } else {
-      const tools = this.toolsServer(account, workspace);
-      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork, mcpServers: tools ? {overkill_tools: tools} : {}});
+      const tools = this.toolsServer(account, workspace, bot);
+      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork, mcpServers: tools ? {overkill_tools: tools} : {}, instructions: bot ? botPrompt(bot) : ''});
     }
+    session.bot = bot ? bot.name : '';
+    if (bot && (bot.model || bot.effort)) session.botSettings = {...(bot.model ? {model: bot.model} : {}), ...(bot.effort ? {effort: bot.effort} : {})};
     session.worktree = worktree;
     session.on('event', event => this.onSessionEvent(session, event));
     this.sessions.set(session.id, session);
@@ -1294,6 +1301,79 @@ class AgentHub extends EventEmitter {
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
   loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
+  // --------------------------------------------------------------- bots --
+  // Named bots: an account plus a persona, model and effort, with their own
+  // Overkill memory (todos, journal, notes) kept under the bot's name.
+  botsFile() { return path.join(this.store.root, 'bots.json'); }
+  async bots() { try { const list = JSON.parse(await fsp.readFile(this.botsFile(), 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; } }
+  async getBot(name) { const bot = (await this.bots()).find(b => b.name === name); if (!bot) throw new Error(`There is no bot called ${name}.`); return bot; }
+  async saveBot(input) {
+    const name = validName(input?.name);
+    const account = await this.store.get(validName(input?.account));
+    const persona = String(input?.persona || '').trim();
+    if (persona.length > 8000) throw new Error('Keep the persona under 8,000 characters.');
+    const model = String(input?.model || '').trim(), effort = String(input?.effort || '').trim();
+    if (model && !/^[\w.:-]{1,80}$/.test(model)) throw new Error('That model name is not valid.');
+    if (effort && !/^(low|medium|high|xhigh|max|minimal)$/.test(effort)) throw new Error('Effort must be low, medium, high, xhigh, max or minimal.');
+    if ((await this.store.list()).some(a => a.name === name)) throw new Error('A bot cannot share a name with an account.');
+    const list = (await this.bots()).filter(b => b.name !== (input?.previous || name) && b.name !== name);
+    const bot = {name, account: account.name, provider: account.provider, persona, ...(model ? {model} : {}), ...(effort ? {effort} : {})};
+    list.push(bot); list.sort((a, b) => a.name.localeCompare(b.name));
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    await fsp.writeFile(this.botsFile(), JSON.stringify(list, null, 2), {mode: 0o600});
+    this.event({type: 'bots', bots: list});
+    return list;
+  }
+  async removeBot(name) {
+    const list = (await this.bots()).filter(b => b.name !== name);
+    await fsp.writeFile(this.botsFile(), JSON.stringify(list, null, 2), {mode: 0o600});
+    this.event({type: 'bots', bots: list});
+    return list;
+  }
+  startBot(input) { return this.getBot(input?.bot).then(bot => this.startSession({name: bot.account, workspace: input?.workspace, bot: bot.name})); }
+
+  // ------------------------------------------------------------- skills --
+  // An agent turns what it just did into a reusable skill (SKILL.md).
+  async draftSkill(id) {
+    const s = this.session(id);
+    const log = (s.log || []).slice(-10);
+    if (!log.some(e => e.role === 'assistant')) throw new Error('Finish at least one answer in this session first.');
+    const tools = (s.turnToolNames || []).slice(-60).join(', ');
+    const transcript = log.map(e => `${e.role === 'user' ? 'USER' : 'AGENT'}: ${e.text}`).join('\n\n');
+    const prompt = 'You turn a finished piece of agent work into a reusable skill. Read the conversation on stdin. Write a SKILL.md that would let a coding agent repeat this kind of task well next time: YAML front matter with name (lowercase-hyphenated, at most 40 chars) and description (one sentence saying when to use it), then concise steps, commands, gotchas and how to check the result. Generalise away one-off details. Reply with only the SKILL.md content.';
+    const r = await this.oneShot({prompt, input: `${transcript}\n\nTOOLS USED: ${tools || 'unknown'}`, timeout: 120000});
+    const content = r.text.replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/m, '$1').trim();
+    const name = (/^name:\s*["']?([a-z0-9][a-z0-9-]{0,39})/m.exec(content)?.[1]) || 'new-skill';
+    return {name, content};
+  }
+  async saveSkill(input) {
+    const name = String(input?.name || '').trim();
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw new Error('Skill names are lowercase letters, digits and hyphens (up to 40).');
+    const content = String(input?.content || '');
+    if (!content.trim() || content.length > 64000) throw new Error('The skill needs some content (under 64 KB).');
+    const targets = [];
+    if (input?.scope === 'workspace') {
+      const s = this.session(input?.session);
+      for (const dir of ['.claude', '.codex']) targets.push(path.join(s.workspace, dir, 'skills', name));
+    } else {
+      for (const a of await this.store.list()) targets.push(path.join(a.config_dir, 'skills', name));
+      if (this.overkillHome) targets.push(path.join(this.overkillHome, 'skills', name));
+    }
+    const written = [];
+    for (const dir of targets) {
+      const file = path.join(dir, 'SKILL.md');
+      if (isFile(file) && input?.overwrite !== true) { const error = new Error(`A skill called ${name} already exists (${file}).`); error.code = 'exists'; throw error; }
+    }
+    for (const dir of targets) {
+      await fsp.mkdir(dir, {recursive: true});
+      await fsp.writeFile(path.join(dir, 'SKILL.md'), content.endsWith('\n') ? content : `${content}\n`);
+      written.push(path.join(dir, 'SKILL.md'));
+    }
+    this.event({type: 'notice', text: `Saved skill ${name} for ${input?.scope === 'workspace' ? 'this workspace' : 'every account'}.`});
+    return {written};
+  }
+  setAutoSkills(on) { this.autoSkills = on === true; return {autoSkills: this.autoSkills}; }
+
   // ----------------------------------------------------------- policies --
   // Daily spending caps and usage-limit failover, per account.
   policiesFile() { return path.join(this.store.root, 'policies.json'); }
@@ -1349,6 +1429,9 @@ class AgentHub extends EventEmitter {
   }
   // Keeps a short record of each session's conversation for hand-offs.
   logEvent(session, event) {
+    if (event.kind === 'message' && event.role === 'user') { session.turnTools = 0; session.turnToolNames = []; }
+    if (event.kind === 'tool' && event.status === 'running') { session.turnTools = (session.turnTools || 0) + 1; (session.turnToolNames ||= []).push(String(event.name || '').slice(0, 60)); }
+    if (event.kind === 'turn_end' && event.ok && this.autoSkills && (session.turnTools || 0) >= 8 && session.role !== 'reviewer') this.event({type: 'skill_suggestion', session: session.id, tools: session.turnTools});
     if (event.kind === 'message' && event.role === 'user') (session.log ||= []).push({role: 'user', text: clip(String(event.text || ''), 4000)});
     else if (event.kind === 'turn_end' && event.ok && event.text) (session.log ||= []).push({role: 'assistant', text: clip(String(event.text), 4000)});
     if (session.log?.length > 30) session.log.splice(0, session.log.length - 30);
@@ -1562,6 +1645,12 @@ Work through this step by step across several turns if needed. When it is comple
     setTimeout(() => { if (loop.active && session.status !== 'closed') this.loopSend(session, loop, loop.follow); }, 400);
   }
   onSessionEvent(session, event) {
+    // A bot's model and effort apply once the CLI has listed its models.
+    if (event.kind === 'options' && session.botSettings && event.choices?.models?.length) {
+      // Deferred so the renderer sees this options event before the updated one.
+      const wanted = session.botSettings; session.botSettings = null;
+      setImmediate(() => { try { session.configure(wanted); } catch (error) { session.out({kind: 'info', text: `${session.bot}: ${error.message}`}); } });
+    }
     this.onLoopEvent(session, event);
     this.logEvent(session, event);
     this.onDebateEvent(session, event);
