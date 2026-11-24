@@ -91,6 +91,8 @@ var wiringExemptPackages = map[string]bool{
 // wired=true  → confirmed called from production code
 // wired=false → intentionally not wired (must include reason as comment)
 var knownWiredConstructors = map[string]bool{
+	"claudecode.NewStore":                   true, // cmd/overkill/claude_accounts_cmd.go opens the account store.
+	"claudecode.NewPool":                    true, // cmd/overkill/claude_accounts_cmd.go builds the subscription pool.
 	"hotreload.NewLogReporter":              true, // CLI/API WireAgent report applied/restart-required fields without values.
 	"tools.NewBoundRemoteCoordinationTools": true, // runtimeServices.sessionCoordinationTools explicitly binds six ACP tools per persisted session.
 	"coordination.NewPeerHTTPClient":        true, // acp.Client.Coordination uses the protected transport for scoped peer operations.

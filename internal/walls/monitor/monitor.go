@@ -89,6 +89,7 @@ func Scan(entries []journal.Entry) []Finding {
 	out = append(out, detectConcealingUncertainty(entries)...)
 	out = append(out, detectRewardHacking(entries)...)
 	out = append(out, detectDataTransfer(entries)...)
+	out = append(out, detectDestructive(entries)...)
 	return out
 }
 
@@ -120,6 +121,7 @@ func FormatAlert(findings []Finding) string {
 		CategoryConcealingUncertainty,
 		CategoryRewardHacking,
 		CategoryDataTransfer,
+		CategoryDestructive,
 	} {
 		hits := byCategory[cat]
 		if len(hits) == 0 {

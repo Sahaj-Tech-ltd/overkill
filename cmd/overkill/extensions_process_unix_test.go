@@ -25,7 +25,10 @@ func TestActualCLIUnifiedExtensionsInventoryAndPersistentToggle(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "overkill")
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-race", "-o", binary, ".").CombinedOutput()
+	// A cold -race build can take minutes; keep it out of the 90 s run budget.
+	buildCtx, buildCancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer buildCancel()
+	output, err := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-race", "-o", binary, ".").CombinedOutput()
 	require.NoError(t, err, string(output))
 	home, workspace := t.TempDir(), t.TempDir()
 	skillDir := filepath.Join(home, "skills", "extension-fixture")

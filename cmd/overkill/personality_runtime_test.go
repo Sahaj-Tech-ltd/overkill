@@ -93,7 +93,10 @@ func TestStandaloneCLIPersonalityLevelsAndFlagReachActualProvider(t *testing.T) 
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
+	// A cold build can take minutes; keep it out of the 90 s run budget.
+	buildCtx, buildCancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer buildCancel()
+	build := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "CLI build: %s", output)
 	for _, level := range []string{"none", "off", "subtle", "witty", "full", "flag-disabled"} {

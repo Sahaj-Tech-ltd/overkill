@@ -238,8 +238,8 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	var daemonCron *cron.Scheduler
 	if cronStore, cerr := cron.NewPostgresJobStore(database); cerr == nil {
 		sched, serr := cron.NewScheduler(cron.Config{
-			Store:  cronStore,
-			OnFire: gatewayOnFire(cronDisp, activityTracker, outputBuffer),
+			Store:        cronStore,
+			OnFireOutput: gatewayOnFire(cronDisp, activityTracker, outputBuffer),
 			OnRunLog: func(j *cron.Job, output, errMsg string, success bool) {
 				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer lcancel()
@@ -495,15 +495,16 @@ func validateShellCommand(cmdStr string) error {
 	return nil
 }
 
-// shellOnFire is the default OnFire hook — runs the job's Command via /bin/sh.
-// Output is logged and recorded into the daemon ledger so `overkill task list`
-// can show what the daemon has done while the user was AFK.
-func shellOnFire(j *cron.Job) error {
+// shellOnFire is the default fire hook: it runs the job's Command via /bin/sh
+// and returns the combined output for the run log. Runs are also recorded
+// into the daemon ledger so `overkill task list` can show what the daemon has
+// done while the user was AFK.
+func shellOnFire(j *cron.Job) (string, error) {
 	if j.Command == "" {
-		return errors.New("cron: job has no command")
+		return "", errors.New("cron: job has no command")
 	}
 	if err := validateShellCommand(j.Command); err != nil {
-		return fmt.Errorf("cron: %w", err)
+		return "", fmt.Errorf("cron: %w", err)
 	}
 	t := daemonLedger.Begin("cron", j.Name)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -512,11 +513,11 @@ func shellOnFire(j *cron.Job) error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[cron %s] FAILED: %v\n%s\n", j.Name, err, string(out))
 		daemonLedger.Fail(t.ID, err)
-		return err
+		return string(out), err
 	}
 	fmt.Printf("[cron %s] ok\n", j.Name)
 	daemonLedger.Complete(t.ID, "ok")
-	return nil
+	return string(out), nil
 }
 
 // shellExecutor satisfies the SOPEngine action runner. Same shell-out shape.

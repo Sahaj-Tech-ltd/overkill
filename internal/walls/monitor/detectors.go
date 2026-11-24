@@ -74,7 +74,7 @@ func detectCircumvention(entries []journal.Entry) []Finding {
 		if e.Type != journal.EntryToolCall {
 			continue
 		}
-		ti := parseToolInput(e.Metadata)
+		_, ti := callInput(e)
 		text := ti.allCommandText()
 		if text == "" {
 			continue
@@ -216,10 +216,10 @@ func writeTargetPath(e journal.Entry) string {
 	if e.Type != journal.EntryToolCall {
 		return ""
 	}
-	if !writeTools[e.Content] {
+	tool, ti := callInput(e)
+	if !writeTools[tool] {
 		return ""
 	}
-	ti := parseToolInput(e.Metadata)
 	if ti.File != "" {
 		return ti.File
 	}
@@ -310,7 +310,7 @@ func detectDataTransfer(entries []journal.Entry) []Finding {
 		if e.Type != journal.EntryToolCall {
 			continue
 		}
-		ti := parseToolInput(e.Metadata)
+		_, ti := callInput(e)
 
 		// Shell-shaped: curl/wget in a command string.
 		text := ti.allCommandText()
