@@ -110,8 +110,8 @@ Status on 2026-11-24, all in the team view. "Verified" means a real-app Playwrig
 | `overkill gateway` | now really runs the gateways (`--relay` sends chats to the desktop) | fixed |
 | Database | Automation → Setup: private Postgres in Docker on loopback, from a local image (`--pull never`), sealed password; or your own URL | verified |
 | Daemon | Automation → Setup: start/stop with live output | verified: cron, routines, monitor, RPC socket start |
-| Alarms | Automation → Alarms | needs the daemon; alarm-table schema clash fixed |
-| Cron jobs | Automation → Scheduled; `overkill cron` command added | see cron note below |
+| Alarms | Automation → Alarms | verified: set, list, cancel through the daemon (alarm-table schema clash fixed) |
+| Cron jobs | Automation → Scheduled; new `overkill cron list/add/rm/pause/resume/runs` (live through the daemon socket, else straight to the database) | verified: add, pause, delete. Jobs are shell commands run with `sh -c`, so on Windows they need Git Bash on PATH to fire |
 | SOP procedures | Automation → Procedures (read-only list) | listed |
 | Memory, soul.md, standing orders, learnings, playbooks, notes, tags, tasks, failed ideas | Memory panel | verified |
 | Journal and behaviour monitor | Memory → Journal: desktop sessions are now written to the flight recorder; replay, diary, behaviour scan, scan today | replay verified; `journal`/`monitor` read the wrong folder on Windows (fixed) |
@@ -124,9 +124,10 @@ Status on 2026-11-24, all in the team view. "Verified" means a real-app Playwrig
 | Spending caps, failover | Usage → Limits and failover | verified |
 | Debate | Debate panel | verified |
 | Named bots | Bots panel: persona, model, effort, own Overkill memory | verified with Haiku |
+| Group chat between bots | Bots → Group chat (or the palette): @mentions route messages, replies that mention another member are passed on, with a hop limit | verified with two Haiku bots |
 | Agent-written skills | "Save as skill" on answers; optional suggestion after long tasks | verified |
 | Import from other agents | Memory → Import (Hermes, OpenClaw, Claude Code, Codex, Cursor) | verified scan |
 | Remote runtimes | Runtimes panel: SSH host, running container, fresh container per session | verified with real Docker |
 | Dead code from section 1 | speculation, SOP webhook, routine forwarder, parallel runner, recalibration probe now started (flags default off where they cost model calls); `flows` is a setup-wizard registry, not dead | wired |
 
-Still open: cloud sandboxes (Modal, Daytona, E2B need accounts), group chat between bots, a driver for `delegate` worktree isolation, and the email, Teams and other channels from section 2.
+Still open: cloud sandboxes (Modal, Daytona, E2B need accounts), a driver for `delegate` worktree isolation, and the email, Teams and other channels from section 2. Known gaps: cron run logs have no output captured, `failure_count` never resets, and `monitor scan` found nothing in a session that ran `rm -rf /`.
