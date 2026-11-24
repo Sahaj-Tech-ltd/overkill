@@ -48,3 +48,120 @@ body{background:#16191b}aside{width:230px;min-width:200px;background:linear-grad
 #flow-status{padding:10px 32px;border-bottom:1px solid #2a2d30;display:flex;align-items:center;justify-content:space-between;gap:12px}#flow-status[hidden]{display:none}#flow-status button{font-size:12px;padding:6px 10px}
 
 #project-skills{margin:0 20px 8px;padding:8px 12px;border:1px solid var(--border,#444);border-radius:8px;max-height:35vh;overflow:auto}#project-skills summary{cursor:pointer}#skill-drafts pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}#skill-drafts article{border-top:1px solid var(--border,#444);padding:8px 0}#skill-drafts button{margin:4px 8px 4px 0}
+
+/* ---------------------------------------------------------------------------
+   Neutral theme: plain greys, white pill primary actions, a centred
+   conversation and a rounded composer. Shared with the AI accounts & team
+   view (team.css). Text keeps at least 4.5:1 contrast on its surface.
+   ------------------------------------------------------------------------ */
+:root {
+  --surface: #181818; --panel: #131313; --raised: #232323; --raised-2: #2b2b2b; --hover: #262626;
+  --line: #2a2a2a; --line-2: #383838; --text: #ececec; --soft: #c9c9c9; --subtle: #969696; --accent: #ececec;
+  --border: #2a2a2a; --col: 760px;
+  color: var(--text); background: var(--surface); font-size: 13.5px;
+}
+body { background: var(--surface); }
+.muted { color: var(--subtle); }
+button { background: var(--raised); border: 1px solid var(--line-2); color: var(--text); border-radius: 8px; padding: 7px 13px; font-weight: 500; }
+button:hover:not(:disabled) { background: var(--raised-2); border-color: #4a4a4a; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 2px; }
+input, select { background: #171717; border: 1px solid var(--line-2); border-radius: 9px; color: var(--text); }
+#send, #settings-save, #agent-register, #peer-send, #request-agreement-apply { background: #f2f2f2; color: #111; border-color: #f2f2f2; border-radius: 999px; font-weight: 600; }
+#send:hover:not(:disabled), #settings-save:hover:not(:disabled), #agent-register:hover:not(:disabled), #peer-send:hover:not(:disabled), #request-agreement-apply:hover:not(:disabled) { background: #fff; border-color: #fff; }
+#send:disabled { opacity: 1; background: #3a3a3a; border-color: #3a3a3a; color: #8a8a8a; }
+#emergency-stop { border-radius: 999px; background: #2a1c1b; border-color: #5a3330; color: #ffc9c2; }
+#emergency-stop:disabled { background: transparent; border-color: var(--line-2); color: var(--subtle); opacity: .7; }
+
+/* App sidebar */
+aside { background: var(--panel); border-right: 1px solid var(--line); width: 240px; min-width: 210px; padding: 16px 10px 12px; gap: 6px; }
+.brand { padding: 2px 8px 0; margin: 0 0 12px; font-size: 13px; letter-spacing: 2px; }
+.brand .brand-mark { border-color: #5f5f5f; color: var(--text); border-radius: 10px; width: 30px; height: 30px; font-size: 17px; }
+.brand div > span { color: var(--subtle); }
+aside > button { text-align: left; background: transparent; border-color: transparent; color: var(--soft); padding: 7px 10px; }
+aside > button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--text); }
+aside > button:disabled { opacity: .45; }
+#workspace { background: var(--raised); border-color: var(--line-2); color: var(--text); text-align: center; }
+#workspace-path { margin: 0 8px 8px; font-size: 12px; }
+.section-label { color: var(--subtle); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: lowercase; padding: 0 8px; margin-top: 10px; }
+.section-label::first-letter { text-transform: uppercase; }
+#agents-panel .section-label { padding: 0; }
+.canvas-toolbar label { margin: 0; }
+.canvas-toolbar select { margin: 0; width: auto; min-width: 160px; padding: 6px 10px; }
+nav { gap: 1px; }
+nav button { border-radius: 8px; padding: 7px 10px; color: var(--soft); }
+nav button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--text); }
+nav button[aria-current=true] { background: var(--hover); border-color: transparent; color: var(--text); }
+.team-button[aria-pressed=true] { background: var(--hover) !important; border-color: transparent !important; color: var(--text) !important; }
+
+/* Main column */
+main { background: var(--surface); }
+main > header { padding: 10px 18px; min-height: 52px; border-bottom: 1px solid var(--line); }
+main > header h1 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+#connection { font-size: 12px; }
+#connection:before { background: #7fcf97; }
+.header-actions { gap: 6px; }
+.header-actions button { border-radius: 999px; padding: 5px 13px; font-size: 12.5px; }
+.header-actions button[aria-expanded=true] { background: var(--hover); border-color: #555; }
+#error { margin: 12px auto 0; width: min(var(--col), calc(100% - 48px)); background: #2a1c1b; border: 1px solid #5a3330; color: #ffd2cb; border-radius: 12px; }
+#flow-status { padding: 8px 18px; border-bottom: 1px solid var(--line); }
+#project-skills { margin: 10px auto 0; width: min(var(--col), calc(100% - 48px)); border: 1px solid var(--line); border-radius: 12px; background: #1c1c1c; }
+#project-skills summary { color: var(--soft); }
+#transcript { padding: 28px 24px 12px; }
+.empty { color: var(--soft); font-size: 22px; line-height: 1.5; margin: 22vh 0 0; }
+.empty .muted { font-size: 13px; }
+.message { max-width: var(--col); margin: 0 auto 18px; }
+.message h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.message pre { font-size: 14px; line-height: 1.7; }
+.message.user { display: flex; justify-content: flex-end; background: transparent; padding: 0; margin-bottom: 22px; }
+.message.user pre { background: var(--raised); border-radius: 18px; padding: 10px 16px; max-width: 78%; }
+.message.coordination { background: #1c1c1c; border: 1px solid var(--line); border-left: 3px solid #8a8a8a; border-radius: 12px; }
+.message.coordination h3 { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); }
+.tool { max-width: var(--col); margin: 0 auto 12px; background: transparent; border: 0; padding: 0; color: var(--subtle); font: 12.5px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.tool summary { cursor: pointer; width: fit-content; max-width: 100%; }
+.tool summary:hover { color: var(--soft); }
+.tool pre { margin: 6px 0 0; padding: 9px 12px; background: #1e1e1e; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; }
+#composer { margin: 0 auto 18px; width: min(var(--col), calc(100% - 48px)); border: 1px solid var(--line-2); border-radius: 18px; background: var(--raised); padding: 12px 12px 10px 16px; }
+#composer:focus-within { border-color: #5a5a5a; }
+#composer textarea { resize: none; min-height: 48px; font-size: 14px; }
+#composer textarea::placeholder { color: #8a8a8a; }
+#activity { font-size: 12px; }
+#stop { border-radius: 999px; background: #2a1c1b; border-color: #5a3330; color: #ffc9c2; }
+
+/* Workspace agents panel */
+#agents-panel { background: var(--panel); border-left: 1px solid var(--line); padding: 18px 16px; }
+#agents-panel h2, .agents-heading h2 { font-size: 15px !important; font-weight: 600; }
+#agents-panel input, #agents-panel select, #agents-panel textarea { background: #171717; border: 1px solid var(--line-2); border-radius: 9px; }
+#agents-panel form { border-bottom-color: var(--line); }
+#agents-status { color: var(--soft); }
+#agent-identity { background: #1e1e1e; border: 1px solid var(--line-2); border-radius: 12px; }
+.team-tabs { border-bottom-color: var(--line); }
+.team-tabs button { border-radius: 8px; color: var(--subtle); }
+.team-tabs button[aria-selected=true] { background: var(--hover); color: var(--text); }
+.peer-card { border-bottom-color: var(--line); }
+.peer-message, .contract-card, .check-card, .review-card { background: #1c1c1c; border: 1px solid var(--line); border-radius: 12px; }
+.review-card { border-left: 3px solid #f0b660; }
+.peer-message[data-state=completed] { border-color: #35543f; }
+.peer-message[data-state=failed], .peer-message[data-state=blocked] { border-color: #6b5130; }
+.task-name { color: var(--soft); }
+.state-badge { border-radius: 999px; background: transparent; border: 1px solid var(--line-2); color: var(--soft); }
+.state-badge.completed, .state-badge.passed { background: transparent; border-color: #35543f; color: #bfe6cb; }
+.state-badge.blocked, .state-badge.failed, .state-badge.unconfirmed { background: transparent; border-color: #6b5130; color: #f3cf96; }
+.state-badge.started, .state-badge.running { background: transparent; border-color: #3d5270; color: #cfe0fb; }
+.timeline-event { border-left-color: #444; }
+.timeline-event:before { background: #a8a8a8; }
+
+/* Dialogs */
+dialog { background: #1f1f1f; border: 1px solid var(--line-2); border-radius: 18px; color: var(--text); }
+dialog::backdrop { background: #000b; }
+dialog h2 { font-size: 18px; font-weight: 600; }
+#task-inspector, #contract-editor, #request-review, #usage-reconciliation, #clarification { background: #1f1f1f; border-color: var(--line-2); }
+#task-payload { background: #171717; border-radius: 10px; }
+.detail-row { border-bottom-color: var(--line); }
+.workspace-preferences { border-color: var(--line-2); border-radius: 12px; }
+.settings-alternative { border: 1px solid var(--line-2) !important; background: #262626 !important; border-radius: 12px !important; }
+#settings-use-accounts { background: #f2f2f2; color: #111; border-color: #f2f2f2; border-radius: 999px; font-weight: 600; }
+#settings-use-accounts:hover:not(:disabled) { background: #fff; }
+.dialog-actions button { border-radius: 999px; }
+#settings-cancel, #request-agreement-cancel { background: transparent; border-color: transparent; color: var(--soft); }
+
+@media (forced-colors: active) { #composer, .message.user pre, .peer-message, .contract-card, .check-card, .review-card { border: 1px solid CanvasText; } }

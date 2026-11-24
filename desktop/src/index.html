@@ -29,43 +29,54 @@
     <button id="settings-button" class="settings-button">Provider settings</button>
   </aside>
   <section id="team-view" class="team-view" aria-labelledby="team-heading" hidden>
-    <header class="team-header">
-      <div><h1 id="team-heading" tabindex="-1">AI accounts &amp; team</h1><p id="team-workspace" class="muted">No workspace chosen.</p></div>
-      <div class="header-actions"><button id="team-pick-workspace" type="button">Choose workspace</button><button id="team-close" type="button">Back to chats</button></div>
-    </header>
-    <p id="team-error" role="alert" hidden></p>
     <p id="team-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-    <div class="team-body">
-      <section class="team-accounts" aria-labelledby="team-accounts-heading">
-        <h2 id="team-accounts-heading">Accounts</h2>
-        <p class="muted">Each account is its own Claude Code or Codex login. The lead builds, helpers take delegated work, the reviewer checks and red-teams, and the operator drives the browser and computer.</p>
+    <div class="team-side">
+      <div class="side-top">
+        <h1 id="team-heading" tabindex="-1">AI accounts &amp; team</h1>
+        <button id="team-close" type="button" class="icon-btn" aria-label="Back to chats" title="Back to chats">&#x2715;</button>
+      </div>
+      <button id="team-pick-workspace" type="button" class="side-item folder-item"><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
+      <section class="side-section" aria-labelledby="team-sessions-heading">
+        <h2 id="team-sessions-heading" class="side-label">Sessions</h2>
+        <div id="team-tabs" role="tablist" aria-orientation="vertical" aria-label="Live sessions"></div>
+        <p id="team-no-sessions" class="side-empty">No live sessions yet</p>
+      </section>
+      <section class="side-section accounts-section" aria-labelledby="team-accounts-heading">
+        <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account">+</button></div>
         <ul id="team-account-list" class="account-list"></ul>
-        <form id="team-add-form" class="team-add" aria-labelledby="team-add-heading">
-          <h3 id="team-add-heading">Add an account</h3>
-          <label for="team-add-provider">App</label>
-          <select id="team-add-provider"><option value="claude">Claude Code</option><option value="codex">Codex (ChatGPT)</option></select>
-          <label for="team-add-name">Name</label>
-          <input id="team-add-name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" aria-describedby="team-add-name-help">
-          <p id="team-add-name-help" class="muted">Lowercase letters, digits, hyphens or underscores, for example lead, helper2 or codex-review.</p>
-          <label for="team-add-role">Role</label>
-          <select id="team-add-role"></select>
-          <div class="inline-check"><input type="checkbox" id="team-add-existing"><label id="team-add-existing-label" for="team-add-existing">Use the login already on this computer</label></div>
-          <p class="muted">Leave unchecked to create a separate profile for another account.</p>
-          <button type="submit" class="primary">Add account</button>
-        </form>
       </section>
-      <section class="team-sessions" aria-labelledby="team-sessions-heading">
-        <h2 id="team-sessions-heading" class="sr-only">Live sessions</h2>
-        <div class="team-toolbar">
-          <div id="team-tabs" role="tablist" aria-label="Live sessions"></div>
-          <div class="inline-check"><input type="checkbox" id="team-auto-review" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review lead answers with Codex</label></div>
-        </div>
-        <p id="team-auto-review-help" class="muted sr-only">After each lead answer, the reviewer checks the changes and sends findings back, for at most two fix rounds.</p>
-        <div id="team-panels"></div>
-        <div id="team-empty" class="empty">Choose a workspace, then choose Start session on an account.<br><span class="muted">Sessions are live Claude Code and Codex connections. Approvals appear here.</span></div>
-      </section>
+      <div class="side-bottom switch"><input type="checkbox" id="team-auto-review" role="switch" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review with Codex</label></div>
+      <p id="team-auto-review-help" class="sr-only">After each lead answer, the reviewer checks the changes and sends findings back, for at most two fix rounds.</p>
+    </div>
+    <div class="team-main">
+      <p id="team-error" role="alert" hidden></p>
+      <div id="team-panels"></div>
+      <div id="team-empty" class="team-empty">
+        <span class="empty-mark" aria-hidden="true">O</span>
+        <h2>What should the team work on?</h2>
+        <ol id="team-steps" class="team-steps" aria-label="Setup steps"></ol>
+      </div>
     </div>
   </section>
+  <dialog id="team-add" aria-labelledby="team-add-heading">
+    <form id="team-add-form">
+      <h2 id="team-add-heading">Add an account</h2>
+      <fieldset class="provider-pick">
+        <legend>App</legend>
+        <label class="provider-option" data-provider="claude"><input type="radio" name="team-add-provider" value="claude" checked><span><strong>Claude Code</strong><small>Builds and takes delegated work</small></span></label>
+        <label class="provider-option" data-provider="codex"><input type="radio" name="team-add-provider" value="codex"><span><strong>Codex</strong><small>Reviews, red-teams, browses</small></span></label>
+      </fieldset>
+      <label for="team-add-name">Name</label>
+      <input id="team-add-name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" aria-describedby="team-add-name-help">
+      <p id="team-add-name-help" class="muted">Lowercase letters, digits, hyphens or underscores, for example lead, helper2 or codex-review.</p>
+      <label for="team-add-role">Role</label>
+      <select id="team-add-role" aria-describedby="team-add-role-help"></select>
+      <p id="team-add-role-help" class="muted"></p>
+      <div class="inline-check"><input type="checkbox" id="team-add-existing" aria-describedby="team-add-existing-help"><label id="team-add-existing-label" for="team-add-existing">Use the login already on this computer</label></div>
+      <p id="team-add-existing-help" class="muted">Leave unchecked to create a separate profile and sign in with another account.</p>
+      <div class="dialog-actions"><button type="button" id="team-add-cancel" class="subtle">Cancel</button><button type="submit" class="primary">Add account</button></div>
+    </form>
+  </dialog>
   <dialog id="team-login" aria-labelledby="team-login-title" aria-describedby="team-login-steps">
     <h2 id="team-login-title">Sign in</h2>
     <p id="team-login-steps" class="muted"></p>
