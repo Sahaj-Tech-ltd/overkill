@@ -210,6 +210,25 @@
     </form>
     <div id="team-compare-results" class="compare-results" aria-live="polite"></div>
   </dialog>
+  <dialog id="team-keys" class="wide-dialog" aria-labelledby="team-keys-title">
+    <h2 id="team-keys-title">Keyboard shortcuts</h2>
+    <dl class="keys-list">
+      <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Command palette: every action and session</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Find in the selected conversation</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>Show or hide the terminal</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>/</kbd></dt><dd>This list</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Send (queued if the session is busy)</dd>
+      <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line in the message</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Steer the running answer (Codex)</dd>
+      <dt><kbd>/</kbd></dt><dd>Slash commands, Overkill commands and saved prompts</dd>
+      <dt><kbd>@</kbd></dt><dd>Mention a workspace file</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></dt><dd>Zoom in, out, reset</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Terminal: earlier commands · Palette and menus: move</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Terminal: stop the running command (with an empty input)</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the open dialog, menu, find bar or terminal</dd>
+    </dl>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-keys-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-loop" class="wide-dialog" aria-labelledby="team-loop-title" aria-describedby="team-loop-help">
     <form id="team-loop-form">
       <h2 id="team-loop-title">Loop until done</h2>

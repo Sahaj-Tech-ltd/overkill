@@ -754,3 +754,9 @@ dialog.handoff-dialog { width: min(460px, 92vw); background: #1c1c1c; border: 1p
 .loop-bar[hidden] { display: none; }
 .loop-bar .loop-text { flex: 1; min-width: 0; }
 .team-view .loop-bar button.subtle { border: 1px solid #3a4a66; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #dfe8f7; background: transparent; }
+
+/* Keyboard shortcuts */
+dl.keys-list { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 4px 0 14px; font-size: 13px; align-items: baseline; }
+dl.keys-list dt { white-space: nowrap; }
+dl.keys-list dd { margin: 0; color: #c9c9c9; }
+kbd { display: inline-block; min-width: 1.6em; text-align: center; padding: 1px 6px; border: 1px solid #444; border-bottom-width: 2px; border-radius: 5px; background: #242424; font: 12px ui-monospace, Consolas, monospace; color: #ececec; }

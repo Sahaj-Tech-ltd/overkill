@@ -71,9 +71,20 @@ function makeWindow() {
   window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
     callback({cancel: !isBundledURL(details.url)});
   });
+  // Page zoom (Ctrl/Cmd + = / - / 0 in the page), remembered between launches.
+  window.webContents.on('did-finish-load', async () => { try { const {level} = JSON.parse(await fs.readFile(zoomFile(), 'utf8')); if (Number.isFinite(level)) window.webContents.setZoomLevel(Math.max(-3, Math.min(4, level))); } catch {} });
   window.loadFile(documentPath);
   browserPane = new BrowserPane({window, captureDir: attachmentsDir, emit: value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:browser-event', value); }});
   window.on('closed', () => { browserPane = null; });
+}
+const zoomFile = () => path.join(app.getPath('userData'), 'zoom.json');
+async function applyZoom(change) {
+  if (!window || window.isDestroyed()) return {percent: 100};
+  const current = window.webContents.getZoomLevel();
+  const level = change === 'reset' ? 0 : Math.max(-3, Math.min(4, Math.round((current + (change === 'in' ? 0.5 : -0.5)) * 2) / 2));
+  window.webContents.setZoomLevel(level);
+  await fs.writeFile(zoomFile(), JSON.stringify({level})).catch(() => {});
+  return {percent: Math.round(window.webContents.getZoomFactor() * 100)};
 }
 const pane = () => { if (!browserPane) throw new Error('The browser is not available.'); return browserPane; };
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -210,6 +221,7 @@ else {
       if (stat && !stat.isFile()) throw new Error(`${name} is not a regular file; edit it outside the app.`);
       return {file, exists: !!stat};
     };
+    register('desktop:zoom', change => { if (!['in', 'out', 'reset'].includes(change)) throw new Error('Unknown zoom.'); return applyZoom(change); });
     register('desktop:rules:read', async name => {
       const {file, exists} = await rulesPath(name);
       if (!exists) return {name, text: '', exists: false, workspace};

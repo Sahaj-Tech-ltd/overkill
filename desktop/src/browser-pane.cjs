@@ -63,7 +63,9 @@ class BrowserPane {
   }
   setBounds(input) {
     const [width, height] = this.window.getContentSize();
-    const n = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+    // The page measures in CSS pixels; with page zoom the view needs window pixels.
+    const zoom = this.window.webContents.getZoomFactor?.() || 1;
+    const n = (v, max) => Math.max(0, Math.min(max, Math.round((Number(v) || 0) * zoom)));
     const x = n(input?.x, width), y = n(input?.y, height);
     this.bounds = {x, y, width: n(input?.width, width - x), height: n(input?.height, height - y)};
     this.visible = input?.visible === true && this.bounds.width > 40 && this.bounds.height > 40;

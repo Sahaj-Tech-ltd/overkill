@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
     }]]))),
   copyText: text => ipcRenderer.invoke('desktop:copy', text),
   saveText: input => ipcRenderer.invoke('desktop:saveText', input),
+  zoom: change => ipcRenderer.invoke('desktop:zoom', change),
   readRules: name => ipcRenderer.invoke('desktop:rules:read', name),
   writeRules: input => ipcRenderer.invoke('desktop:rules:write', input),
   browser: Object.freeze(Object.fromEntries(['bounds', 'navigate', 'go', 'close', 'capture', 'state']

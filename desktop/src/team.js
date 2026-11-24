@@ -1460,6 +1460,23 @@
     } catch (error) { rulesError(error); }
   });
 
+  // ------------------------------------------------------ shortcuts, zoom --
+  let keysBack = null;
+  function openKeys() { if (document.querySelector('dialog[open]')) return; keysBack = document.activeElement; $('team-keys').showModal(); $('team-keys-close').focus(); }
+  const closeKeys = () => { $('team-keys').close(); keysBack?.focus?.(); };
+  $('team-keys-close').addEventListener('click', closeKeys);
+  $('team-keys').addEventListener('cancel', event => { event.preventDefault(); closeKeys(); });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === '/' && !$('team-view').hidden) { event.preventDefault(); openKeys(); }
+  });
+  document.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const change = event.key === '=' || event.key === '+' ? 'in' : event.key === '-' || event.key === '_' ? 'out' : event.key === '0' && !event.shiftKey ? 'reset' : '';
+    if (!change) return;
+    event.preventDefault();
+    window.overkill.zoom(change).then(r => announce(`Zoom ${r.percent}%`)).catch(() => {});
+  });
+
   // ----------------------------------------------------------------- loop --
   let loopFor = null, loopBack = null;
   function openLoop(s) {
@@ -1768,6 +1785,7 @@
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
+    add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
