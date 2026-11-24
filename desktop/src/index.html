@@ -171,6 +171,12 @@
       </div>
     </form>
   </dialog>
+  <dialog id="team-palette" class="palette" aria-label="Command palette">
+    <label for="team-palette-input" class="sr-only">Type a command</label>
+    <input id="team-palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="team-palette-list" aria-autocomplete="list" placeholder="Type a command or a session…">
+    <ul id="team-palette-list" role="listbox" aria-label="Commands"></ul>
+    <p class="palette-hint" aria-hidden="true">↑↓ to move · Enter to run · Esc to close</p>
+  </dialog>
   <dialog id="team-git" class="wide-dialog git-dialog" aria-labelledby="team-git-title">
     <div class="git-head">
       <h2 id="team-git-title">Source control</h2>

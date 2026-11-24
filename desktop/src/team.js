@@ -1411,6 +1411,153 @@
     } catch (error) { rulesError(error); }
   });
 
+  // ------------------------------------------------------ command palette --
+  // Ctrl+K (or Ctrl+Shift+P): every app action and session in one list.
+  function paletteCommands() {
+    const s = sessions.get(selected), live = s && s.info.status !== 'closed';
+    const out = [];
+    const add = (group, label, run, hint = '') => out.push({group, label, run, hint});
+    for (const x of sessions.values()) if (x.info.status !== 'closed') add('Sessions', `Go to ${x.info.account}${x.title ? ` · ${x.title}` : ''}`, () => select(x.info.id, true), roleLabel(x.info));
+    for (const a of accounts) if (statuses.get(a.name)?.signedIn) {
+      add('Start', `New session as ${a.name}`, () => startSession(a.name), meta.labels[a.role] || a.role);
+      if (a.role !== 'reviewer') add('Start', `New session as ${a.name} in a worktree`, () => startSession(a.name, null, {worktree: true}), 'parallel branch');
+    }
+    if (live) {
+      add('This session', 'Fork this conversation', () => s.panel.querySelector('[aria-label="Fork this conversation"]')?.click());
+      add('This session', 'Export transcript', () => exportTranscript(s));
+      add('This session', 'Compact conversation', () => attempt(async () => { await hub.compact(s.info.id); announce('Compacting the conversation.'); }));
+      add('This session', 'Find in transcript', () => openFind(s), 'Ctrl+F');
+      add('This session', 'Stop the answer', () => attempt(() => hub.interrupt(s.info.id)));
+      if (s.info.role === 'main') { add('This session', 'Check with Codex', () => runReview(s.info.id, 'check')); add('This session', 'Red-team with Codex', () => runReview(s.info.id, 'redteam')); }
+      if (s.info.worktree) add('This session', 'Worktree actions', () => showWorktree(s), s.info.worktree.branch);
+    }
+    add('Panels', pane.hidden ? 'Open browser' : 'Hide browser', () => setBrowserOpen(pane.hidden));
+    add('Panels', termPane.hidden ? 'Open terminal' : 'Hide terminal', () => setTerminalOpen(termPane.hidden), 'Ctrl+`');
+    add('Panels', 'Source control', () => $('team-git-open').click());
+    add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
+    add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
+    add('Panels', 'Search history', () => $('team-history-search').focus());
+    add('App', 'Choose workspace folder', () => $('team-pick-workspace').click());
+    add('App', 'Add an account', () => openAdd());
+    add('App', `${$('team-auto-review').checked ? 'Turn off' : 'Turn on'} auto-review with Codex`, () => $('team-auto-review').click());
+    if (live) for (const c of s.options?.choices?.commands || []) add('Slash commands', `/${c.name}`, () => { s.textarea.value = `/${c.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, c.description || '');
+    return out;
+  }
+  const fuzzy = (text, q) => {
+    text = text.toLowerCase(); let at = 0, score = 0;
+    for (const ch of q.toLowerCase()) { const i = text.indexOf(ch, at); if (i < 0) return -1; score += i === at ? 2 : i === 0 || /[\s/·-]/.test(text[i - 1]) ? 1.5 : 0.2; at = i + 1; }
+    return score + (text.includes(q.toLowerCase()) ? 5 : 0);
+  };
+  let paletteItems = [], paletteIndex = 0, paletteBack = null;
+  function renderPalette() {
+    const q = $('team-palette-input').value.trim();
+    const all = paletteCommands();
+    paletteItems = q ? all.map(c => ({c, score: fuzzy(`${c.label} ${c.group}`, q)})).filter(x => x.score >= 0).sort((a, b) => b.score - a.score).map(x => x.c).slice(0, 40) : all.slice(0, 200);
+    paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
+    let lastGroup = '';
+    $('team-palette-list').replaceChildren(...paletteItems.map((c, i) => {
+      const li = el('li', {role: 'option', id: `palette-${i}`, 'aria-selected': String(i === paletteIndex), 'data-group': c.group !== lastGroup && !q ? c.group : ''},
+        el('span', {class: 'palette-label', text: c.label}), c.hint ? el('span', {class: 'palette-hint-text', text: c.hint}) : null);
+      lastGroup = c.group;
+      li.addEventListener('mousedown', event => { event.preventDefault(); runPalette(i); });
+      return li;
+    }));
+    if (!paletteItems.length) $('team-palette-list').append(el('li', {class: 'palette-empty', text: 'No matching commands'}));
+    $('team-palette-input').setAttribute('aria-activedescendant', paletteItems.length ? `palette-${paletteIndex}` : '');
+    $(`palette-${paletteIndex}`)?.scrollIntoView({block: 'nearest'});
+  }
+  function openPalette() {
+    if ($('team-view').hidden) openView();
+    if (document.querySelector('dialog[open]')) return;
+    paletteBack = document.activeElement; paletteIndex = 0;
+    $('team-palette-input').value = '';
+    renderPalette();
+    $('team-palette').showModal();
+    $('team-palette-input').focus();
+  }
+  function closePalette(restore = true) { $('team-palette').close(); if (restore && paletteBack?.isConnected) paletteBack.focus(); }
+  function runPalette(i) {
+    const c = paletteItems[i];
+    if (!c) return;
+    closePalette(false);
+    Promise.resolve().then(() => c.run()).catch(showError);
+  }
+  $('team-palette-input').addEventListener('input', () => { paletteIndex = 0; renderPalette(); });
+  $('team-palette-input').addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (!paletteItems.length) return; paletteIndex = (paletteIndex + (event.key === 'ArrowDown' ? 1 : -1) + paletteItems.length) % paletteItems.length; renderPalette(); }
+    else if (event.key === 'Enter') { event.preventDefault(); runPalette(paletteIndex); }
+  });
+  $('team-palette').addEventListener('cancel', event => { event.preventDefault(); closePalette(); });
+  $('team-palette').addEventListener('click', event => { if (event.target === $('team-palette')) closePalette(); });
+
+  // ------------------------------------------------------ find in transcript --
+  // A find bar over the selected session's transcript. Matches are painted
+  // with the CSS Custom Highlight API, so the transcript DOM is never changed.
+  const findState = {s: null, ranges: [], index: 0};
+  const highlightsOk = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function';
+  function clearFind() { if (highlightsOk) { CSS.highlights.delete('ok-find'); CSS.highlights.delete('ok-find-current'); } findState.ranges = []; }
+  function runFind() {
+    const s = findState.s; if (!s) return;
+    clearFind();
+    const q = s.findInput.value;
+    if (q.length) {
+      const walker = document.createTreeWalker(s.log, NodeFilter.SHOW_TEXT);
+      const needle = q.toLowerCase();
+      for (let node = walker.nextNode(); node && findState.ranges.length < 2000; node = walker.nextNode()) {
+        const hay = node.nodeValue.toLowerCase();
+        for (let i = hay.indexOf(needle); i >= 0 && findState.ranges.length < 2000; i = hay.indexOf(needle, i + needle.length)) {
+          const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + q.length); findState.ranges.push(r);
+        }
+      }
+    }
+    findState.index = Math.min(findState.index, Math.max(0, findState.ranges.length - 1));
+    paintFind();
+  }
+  function paintFind() {
+    const s = findState.s, n = findState.ranges.length;
+    s.findCount.textContent = s.findInput.value ? (n ? `${findState.index + 1} of ${n}${n >= 2000 ? '+' : ''}` : 'No matches') : '';
+    s.findPrev.disabled = s.findNext.disabled = n < 2;
+    if (!n) return;
+    const current = findState.ranges[findState.index];
+    if (highlightsOk) { CSS.highlights.set('ok-find', new Highlight(...findState.ranges)); CSS.highlights.set('ok-find-current', new Highlight(current)); }
+    const rect = current.getBoundingClientRect(), box = s.log.getBoundingClientRect();
+    if (rect.top < box.top + 20 || rect.bottom > box.bottom - 20) s.log.scrollTop += rect.top - box.top - box.height / 3;
+  }
+  function stepFind(d) { const n = findState.ranges.length; if (!n) return; findState.index = (findState.index + d + n) % n; paintFind(); $('team-announce').textContent = findState.s.findCount.textContent; }
+  function openFind(s) {
+    if (!s.findBar) {
+      s.findInput = el('input', {type: 'search', class: 'find-input', placeholder: 'Find in transcript', 'aria-label': 'Find in transcript', autocomplete: 'off', spellcheck: false});
+      s.findCount = el('span', {class: 'find-count', role: 'status', 'aria-live': 'polite'});
+      s.findPrev = button('↑', 'icon-btn', () => stepFind(-1), {'aria-label': 'Previous match', title: 'Previous match (Shift+Enter)'});
+      s.findNext = button('↓', 'icon-btn', () => stepFind(1), {'aria-label': 'Next match', title: 'Next match (Enter)'});
+      const close = button('×', 'icon-btn', () => closeFind(s), {'aria-label': 'Close find', title: 'Close (Esc)'});
+      s.findBar = el('div', {class: 'find-bar', role: 'search', hidden: true}, s.findInput, s.findCount, s.findPrev, s.findNext, close);
+      s.findInput.addEventListener('input', () => { findState.index = 0; runFind(); });
+      s.findInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
+        else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind(s); }
+      });
+      s.log.before(s.findBar);
+    }
+    findState.s = s;
+    s.findBar.hidden = false;
+    const picked = window.getSelection()?.toString().trim();
+    if (picked && picked.length < 100 && !picked.includes('\n')) s.findInput.value = picked;
+    s.findInput.focus(); s.findInput.select();
+    runFind();
+  }
+  function closeFind(s) { s.findBar.hidden = true; clearFind(); findState.s = null; s.textarea.focus(); }
+  document.addEventListener('keydown', event => {
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && !event.altKey && ((event.key.toLowerCase() === 'k' && !event.shiftKey) || (event.key.toLowerCase() === 'p' && event.shiftKey))) {
+      if ($('team-view').hidden && !event.shiftKey && document.activeElement?.closest?.('input, textarea')) return;
+      event.preventDefault(); openPalette();
+    } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && !$('team-view').hidden && !document.querySelector('dialog[open]')) {
+      const s = sessions.get(selected);
+      if (s) { event.preventDefault(); openFind(s); }
+    }
+  });
+
   // ------------------------------------------------------- source control --
   const gitApi = window.overkill.git;
   let gitState = null, gitTarget = null, gitDiffShown = null;

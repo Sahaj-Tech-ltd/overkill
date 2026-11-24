@@ -651,3 +651,27 @@ dialog.git-dialog { width: min(900px, 94vw); max-height: 90vh; overflow: auto; }
 .git-recent li { display: flex; gap: 10px; padding: 3px 0; color: #d0d0d0; }
 .git-recent code { color: #8fb2e8; font-size: 12px; }
 .git-when { margin-left: auto; color: #8a8a8a; white-space: nowrap; }
+
+/* Command palette */
+dialog.palette { margin: 12vh auto auto; width: min(620px, 92vw); padding: 0; background: #1c1c1c; border: 1px solid #3a3a3a; border-radius: 14px; color: #ececec; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+dialog.palette::backdrop { background: rgba(0,0,0,.35); }
+#team-palette-input { width: 100%; box-sizing: border-box; background: transparent; border: 0; border-bottom: 1px solid #2e2e2e; padding: 14px 16px; font-size: 15px; color: #ececec; }
+#team-palette-input:focus-visible { outline: none; }
+#team-palette-list { list-style: none; margin: 0; padding: 6px; max-height: 52vh; overflow: auto; }
+#team-palette-list li[role=option] { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+#team-palette-list li[data-group]:not([data-group=""])::before { content: attr(data-group); display: block; position: relative; }
+#team-palette-list li[data-group]:not([data-group=""]) { margin-top: 18px; position: relative; }
+#team-palette-list li[data-group]:not([data-group=""])::before { position: absolute; top: -17px; left: 10px; font-size: 11px; color: #8a8a8a; }
+#team-palette-list li[aria-selected=true] { background: #2e2e2e; }
+#team-palette-list li[aria-selected=true] { outline: 1px solid #4a4a4a; }
+.palette-hint-text { margin-left: auto; font-size: 12px; color: #8a8a8a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.palette-empty { padding: 10px; color: #8a8a8a; font-size: 13px; }
+.palette-hint { margin: 0; padding: 7px 14px; border-top: 1px solid #2e2e2e; font-size: 11.5px; color: #7a7a7a; }
+/* Find in transcript */
+.find-bar { display: flex; align-items: center; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--t-line); background: var(--t-side); }
+.find-bar[hidden] { display: none; }
+.find-input { flex: 0 1 280px; background: #141414; border: 1px solid var(--t-line-2); border-radius: 7px; padding: 4px 9px; color: var(--t-text); font-size: 13px; }
+.find-input:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 1px; }
+.find-count { font-size: 12px; color: var(--t-muted); min-width: 70px; padding: 0 6px; }
+::highlight(ok-find) { background-color: rgba(240, 182, 96, .35); color: inherit; }
+::highlight(ok-find-current) { background-color: #f0b660; color: #1a1200; }
