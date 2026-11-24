@@ -948,6 +948,28 @@ class AgentHub extends EventEmitter {
     items.sort((a, b) => b.updatedAt - a.updatedAt);
     return {items: items.slice(0, 200), errors};
   }
+  // Full-text search through Claude Code transcripts kept on this computer.
+  // Codex threads are matched by title and preview in the app instead.
+  async searchHistory(input) {
+    const workspace = input?.workspace, query = String(input?.query || '').trim().toLowerCase();
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace) || query.length < 2 || query.length > 200) return {matches: []};
+    const accounts = (await this.store.list()).filter(a => a.provider === 'claude');
+    const matches = [];
+    await Promise.all(accounts.map(async account => {
+      const dir = claudeProjectDir(account.config_dir, workspace);
+      let names = [];
+      try { names = (await fsp.readdir(dir)).filter(n => n.endsWith('.jsonl') && SESSION_ID.test(n.slice(0, -6))); } catch { return; }
+      for (const name of names.slice(0, 400)) {
+        const entries = await claudeTranscript(path.join(dir, name)).catch(() => []);
+        const hit = entries.find(e => e.text.toLowerCase().includes(query));
+        if (!hit) continue;
+        const at = hit.text.toLowerCase().indexOf(query), from = Math.max(0, at - 50);
+        const snippet = `${from ? '…' : ''}${hit.text.slice(from, at + query.length + 70).replace(/\s+/g, ' ').trim()}${at + query.length + 70 < hit.text.length ? '…' : ''}`;
+        matches.push({account: account.name, id: name.slice(0, -6), role: hit.role, snippet});
+      }
+    }));
+    return {matches: matches.slice(0, 100)};
+  }
   async updateHistory(input) {
     const account = await this.store.get(validName(input?.account));
     const id = String(input?.id || '');
@@ -1099,10 +1121,20 @@ class AgentHub extends EventEmitter {
     if (record.undone) throw new Error('These changes were already undone.');
     const running = [...this.sessions.values()].find(s => s.status === 'running' && path.resolve(s.workspace) === path.resolve(record.workspace));
     if (running) throw new Error(`Wait for ${running.account.name} to finish before undoing changes.`);
-    const result = await this.snapshots.revert(record.workspace, record.before, record.after, {force: input?.force === true});
+    const only = input?.path === undefined || input?.path === null ? null : String(input.path);
+    if (only !== null && (only.length > 4096 || only.includes('\0'))) throw new Error('Invalid file.');
+    record.undoneFiles ||= new Set();
+    if (only !== null && record.undoneFiles.has(only)) throw new Error(`${only} was already undone.`);
+    const result = await this.snapshots.revert(record.workspace, record.before, record.after, {force: input?.force === true, only, skip: record.undoneFiles});
     if (result.conflicts.length && !result.restored.length) return {undone: false, conflicts: result.conflicts.slice(0, 50)};
-    record.undone = true;
-    return {undone: true, restored: result.restored.length};
+    if (only !== null && !result.restored.length) throw new Error(`${only} is not part of these changes.`);
+    for (const file of result.restored) record.undoneFiles.add(file);
+    if (only === null) record.undone = true;
+    else {
+      const all = await this.snapshots.files(record.workspace, record.before, record.after);
+      if (all.every(f => record.undoneFiles.has(f.path))) record.undone = true;
+    }
+    return {undone: true, restored: result.restored.length, path: only, all: record.undone};
   }
   interrupt(id) { this.session(id).interrupt(); return {interrupting: true}; }
   sessionOptions(id) { return this.session(id).options(); }

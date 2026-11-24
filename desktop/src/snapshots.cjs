@@ -93,8 +93,10 @@ class Snapshots {
   }
   // Put the files a turn changed back the way they were before it. Files that
   // were edited again since the turn are reported unless force is set.
-  async revert(workspace, before, after, {force = false} = {}) {
-    const changed = await this.files(workspace, before, after);
+  async revert(workspace, before, after, {force = false, only = null, skip = null} = {}) {
+    let changed = await this.files(workspace, before, after);
+    if (only !== null) changed = changed.filter(f => f.path === only);
+    if (skip) changed = changed.filter(f => !skip.has(f.path));
     if (!changed.length) return {restored: [], conflicts: []};
     const current = await this.snapshot(workspace);
     const paths = changed.map(f => f.path);

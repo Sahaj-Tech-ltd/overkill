@@ -94,6 +94,12 @@
   // -------------------------------------------------------------- history --
   let historyItems = [], historyErrors = [], showArchived = false, historyLoad = 0, historyTimer = 0, openHistoryMenu = '';
   const histKey = item => `${item.account}:${item.id}`;
+  let historyQuery = '', historyHits = new Map(), historySearchTimer = 0, historySearchSeq = 0;
+  function visibleHistory() {
+    if (!historyQuery) return historyItems;
+    const q = historyQuery.toLowerCase();
+    return historyItems.filter(i => historyHits.has(histKey(i)) || [i.title, i.preview, i.account].some(t => String(t || '').toLowerCase().includes(q)));
+  }
   function ago(ms) {
     const s = Math.max(0, (Date.now() - ms) / 1000);
     if (s < 60) return 'now';
@@ -120,12 +126,13 @@
     const list = $('team-history');
     const focusKey = list.contains(document.activeElement) ? document.activeElement.closest('[data-key]')?.dataset.key : null;
     const focusClass = focusKey ? [...document.activeElement.classList].find(c => c.startsWith('hist-')) : null;
-    list.replaceChildren(...historyItems.map(historyRow));
+    const shown = visibleHistory();
+    list.replaceChildren(...shown.map(historyRow));
     const empty = $('team-history-empty');
-    empty.hidden = historyItems.length > 0 && !historyErrors.length;
+    empty.hidden = shown.length > 0 && !historyErrors.length;
     empty.textContent = historyErrors.length
       ? historyErrors.map(e => `${e.account ? `${e.account}: ` : ''}${e.message}`).join(' · ')
-      : !folder ? 'Choose a workspace to see its past sessions' : showArchived ? 'No archived sessions' : 'Past sessions in this workspace show here';
+      : !folder ? 'Choose a workspace to see its past sessions' : historyQuery ? `No sessions match “${historyQuery}”` : showArchived ? 'No archived sessions' : 'Past sessions in this workspace show here';
     empty.dataset.error = String(historyErrors.length > 0);
     if (focusKey) (list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .${focusClass}`) || list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .hist-open`))?.focus();
   }
@@ -134,6 +141,7 @@
     const when = ago(item.updatedAt);
     const open = el('button', {type: 'button', class: 'hist-open', title: item.preview && item.preview !== item.title ? `${item.title}\n\n${item.preview}` : item.title},
       el('span', {class: 'hist-title', text: item.title || 'Untitled'}),
+      historyHits.get(key) ? el('span', {class: 'hist-snippet', text: historyHits.get(key)}) : null,
       el('span', {class: 'hist-meta'}, el('span', {class: 'hist-dot', 'data-provider': item.provider, 'aria-hidden': 'true'}), el('span', {text: `${item.account}${live ? ' · open' : ''}`}), el('span', {class: 'hist-when', text: when})));
     open.setAttribute('aria-label', `${live ? 'Go to' : item.archived ? 'Resume archived' : 'Resume'} ${item.title || 'untitled session'}, ${item.account}, ${PROVIDER[item.provider]}, ${when === 'now' ? 'just now' : `${when} ago`}`);
     open.addEventListener('click', () => resumeHistory(item, open));
@@ -191,6 +199,21 @@
     const node = s.panel.querySelector('.panel-conversation');
     if (node) { node.textContent = s.title || ''; node.hidden = !s.title; node.title = s.title || ''; }
   }
+  const historySearch = $('team-history-search');
+  historySearch.addEventListener('input', () => {
+    historyQuery = historySearch.value.trim(); historyHits = new Map(); renderHistory();
+    clearTimeout(historySearchTimer);
+    if (historyQuery.length < 2 || !folder) return;
+    const seq = ++historySearchSeq, query = historyQuery;
+    historySearchTimer = setTimeout(async () => {
+      const r = await hub.historySearch({query}).catch(() => ({matches: []}));
+      if (seq !== historySearchSeq) return;
+      historyHits = new Map(r.matches.map(m => [`${m.account}:${m.id}`, m.snippet]));
+      renderHistory();
+      announce(`${visibleHistory().length} session${visibleHistory().length === 1 ? '' : 's'} match “${query}”.`);
+    }, 250);
+  });
+  historySearch.addEventListener('keydown', event => { if (event.key === 'Escape' && historySearch.value) { event.preventDefault(); event.stopPropagation(); historySearch.value = ''; historySearch.dispatchEvent(new Event('input')); } });
   $('team-history-refresh').addEventListener('click', async () => { await refreshHistory(); announce(`${historyItems.length} ${showArchived ? 'archived ' : ''}session${historyItems.length === 1 ? '' : 's'} in history.`); });
   $('team-history-archived').addEventListener('click', event => {
     showArchived = !showArchived; openHistoryMenu = '';
@@ -1028,7 +1051,10 @@
       open.append(el('span', {class: 'change-badge', 'data-status': f.status, 'aria-hidden': 'true', text: letter}), el('span', {class: 'sr-only', text: `${label}: `}),
         el('span', {class: 'change-path', text: f.path}),
         f.binary ? el('span', {class: 'change-nums', text: 'binary'}) : el('span', {class: 'change-nums'}, el('span', {class: 'num-add', text: `+${f.added}`}), el('span', {class: 'num-del', text: ` −${f.removed}`})));
-      return el('li', {}, open);
+      const li = el('li', {'data-path': f.path}, open);
+      const undoOne = button('Undo', 'entry-action change-undo', () => undoFile(f.path, li, undoOne), {'aria-label': `Undo the changes to ${f.path}`, title: `Put ${f.path} back the way it was before this turn`});
+      li.append(undoOne);
+      return li;
     }));
     if (e.count > e.files.length) files.append(el('li', {class: 'change-more', text: `and ${e.count - e.files.length} more`}));
     const card = el('section', {class: 'team-changes', 'aria-label': 'File changes'},
@@ -1044,7 +1070,7 @@
       const patch = await attempt(() => hub.changeDiff({id, path: file || undefined}));
       if (shown !== file) return;
       if (!patch) { diffBox.hidden = true; shown = null; view.setAttribute('aria-expanded', 'false'); view.textContent = 'View changes'; return; }
-      diffBox.replaceChildren(renderDiff(patch.text));
+      diffBox.replaceChildren(renderDiff(patch.text, comment => addReviewComment(s, comment)));
       if (patch.truncated) diffBox.append(el('p', {class: 'diff-loading', text: 'The diff is too long to show in full.'}));
     }
     async function undoChanges() {
@@ -1057,30 +1083,98 @@
         result = await attempt(() => hub.undoChanges({id, force: true}));
       }
       if (!result?.undone) return;
-      card.dataset.undone = 'true';
-      head.querySelector('.change-verb').textContent = `Undid edits to ${plural(e.count, 'file')}`;
-      undo.disabled = true; undo.textContent = 'Undone';
+      markAllUndone();
       announce(`Undid the changes to ${plural(result.restored, 'file')}.`);
       view.focus();
     }
+    function markAllUndone() {
+      card.dataset.undone = 'true';
+      head.querySelector('.change-verb').textContent = `Undid edits to ${plural(e.count, 'file')}`;
+      undo.disabled = true; undo.textContent = 'Undone';
+      for (const li of files.querySelectorAll('li[data-path]')) { li.dataset.undone = 'true'; const b = li.querySelector('.change-undo'); if (b) { b.disabled = true; b.textContent = 'Undone'; } }
+    }
+    async function undoFile(file, li, control) {
+      let result = await attempt(() => hub.undoChanges({id, path: file}));
+      if (result && !result.undone && result.conflicts?.length) {
+        const again = await confirmDialog({title: `${file} changed since`, body: `${file} was edited after this turn. Undoing overwrites those later edits.`, ok: 'Undo anyway'});
+        if (!again) return;
+        result = await attempt(() => hub.undoChanges({id, path: file, force: true}));
+      }
+      if (!result?.undone) return;
+      li.dataset.undone = 'true'; control.disabled = true; control.textContent = 'Undone';
+      if (result.all) markAllUndone();
+      announce(`Undid the changes to ${file}.`);
+      (li.nextElementSibling?.querySelector('.change-undo:not(:disabled)') || view).focus();
+    }
   }
   // Unified diff as lines, coloured by kind. Text only.
-  function renderDiff(text) {
+  // Click a line (or a hunk's Comment button) to leave a review comment that
+  // goes into the session's message with the file and line number.
+  function renderDiff(text, onComment) {
     const box = el('div', {class: 'diff', role: 'region', 'aria-label': 'Diff', tabIndex: 0});
-    let pre = null, count = 0;
+    let pre = null, count = 0, file = '', oldLine = 0, newLine = 0;
     for (const line of text.split('\n')) {
       if (++count > 6000) { box.append(el('p', {class: 'diff-loading', text: 'Diff shortened.'})); break; }
       if (line.startsWith('diff --git ')) {
         const m = / b\/(.*)$/.exec(line);
-        box.append(el('h4', {class: 'diff-file', text: m ? m[1] : line.slice(11)}));
-        pre = el('pre', {class: 'diff-body'}); box.append(pre); continue;
+        file = m ? m[1] : line.slice(11);
+        box.append(el('h4', {class: 'diff-file', text: file}));
+        pre = el('pre', {class: 'diff-body'}); pre.dataset.file = file; box.append(pre); continue;
       }
       if (!pre || /^(index |--- |\+\+\+ |new file mode|deleted file mode|similarity |old mode|new mode)/.test(line)) continue;
       const kind = line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('Binary') ? 'hunk' : 'ctx';
-      pre.append(el('span', {class: `dl dl-${kind}`, text: (line || ' ') + '\n'}));
+      const span = el('span', {class: `dl dl-${kind}`, text: (line || ' ') + '\n'});
+      if (kind === 'hunk') {
+        const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+        if (h) { oldLine = Number(h[1]); newLine = Number(h[2]); }
+        if (h && onComment) {
+          const at = newLine, f = file;
+          const c = el('button', {type: 'button', class: 'diff-comment-btn', text: 'Comment', 'aria-label': `Comment on ${f} near line ${at}`});
+          c.addEventListener('click', () => openComment(span, {file: f, line: at, side: 'new', code: ''}));
+          span.prepend(c);
+        }
+      } else if (kind === 'del') { span.dataset.line = String(oldLine++); span.dataset.side = 'old'; }
+      else if (kind === 'add') { span.dataset.line = String(newLine++); span.dataset.side = 'new'; }
+      else if (kind === 'ctx') { span.dataset.line = String(newLine++); span.dataset.side = 'new'; oldLine++; }
+      if (span.dataset.line) span.title = `Line ${span.dataset.line}${onComment ? ' · click to comment' : ''}`;
+      pre.append(span);
     }
     if (!box.children.length) box.append(el('p', {class: 'diff-loading', text: 'No text changes to show.'}));
+    if (onComment) box.addEventListener('click', event => {
+      const span = event.target.closest?.('.dl[data-line]');
+      if (!span || event.target.closest('.diff-comment') || window.getSelection()?.toString()) return;
+      openComment(span, {file: span.parentElement.dataset.file, line: Number(span.dataset.line), side: span.dataset.side, code: span.textContent.slice(1).trim()});
+    });
+    function openComment(after, where) {
+      box.querySelector('.diff-comment')?.remove();
+      const input = el('textarea', {rows: 2, placeholder: `Comment on ${where.file}:${where.line}`, 'aria-label': `Comment on ${where.file} line ${where.line}`});
+      const form = el('span', {class: 'diff-comment'}, input,
+        el('span', {class: 'diff-comment-actions'},
+          button('Cancel', 'subtle', () => { form.remove(); after.focus?.(); }),
+          button('Add to message', 'accent', () => submit())));
+      const submit = () => {
+        const text = input.value.trim();
+        if (!text) { input.focus(); return; }
+        onComment({...where, text});
+        form.replaceWith(el('span', {class: 'diff-note', text: `💬 ${text}`}));
+      };
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
+        else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); form.remove(); }
+      });
+      after.after(form);
+      input.focus();
+    }
     return box;
+  }
+  function addReviewComment(s, c) {
+    const code = c.code ? ` (\`${c.code.replace(/`/g, "'").slice(0, 100)}\`)` : '';
+    const line = `- ${c.file}:${c.line}${c.side === 'old' ? ' (removed line)' : ''}${code}: ${c.text}`;
+    const header = 'Review comments on your changes:';
+    const current = s.textarea.value.trimEnd();
+    s.textarea.value = current.includes(header) ? `${current}\n${line}\n` : `${current ? `${current}\n\n` : ''}${header}\n${line}\n`;
+    s.textarea.dispatchEvent(new Event('input'));
+    announce(`Comment on ${c.file} line ${c.line} added to the message for ${s.info.account}.`);
   }
   // An answer with a Copy button for its Markdown source.
   function answerEntry(s, who, text) {

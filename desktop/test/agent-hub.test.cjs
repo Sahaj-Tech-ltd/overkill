@@ -276,13 +276,20 @@ test('each turn reports its file changes with a diff, and undo restores them', a
   assert.match(diff.text, /^\+two$/m);
   assert.doesNotMatch(diff.text, /new\.txt/);
   assert.ok(!fs.existsSync(path.join(workspace, '.git')), 'the workspace gets no .git of its own');
+  // One file alone first.
+  const one = await hub.undoChanges({id: changes.event.changeId, path: 'gone.txt'});
+  assert.deepEqual(one, {undone: true, restored: 1, path: 'gone.txt', all: false});
+  assert.equal(fs.readFileSync(path.join(workspace, 'gone.txt'), 'utf8'), 'bye\n');
+  assert.ok(fs.existsSync(path.join(workspace, 'new.txt')), 'other files untouched');
+  await assert.rejects(hub.undoChanges({id: changes.event.changeId, path: 'gone.txt'}), /already undone/);
+  await assert.rejects(hub.undoChanges({id: changes.event.changeId, path: 'other.txt'}), /not part of/);
   // Edited again since the turn: undo asks first.
   fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\ntwo\nmine\n');
   const blocked = await hub.undoChanges({id: changes.event.changeId});
   assert.deepEqual(blocked, {undone: false, conflicts: ['a.txt']});
   assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'one\ntwo\nmine\n', 'nothing touched without force');
   const done = await hub.undoChanges({id: changes.event.changeId, force: true});
-  assert.deepEqual(done, {undone: true, restored: 3});
+  assert.deepEqual(done, {undone: true, restored: 2, path: null, all: true}, 'the file undone on its own is skipped');
   assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'one\n');
   assert.equal(fs.readFileSync(path.join(workspace, 'gone.txt'), 'utf8'), 'bye\n');
   assert.ok(!fs.existsSync(path.join(workspace, 'new.txt')));
@@ -315,6 +322,10 @@ test('history lists past Claude Code and Codex sessions, renames, archives and r
     ['op', 'thread-named-0002', 'Payments refactor'],
     ['op', 'thread-older-0001', 'Fix the login page'],
   ]);
+  const found = await hub.searchHistory({workspace, query: 'TOGGLE'});
+  assert.deepEqual(found.matches, [{account: 'lead', id, role: 'assistant', snippet: 'Added a **dark mode** toggle.'}]);
+  assert.deepEqual((await hub.searchHistory({workspace, query: 'hmm'})).matches, [], 'thinking is not searched');
+  assert.deepEqual((await hub.searchHistory({workspace, query: 'x'})).matches, [], 'too short');
   await hub.updateHistory({account: 'lead', id, name: 'Dark mode'});
   await hub.updateHistory({account: 'op', id: 'thread-older-0001', archived: true});
   const after = await hub.history({workspace});
