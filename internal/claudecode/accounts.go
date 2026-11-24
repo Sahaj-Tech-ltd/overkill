@@ -15,24 +15,51 @@ import (
 	"sync"
 )
 
-// Role says how an account participates in delegation.
+// Role says how an account participates in a team.
 type Role string
 
 const (
-	RoleMain Role = "main"
-	RoleSub  Role = "sub"
+	RoleMain     Role = "main"     // lead builder; delegates to helpers
+	RoleSub      Role = "sub"      // helper builder for the lead
+	RoleReviewer Role = "reviewer" // checks and red-teams the lead's work
+	RoleOperator Role = "operator" // browser and computer use
 )
 
-// StoreDirEnv overrides the default account store location.
-const StoreDirEnv = "OVERKILL_CLAUDE_ACCOUNTS_DIR"
+// Provider names the CLI an account runs.
+type Provider string
 
-// Account is one Claude Code login profile.
+const (
+	ProviderClaude Provider = "claude"
+	ProviderCodex  Provider = "codex"
+)
+
+// providerRoles lists the roles each provider supports. Delegation to helpers
+// runs through Claude Code, and computer use through Codex.
+var providerRoles = map[Provider][]Role{
+	ProviderClaude: {RoleMain, RoleSub, RoleReviewer},
+	ProviderCodex:  {RoleReviewer, RoleOperator},
+}
+
+// StoreDirEnv overrides the default account store location.
+const StoreDirEnv = "OVERKILL_AGENT_ACCOUNTS_DIR"
+
+// Account is one Claude Code or Codex login profile. ConfigDir becomes
+// CLAUDE_CONFIG_DIR or CODEX_HOME for that account's processes.
 type Account struct {
-	Name           string `json:"name"`
-	Role           Role   `json:"role"`
-	ConfigDir      string `json:"config_dir"`
-	Model          string `json:"model,omitempty"`
-	PermissionMode string `json:"permission_mode,omitempty"`
+	Name           string   `json:"name"`
+	Provider       Provider `json:"provider,omitempty"`
+	Role           Role     `json:"role"`
+	ConfigDir      string   `json:"config_dir"`
+	Model          string   `json:"model,omitempty"`
+	PermissionMode string   `json:"permission_mode,omitempty"`
+}
+
+// ProviderOrDefault treats records without a provider as Claude Code.
+func (a Account) ProviderOrDefault() Provider {
+	if a.Provider == "" {
+		return ProviderClaude
+	}
+	return a.Provider
 }
 
 var accountName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
@@ -52,7 +79,7 @@ func DefaultStoreDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("claude accounts: resolve home: %w", err)
 	}
-	return filepath.Join(home, ".overkill", "claude-accounts"), nil
+	return filepath.Join(home, ".overkill", "agent-accounts"), nil
 }
 
 // NewStore opens a store rooted at dir.
@@ -128,8 +155,19 @@ func (s *Store) Add(account Account) (Account, error) {
 	if !accountName.MatchString(account.Name) {
 		return Account{}, fmt.Errorf("invalid account name %q: use lowercase letters, digits, - or _", account.Name)
 	}
-	if account.Role != RoleMain && account.Role != RoleSub {
-		return Account{}, fmt.Errorf("invalid role %q: use main or sub", account.Role)
+	if account.Provider == "" {
+		account.Provider = ProviderClaude
+	}
+	roles, ok := providerRoles[account.Provider]
+	if !ok {
+		return Account{}, fmt.Errorf("invalid provider %q: use claude or codex", account.Provider)
+	}
+	allowed := false
+	for _, role := range roles {
+		allowed = allowed || role == account.Role
+	}
+	if !allowed {
+		return Account{}, fmt.Errorf("a %s account cannot have role %q (allowed: %v)", account.Provider, account.Role, roles)
 	}
 	accounts, err := s.load()
 	if err != nil {
@@ -206,7 +244,7 @@ func (s *Store) Main() (Account, error) {
 	return Account{}, errors.New("no main account: run `overkill claude add <name> --role main`")
 }
 
-// Subs returns the sub-accounts.
+// Subs returns the Claude Code helper accounts the lead can delegate to.
 func (s *Store) Subs() ([]Account, error) {
 	accounts, err := s.List()
 	if err != nil {
@@ -214,7 +252,7 @@ func (s *Store) Subs() ([]Account, error) {
 	}
 	var subs []Account
 	for _, account := range accounts {
-		if account.Role == RoleSub {
+		if account.Role == RoleSub && account.ProviderOrDefault() == ProviderClaude {
 			subs = append(subs, account)
 		}
 	}

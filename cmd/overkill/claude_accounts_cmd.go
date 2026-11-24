@@ -58,7 +58,8 @@ var claudeAddCmd = &cobra.Command{
 		configDir, _ := cmd.Flags().GetString("config-dir")
 		model, _ := cmd.Flags().GetString("model")
 		mode, _ := cmd.Flags().GetString("permission-mode")
-		account, err := store.Add(claudecode.Account{Name: args[0], Role: claudecode.Role(role), ConfigDir: configDir, Model: model, PermissionMode: mode})
+		provider, _ := cmd.Flags().GetString("provider")
+		account, err := store.Add(claudecode.Account{Name: args[0], Provider: claudecode.Provider(provider), Role: claudecode.Role(role), ConfigDir: configDir, Model: model, PermissionMode: mode})
 		if err != nil {
 			return err
 		}
@@ -130,7 +131,9 @@ var claudeStatusCmd = &cobra.Command{
 		emails := map[string]string{}
 		for _, account := range accounts {
 			signedIn, email, plan := "unknown", "", ""
-			if binErr == nil {
+			if account.ProviderOrDefault() != claudecode.ProviderClaude {
+				signedIn = "see desktop app"
+			} else if binErr == nil {
 				if status, err := claudecode.Status(cmd.Context(), binary, account); err == nil {
 					signedIn, email, plan = "no", "", ""
 					if status.LoggedIn {
@@ -318,7 +321,8 @@ func runAttached(ctx context.Context, binary string, args, env []string, stdin s
 }
 
 func init() {
-	claudeAddCmd.Flags().String("role", string(claudecode.RoleSub), "main or sub")
+	claudeAddCmd.Flags().String("role", string(claudecode.RoleSub), "main, sub or reviewer (codex: reviewer or operator)")
+	claudeAddCmd.Flags().String("provider", string(claudecode.ProviderClaude), "claude or codex")
 	claudeAddCmd.Flags().String("config-dir", "", "Use an existing Claude Code config folder (e.g. ~/.claude) instead of a new profile")
 	claudeAddCmd.Flags().String("model", "", "Default model for this account")
 	claudeAddCmd.Flags().String("permission-mode", "", "Claude Code permission mode (sub default: acceptEdits)")

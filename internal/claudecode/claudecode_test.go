@@ -41,6 +41,12 @@ func TestStoreRolesAndRemoval(t *testing.T) {
 	if _, err := store.Add(Account{Name: "sub1", Role: RoleSub}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.Add(Account{Name: "checker", Provider: ProviderCodex, Role: RoleReviewer}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Add(Account{Name: "bad", Provider: ProviderCodex, Role: RoleMain}); err == nil {
+		t.Fatal("codex account was accepted as lead")
+	}
 	subs, err := store.Subs()
 	if err != nil || len(subs) != 1 || subs[0].Name != "sub1" {
 		t.Fatalf("subs = %+v, err = %v", subs, err)

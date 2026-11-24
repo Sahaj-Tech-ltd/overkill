@@ -43,6 +43,18 @@ Native resource checks and current packaging limits are recorded in [RESOURCE_IN
 
 Actual image/install results and the current Keychain authorization boundary are recorded in [INSTALLED_ACCEPTANCE.md](INSTALLED_ACCEPTANCE.md). Source acceptance now includes a responsive startup window while Keychain waits, bounded secret operations and replacement-key recovery.
 
+## AI accounts & team
+
+**AI accounts & team** (sidebar, or **Use AI accounts instead** in Provider settings) runs your own Claude Code and Codex subscriptions without an API key or the backend database. Each account is an isolated official CLI profile (`CLAUDE_CONFIG_DIR` or `CODEX_HOME` under `~/.overkill/agent-accounts/profiles/`), or the login already on this computer. Sign-in runs each CLI's own flow from the app: Claude Code shows its page and accepts the pasted code; Codex opens the ChatGPT page (or a device code) and completes on its own. Overkill never reads or stores the credentials.
+
+Roles: the **lead builder** (Claude Code) gets an `overkill-accounts` MCP server whose `delegate` tool runs tasks on **helper** Claude Code accounts; a **reviewer** (Codex preferred) checks the uncommitted changes with Codex's native review or red-teams them, in a read-only sandbox, and its findings can be sent back to the lead, automatically for up to two rounds; an **operator** (Codex) uses Codex's own plugins, such as its browser and computer use, when they are installed for that login. Sessions are live (Claude Code stream-json and the Codex app-server), so tool approvals appear in the app. A reviewer that hits its usage limit fails over to another reviewer account.
+
+```sh
+npm test --prefix desktop   # includes test/agent-hub.test.cjs with fake CLIs
+```
+
+The CLI equivalent is `overkill claude add|login|status|start|delegate`.
+
 ## Workspace task inspection
 
 Current source adds Tasks, Contracts and Checks tabs to the workspace rail. Peer messages show backend states (queued, working, blocked, completed, failed or cancelled), with an inspector for participant-filtered activity replay and shared task usage. Optional task names/token limits create real root-request budgets. Pending, missing or unconfirmed usage never appears as a complete zero-cost estimate. Limits gate subsequent calls and can be exceeded by requests already running.

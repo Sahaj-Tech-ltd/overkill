@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Overkill</title>
-  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css">
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css">
   <script src="contract-editor.js" defer></script>
   <script src="request-review.js" defer></script><script src="request-agreements.js" defer></script>
   <script src="usage-reconciliation.js" defer></script>
@@ -15,6 +15,7 @@
   <script src="flows.js" defer></script>
   <script src="evolution.js" defer></script>
   <script src="renderer.js" defer></script>
+  <script src="team.js" defer></script>
 </head>
 <body>
   <aside>
@@ -24,8 +25,56 @@
     <button id="new-session" disabled>+ New chat</button>
     <div class="section-label">Workspace chats</div>
     <nav id="sessions" aria-label="Chats"></nav>
+    <button id="team-button" class="team-button" type="button" aria-pressed="false" aria-controls="team-view">AI accounts &amp; team</button>
     <button id="settings-button" class="settings-button">Provider settings</button>
   </aside>
+  <section id="team-view" class="team-view" aria-labelledby="team-heading" hidden>
+    <header class="team-header">
+      <div><h1 id="team-heading" tabindex="-1">AI accounts &amp; team</h1><p id="team-workspace" class="muted">No workspace chosen.</p></div>
+      <div class="header-actions"><button id="team-pick-workspace" type="button">Choose workspace</button><button id="team-close" type="button">Back to chats</button></div>
+    </header>
+    <p id="team-error" role="alert" hidden></p>
+    <p id="team-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="team-body">
+      <section class="team-accounts" aria-labelledby="team-accounts-heading">
+        <h2 id="team-accounts-heading">Accounts</h2>
+        <p class="muted">Each account is its own Claude Code or Codex login. The lead builds, helpers take delegated work, the reviewer checks and red-teams, and the operator drives the browser and computer.</p>
+        <ul id="team-account-list" class="account-list"></ul>
+        <form id="team-add-form" class="team-add" aria-labelledby="team-add-heading">
+          <h3 id="team-add-heading">Add an account</h3>
+          <label for="team-add-provider">App</label>
+          <select id="team-add-provider"><option value="claude">Claude Code</option><option value="codex">Codex (ChatGPT)</option></select>
+          <label for="team-add-name">Name</label>
+          <input id="team-add-name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" aria-describedby="team-add-name-help">
+          <p id="team-add-name-help" class="muted">Lowercase letters, digits, hyphens or underscores, for example lead, helper2 or codex-review.</p>
+          <label for="team-add-role">Role</label>
+          <select id="team-add-role"></select>
+          <div class="inline-check"><input type="checkbox" id="team-add-existing"><label id="team-add-existing-label" for="team-add-existing">Use the login already on this computer</label></div>
+          <p class="muted">Leave unchecked to create a separate profile for another account.</p>
+          <button type="submit" class="primary">Add account</button>
+        </form>
+      </section>
+      <section class="team-sessions" aria-labelledby="team-sessions-heading">
+        <h2 id="team-sessions-heading" class="sr-only">Live sessions</h2>
+        <div class="team-toolbar">
+          <div id="team-tabs" role="tablist" aria-label="Live sessions"></div>
+          <div class="inline-check"><input type="checkbox" id="team-auto-review" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review lead answers with Codex</label></div>
+        </div>
+        <p id="team-auto-review-help" class="muted sr-only">After each lead answer, the reviewer checks the changes and sends findings back, for at most two fix rounds.</p>
+        <div id="team-panels"></div>
+        <div id="team-empty" class="empty">Choose a workspace, then choose Start session on an account.<br><span class="muted">Sessions are live Claude Code and Codex connections. Approvals appear here.</span></div>
+      </section>
+    </div>
+  </section>
+  <dialog id="team-login" aria-labelledby="team-login-title" aria-describedby="team-login-steps">
+    <h2 id="team-login-title">Sign in</h2>
+    <p id="team-login-steps" class="muted"></p>
+    <p id="team-login-status" role="status" aria-live="polite"></p>
+    <div id="team-login-device" hidden><p>Enter this code on the sign-in page:</p><p id="team-login-code-display" class="device-code"></p></div>
+    <button type="button" id="team-login-open" class="primary" hidden>Open sign-in page</button>
+    <form id="team-login-code-form" hidden><label for="team-login-code">Code from the sign-in page</label><input id="team-login-code" autocomplete="one-time-code" maxlength="2048" spellcheck="false"><button type="submit">Submit code</button></form>
+    <div class="dialog-actions"><button type="button" id="team-login-device-option" class="subtle" hidden>Use a device code instead</button><button type="button" id="team-login-close">Cancel</button></div>
+  </dialog>
   <main>
     <header><div><h1 id="chat-title">Your next idea starts here.</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled>Stop all agents</button></div></header>
     <div id="error" role="alert" hidden></div>
@@ -61,6 +110,7 @@
   <dialog id="settings">
     <form id="settings-form">
       <h2>Connect your provider</h2><p class="muted">Your API key is encrypted using your operating system’s credential store. It is never returned to the chat window.</p>
+      <div class="settings-alternative"><p>No API key? Use your Claude Code and Codex subscriptions instead.</p><button type="button" id="settings-use-accounts">Use AI accounts instead</button></div>
       <label>Provider<select id="provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="custom">OpenAI compatible</option></select></label>
       <label>Model ID<input id="model" required maxlength="200" placeholder="Your provider's model ID" autocomplete="off"></label>
       <label>API base URL <span class="muted">(optional for native providers)</span><input id="base-url" type="url" placeholder="https://your-provider.example/v1" autocomplete="off"></label>

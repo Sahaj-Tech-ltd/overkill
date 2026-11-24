@@ -1,0 +1,49 @@
+'use strict';
+// Fake Codex CLI speaking `login status` and the app-server JSON-RPC protocol.
+const fs = require('node:fs'), path = require('node:path');
+const args = process.argv.slice(2);
+const home = process.env.CODEX_HOME || '';
+const out = obj => process.stdout.write(JSON.stringify(obj) + '\n');
+if (args[0] === 'login' && args[1] === 'status') {
+  const ok = fs.existsSync(path.join(home, 'signed-in'));
+  console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in');
+  process.exit(ok ? 0 : 1);
+}
+if (args[0] !== 'app-server') process.exit(2);
+const limited = fs.existsSync(path.join(home, 'limited'));
+let buf = '', turn = 0, pendingApproval = null;
+const notify = (method, params) => out({jsonrpc: '2.0', method, params});
+const finish = (threadId, ok, text) => {
+  if (ok) { notify('item/agentMessage/delta', {delta: text, itemId: 'm', threadId, turnId: 'u'}); notify('item/completed', {item: {type: 'agentMessage', id: 'm', text}}); }
+  else notify('error', {error: {message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded'}, willRetry: false});
+  notify('turn/completed', {threadId, turn: {id: `u${turn}`, status: ok ? 'completed' : 'failed', error: ok ? null : {message: 'You’ve hit your usage limit.'}}});
+};
+process.stdin.on('data', d => {
+  buf += d; let i;
+  while ((i = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.id !== undefined && !m.method && pendingApproval) { const accepted = m.result.decision === 'accept'; const t = pendingApproval; pendingApproval = null; finish(t, true, accepted ? 'ran it' : 'skipped'); continue; }
+    const reply = result => out({jsonrpc: '2.0', id: m.id, result});
+    switch (m.method) {
+      case 'initialize': reply({userAgent: 'fake', codexHome: home}); break;
+      case 'thread/start': reply({thread: {id: 't1'}, model: 'fake-gpt'}); break;
+      case 'turn/start': {
+        turn++; reply({turn: {id: `u${turn}`}});
+        const text = m.params.input[0].text;
+        if (/run/.test(text)) { pendingApproval = 't1'; out({jsonrpc: '2.0', id: 900 + turn, method: 'item/commandExecution/requestApproval', params: {command: 'npm test', itemId: 'c', threadId: 't1', turnId: `u${turn}`}}); }
+        else setTimeout(() => finish('t1', !limited, 'codex says hi'), 5);
+        break;
+      }
+      case 'review/start': turn++; reply({turn: {id: `u${turn}`}}); setTimeout(() => finish('t1', !limited, `review of ${m.params.target.type}: no real issues`), 5); break;
+      case 'turn/interrupt': reply({}); break;
+      case 'account/login/start':
+        reply({type: 'chatgpt', authUrl: 'https://auth.openai.com/oauth/authorize?x=1', loginId: 'L1'});
+        setTimeout(() => { fs.writeFileSync(path.join(home, 'signed-in'), ''); notify('account/login/completed', {loginId: 'L1', success: true}); }, 20);
+        break;
+      case 'account/login/cancel': reply({status: 'canceled'}); break;
+      default: if (m.id !== undefined) out({jsonrpc: '2.0', id: m.id, error: {code: -32601, message: 'nope'}});
+    }
+  }
+});
+process.stdin.on('end', () => process.exit(0));

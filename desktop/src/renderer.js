@@ -187,7 +187,8 @@ api.onEvent(event => {
   }
 });
 function initialize(state) {
-  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting) await showSettings(); });
+  // Do not pull someone out of the AI accounts view just because no API key is set.
+  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting && $('team-view').hidden) await showSettings(); });
   return initialization;
 }
 api.state().then(initialize).catch(e => error(e.message));

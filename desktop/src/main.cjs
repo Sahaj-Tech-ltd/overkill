@@ -1,4 +1,5 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell} = require('electron');
+const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const {allowLocalFiles} = require('./local-files.cjs');
@@ -20,12 +21,13 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
+let hub;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -72,6 +74,20 @@ else {
     try{stopLatched=await stopMarker.read();if(stopLatched)backendError='All agents in this app remain stopped. Explicitly reconnect in Provider settings; queued requests may resume.';}catch(error){stopLatched=true;backendError='Could not validate the saved stop marker. Automatic startup is blocked; explicitly reconnect in Provider settings. '+error.message;}
     const resources = app.isPackaged ? process.resourcesPath : process.env.OVERKILL_DESKTOP_RESOURCES || path.resolve(__dirname, '../../.cache/desktop-resources');
     backend = new Backend({executable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), postgresBin: path.join(resources, 'postgres/bin'), home: path.join(home, 'backend'), onExit: () => { backendError = 'The backend stopped. Open settings and reconnect to restart it.'; emit({type: 'backend_exit', message: backendError}); }});
+    hub = new AgentHub({version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
+    hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
+    const hubCalls = {
+      roles: () => hub.roles(), accounts: () => hub.accounts(), status: name => hub.status(name),
+      add: input => hub.addAccount(input), setRole: input => hub.setRole(input), remove: name => hub.removeAccount(name),
+      login: input => hub.login(input), loginCode: input => hub.submitLoginCode(input), loginCancel: name => hub.cancelLogin(name),
+      openSignIn: url => hub.openSignInPage(url), logout: name => hub.logout(name),
+      sessions: () => hub.listSessions(),
+      start: input => hub.startSession({name: input?.name, workspace}),
+      send: input => hub.send(input), interrupt: id => hub.interrupt(id), decide: input => hub.decide(input), close: id => hub.closeSession(id),
+      review: input => hub.review(input), findings: input => hub.sendFindings(input), autoReview: value => hub.setAutoReview(value),
+      workspace: () => workspace,
+    };
+    for (const [name, fn] of Object.entries(hubCalls)) register(`desktop:hub:${name}`, fn);
     register('desktop:state', state);
     register('desktop:settings', async input => {
       if (quitting) throw new Error('The application is closing.');
@@ -202,6 +218,6 @@ else {
     if (quitting) return;
     quitting = true;
     cancelCanvasSnapshots();
-    Promise.resolve(backend?.stop()).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

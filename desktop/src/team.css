@@ -1,0 +1,75 @@
+/* AI accounts & team view. Colours keep at least 4.5:1 contrast on the dark surface. */
+.settings-alternative { margin-top: 16px; padding: 12px 14px; border: 1px solid #47634f; border-radius: 8px; background: #17201d; }
+.settings-alternative p { margin: 0 0 10px; }
+.team-button { margin-top: auto; }
+.team-button + .settings-button { margin-top: 0; }
+.team-button[aria-pressed=true] { background: #2b3430; border-color: #7f9b89; }
+.team-view { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.team-header { padding: 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.team-header h1 { font-size: 20px; font-weight: 550; margin: 0 0 4px; }
+.team-header h1:focus { outline: none; }
+.team-header h1:focus-visible { outline: 2px solid #adcfb1; outline-offset: 4px; }
+#team-workspace { margin: 0; overflow-wrap: anywhere; }
+#team-error { margin: 12px 24px 0; background: #44292b; border: 1px solid #855052; color: #f9d5d1; padding: 12px; border-radius: 7px; }
+.team-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 340px) 1fr; }
+.team-accounts { border-right: 1px solid var(--line); padding: 20px; overflow-y: auto; background: var(--panel); }
+.team-accounts h2 { font-size: 16px; margin: 0 0 6px; }
+.account-list { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 12px; }
+.account-card { background: #1b2223; border: 1px solid var(--line); border-left: 3px solid #8fb39a; border-radius: 10px; padding: 14px; }
+.account-card[data-provider=codex] { border-left-color: #9fb7d6; }
+.account-card h3 { margin: 0; font-size: 14px; }
+.account-card p { margin: 4px 0; }
+.account-card label { margin-top: 10px; }
+.account-status { font-size: 12px; color: #f0ceab; }
+.account-status[data-signed-in=true] { color: #b4d9be; }
+.account-actions, .session-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.account-actions button, .session-actions button { padding: 7px 11px; font-size: 12px; }
+button.primary { background: #b2d4b6; color: #17221a; border-color: #b2d4b6; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #c6e2c9; }
+button.subtle { background: transparent; }
+.team-add { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 4px; }
+.team-add h3 { margin: 0 0 4px; font-size: 13px; }
+.team-add label { margin-top: 10px; }
+.team-add .primary { margin-top: 14px; }
+.inline-check { display: flex; align-items: center; gap: 9px; margin-top: 12px; }
+.inline-check input { width: auto; margin: 0; flex: 0 0 auto; }
+.inline-check label { margin: 0; font-size: 12px; }
+.team-sessions { min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.team-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.team-toolbar .inline-check { margin: 0; }
+#team-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+#team-tabs [role=tab] { background: transparent; border-color: transparent; padding: 8px 12px; font-size: 12px; color: var(--subtle); }
+#team-tabs [role=tab][aria-selected=true] { background: #29362e; color: #e2eee5; border-color: #47634f; }
+#team-panels { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.team-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.session-head { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; }
+.session-head h2 { margin: 0; font-size: 16px; }
+.session-head p { margin: 2px 0 0; grid-column: 1; overflow-wrap: anywhere; }
+.session-head .state-badge { grid-row: 1; grid-column: 2; }
+.session-head .session-actions { grid-column: 1 / -1; margin-top: 8px; }
+.team-log { flex: 1; min-height: 120px; overflow-y: auto; padding: 18px 24px; }
+.team-log:focus-visible, details > summary:focus-visible { outline: 2px solid #adcfb1; outline-offset: -2px; }
+.team-entry { max-width: 900px; margin: 0 auto 18px; overflow-wrap: anywhere; }
+.team-entry h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #a0b7a5; margin: 0 0 6px; }
+.team-entry pre { font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; white-space: pre-wrap; margin: 0; }
+.team-entry.user { background: #202528; padding: 12px 16px; border-radius: 9px; }
+.team-entry.note p { margin: 0; font-size: 12px; }
+.team-entry.error { background: #34251f; border: 1px solid #855052; color: #f9d5d1; border-radius: 8px; padding: 10px 14px; }
+.team-entry.error h3 { color: #f9d5d1; }
+.team-tool { max-width: 900px; }
+.team-tool .tool-input { color: #c9dacc; }
+.team-tool .tool-output { border-top: 1px solid var(--line); padding-top: 6px; max-height: 260px; overflow: auto; }
+.approvals { padding: 0 20px; }
+.approval-card { background: #2b2a1d; border: 1px solid #8b7a43; border-left: 4px solid #e0c46c; border-radius: 9px; padding: 12px 14px; margin: 10px 0; }
+.approval-card h3 { margin: 0 0 6px; font-size: 13px; color: #f4e3ad; }
+.approval-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, monospace; max-height: 200px; overflow: auto; margin: 0; }
+.team-composer { margin: 10px 20px 18px; border: 1px solid #3b4440; border-radius: 12px; background: #1c2022; padding: 12px; }
+.team-composer textarea { min-height: 60px; }
+.team-composer .composer-actions span { flex: 1; }
+.device-code { font: 600 26px/1.3 ui-monospace, monospace; letter-spacing: 4px; color: #e2eee5; background: #111517; border-radius: 8px; padding: 10px 14px; display: inline-block; }
+#team-login form { margin-top: 14px; display: grid; gap: 8px; }
+#team-login-status { line-height: 1.6; min-height: 1.6em; }
+#team-empty { margin: 14vh 24px; }
+@media (max-width: 1000px) { .team-body { grid-template-columns: 1fr; overflow-y: auto; } .team-accounts { border-right: 0; border-bottom: 1px solid var(--line); } .team-sessions { min-height: 70vh; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+@media (forced-colors: active) { .approval-card, .account-card, .team-entry.user { border: 1px solid CanvasText; } #team-tabs [role=tab][aria-selected=true] { outline: 2px solid Highlight; } }
