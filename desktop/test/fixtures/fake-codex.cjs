@@ -28,6 +28,15 @@ process.stdin.on('data', d => {
     switch (m.method) {
       case 'initialize': reply({userAgent: 'fake', codexHome: home}); break;
       case 'thread/start': reply({thread: {id: 't1'}, model: 'fake-gpt', reasoningEffort: 'medium'}); break;
+      case 'thread/list': reply({data: [
+        {id: 'thread-older-0001', name: null, preview: 'Fix the login page', createdAt: 1700000000, updatedAt: 1700000100, ephemeral: false, cwd: m.params.cwd},
+        {id: 'thread-named-0002', name: 'Payments refactor', preview: 'Refactor payments', createdAt: 1700000200, updatedAt: 1700000300, ephemeral: false, cwd: m.params.cwd},
+      ], nextCursor: null}); break;
+      case 'thread/resume': reply({thread: {id: m.params.threadId, turns: [{id: 'u0', status: 'completed', items: [
+        {type: 'userMessage', id: 'i1', content: [{type: 'text', text: 'Fix the login page'}]},
+        {type: 'reasoning', id: 'i2'},
+        {type: 'agentMessage', id: 'i3', text: 'Fixed **login**.'},
+      ]}]}, model: 'fake-gpt', reasoningEffort: 'medium'}); break;
       case 'model/list': reply({data: [
         {id: 'fake-gpt', model: 'fake-gpt', displayName: 'Fake GPT', description: 'default', hidden: false, isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort: 'low', description: ''}, {reasoningEffort: 'medium', description: ''}, {reasoningEffort: 'high', description: ''}]},
         {id: 'fake-mini', model: 'fake-mini', displayName: 'Fake Mini', description: 'small', hidden: false, isDefault: false, defaultReasoningEffort: 'low', supportedReasoningEfforts: [{reasoningEffort: 'low', description: ''}]},

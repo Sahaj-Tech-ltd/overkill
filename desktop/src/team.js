@@ -86,7 +86,118 @@
       for (const info of await hub.sessions()) ensureSession(info);
       renderTabs();
     });
+    refreshHistory();
   }
+
+  // -------------------------------------------------------------- history --
+  let historyItems = [], historyErrors = [], showArchived = false, historyLoad = 0, historyTimer = 0, openHistoryMenu = '';
+  const histKey = item => `${item.account}:${item.id}`;
+  function ago(ms) {
+    const s = Math.max(0, (Date.now() - ms) / 1000);
+    if (s < 60) return 'now';
+    if (s < 3600) return `${Math.floor(s / 60)}m`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h`;
+    if (s < 86400 * 7) return `${Math.floor(s / 86400)}d`;
+    return new Date(ms).toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+  }
+  function scheduleHistory(delay = 1200) { clearTimeout(historyTimer); historyTimer = setTimeout(refreshHistory, delay); }
+  async function refreshHistory() {
+    const list = $('team-history');
+    if (!folder) { historyItems = []; historyErrors = []; renderHistory(); return; }
+    const load = ++historyLoad;
+    list.setAttribute('aria-busy', 'true');
+    try {
+      const result = await hub.history({archived: showArchived});
+      if (load !== historyLoad) return;
+      historyItems = result.items || []; historyErrors = result.errors || [];
+    } catch (error) { if (load === historyLoad) { historyItems = []; historyErrors = [{account: '', message: clean(error)}]; } }
+    finally { if (load === historyLoad) list.setAttribute('aria-busy', 'false'); }
+    renderHistory();
+  }
+  function renderHistory() {
+    const list = $('team-history');
+    const focusKey = list.contains(document.activeElement) ? document.activeElement.closest('[data-key]')?.dataset.key : null;
+    const focusClass = focusKey ? [...document.activeElement.classList].find(c => c.startsWith('hist-')) : null;
+    list.replaceChildren(...historyItems.map(historyRow));
+    const empty = $('team-history-empty');
+    empty.hidden = historyItems.length > 0 && !historyErrors.length;
+    empty.textContent = historyErrors.length
+      ? historyErrors.map(e => `${e.account ? `${e.account}: ` : ''}${e.message}`).join(' · ')
+      : !folder ? 'Choose a workspace to see its past sessions' : showArchived ? 'No archived sessions' : 'Past sessions in this workspace show here';
+    empty.dataset.error = String(historyErrors.length > 0);
+    if (focusKey) (list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .${focusClass}`) || list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .hist-open`))?.focus();
+  }
+  function historyRow(item) {
+    const key = histKey(item), live = !!item.liveSession;
+    const when = ago(item.updatedAt);
+    const open = el('button', {type: 'button', class: 'hist-open', title: item.preview && item.preview !== item.title ? `${item.title}\n\n${item.preview}` : item.title},
+      el('span', {class: 'hist-title', text: item.title || 'Untitled'}),
+      el('span', {class: 'hist-meta'}, el('span', {class: 'hist-dot', 'data-provider': item.provider, 'aria-hidden': 'true'}), el('span', {text: `${item.account}${live ? ' · open' : ''}`}), el('span', {class: 'hist-when', text: when})));
+    open.setAttribute('aria-label', `${live ? 'Go to' : item.archived ? 'Resume archived' : 'Resume'} ${item.title || 'untitled session'}, ${item.account}, ${PROVIDER[item.provider]}, ${when === 'now' ? 'just now' : `${when} ago`}`);
+    open.addEventListener('click', () => resumeHistory(item, open));
+    const more = button('', 'icon-btn hist-more', () => toggleHistoryMenu(key), {'aria-label': `Options for ${item.title || 'session'}`, 'aria-expanded': String(openHistoryMenu === key), title: 'Options'});
+    more.append(icon('more'));
+    const panel = el('div', {class: 'hist-panel', hidden: openHistoryMenu !== key},
+      button('Rename', 'subtle hist-rename', () => renameHistory(item, panel)),
+      button(item.archived ? 'Unarchive' : 'Archive', 'subtle hist-archive', () => archiveHistory(item)));
+    return el('li', {class: 'hist', 'data-key': key, 'data-live': String(live)}, el('div', {class: 'hist-row'}, open, more), panel);
+  }
+  function toggleHistoryMenu(key) { openHistoryMenu = openHistoryMenu === key ? '' : key; renderHistory(); }
+  async function resumeHistory(item, trigger) {
+    if (item.liveSession && sessions.has(item.liveSession)) { select(item.liveSession, true); return; }
+    trigger.disabled = true; trigger.setAttribute('aria-busy', 'true');
+    announce(`Resuming ${item.title}…`);
+    await attempt(async () => {
+      const info = await hub.resume({name: item.account, id: item.id});
+      const s = ensureSession(info);
+      s.title = item.title; updatePanelTitle(s);
+      select(info.id, true);
+      announce(`Resumed ${item.title} as ${item.account}.`);
+    });
+    if (trigger.isConnected) { trigger.disabled = false; trigger.removeAttribute('aria-busy'); }
+    refreshHistory();
+  }
+  function renameHistory(item, panel) {
+    const input = el('input', {type: 'text', class: 'hist-input', value: item.renamed ? item.title : '', placeholder: item.title, maxLength: 120, 'aria-label': `New name for ${item.title}`});
+    const form = el('form', {class: 'hist-rename-form'}, input,
+      el('div', {class: 'hist-rename-actions'}, el('button', {type: 'submit', class: 'pill', text: 'Save'}), button('Cancel', 'pill ghost', () => { openHistoryMenu = ''; renderHistory(); })));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      attempt(async () => {
+        const r = await hub.historyUpdate({account: item.account, id: item.id, name: input.value});
+        openHistoryMenu = '';
+        announce(r.name ? `Renamed to ${r.name}.` : 'Name cleared.');
+        for (const s of sessions.values()) if (s.info.account === item.account && s.info.historyId === item.id) { s.title = r.name || item.preview || ''; updatePanelTitle(s); }
+        await refreshHistory();
+        $('team-history').querySelector(`[data-key="${CSS.escape(histKey(item))}"] .hist-open`)?.focus();
+      });
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); openHistoryMenu = ''; renderHistory(); } });
+    panel.replaceChildren(form);
+    input.focus(); input.select();
+  }
+  async function archiveHistory(item) {
+    await attempt(async () => {
+      await hub.historyUpdate({account: item.account, id: item.id, archived: !item.archived});
+      openHistoryMenu = '';
+      announce(item.archived ? `Restored ${item.title}.` : `Archived ${item.title}. Show archived to find it again.`);
+      await refreshHistory();
+      $('team-history-heading').closest('section').querySelector('.hist-open, #team-history-archived')?.focus();
+    });
+  }
+  function updatePanelTitle(s) {
+    const node = s.panel.querySelector('.panel-conversation');
+    if (node) { node.textContent = s.title || ''; node.hidden = !s.title; node.title = s.title || ''; }
+  }
+  $('team-history-refresh').addEventListener('click', async () => { await refreshHistory(); announce(`${historyItems.length} ${showArchived ? 'archived ' : ''}session${historyItems.length === 1 ? '' : 's'} in history.`); });
+  $('team-history-archived').addEventListener('click', event => {
+    showArchived = !showArchived; openHistoryMenu = '';
+    event.currentTarget.setAttribute('aria-pressed', String(showArchived));
+    event.currentTarget.setAttribute('aria-label', showArchived ? 'Show current sessions' : 'Show archived');
+    event.currentTarget.title = event.currentTarget.getAttribute('aria-label');
+    $('team-history-heading').textContent = showArchived ? 'Archived' : 'History';
+    refreshHistory();
+  });
   async function reloadAccounts() {
     accounts = await hub.accounts();
     renderAccounts();
@@ -406,7 +517,7 @@
     })));
     s.stop = button('Stop', 'danger', () => attempt(() => hub.interrupt(id)), {'aria-label': 'Stop answer'});
     actions.append(s.stop, button('End', 'subtle', () => attempt(async () => {
-      await hub.close(id); s.panel.remove(); sessions.delete(id); if (selected === id) selected = null; renderTabs();
+      await hub.close(id); s.panel.remove(); sessions.delete(id); if (selected === id) selected = null; renderTabs(); scheduleHistory(300);
       const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
       announce('Session ended.');
     }), {'aria-label': 'End session', title: 'End session'}));
@@ -465,6 +576,7 @@
     return el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
       el('div', {class: 'panel-top'},
         el('div', {class: 'panel-title'}, el('h2', {text: s.info.account}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
+          el('span', {class: 'panel-conversation', hidden: true}),
           el('span', {class: 'state-badge', id: `team-state-${id}`})),
         actions),
       s.log,
@@ -704,6 +816,16 @@
         break;
       }
       case 'plan': renderPlan(s, e); break;
+      case 'history': {
+        // Earlier messages of a resumed conversation, drawn before anything live.
+        for (const item of e.entries || []) {
+          if (item.role === 'user') entry(s, 'user', 'You', el('pre', {text: item.text}));
+          else { const b = {node: el('div', {class: 'answer'}), text: item.text}; entry(s, 'assistant', who, b.node); paintAnswer(s, b, true); }
+        }
+        entry(s, 'note', null, el('p', {class: 'resumed-line', text: e.entries?.length ? 'Resumed · new messages continue this conversation' : 'Resumed'}));
+        s.log.scrollTop = s.log.scrollHeight;
+        break;
+      }
       case 'tool': {
         s.bubble = null; endThinking(s);
         let tool = s.tools.get(e.id);
@@ -759,6 +881,7 @@
         s.lastError = '';
         const cost = typeof e.costUsd === 'number' ? ` · $${e.costUsd.toFixed(2)} equivalent` : '';
         entry(s, 'note', null, el('p', {text: `${e.ok ? 'Finished' : 'Stopped'}${e.durationMs ? ` in ${(e.durationMs / 1000).toFixed(1)}s` : ''}${e.model ? ` · ${e.model}` : ''}${cost}`}));
+        scheduleHistory();
         announce(e.ok ? `${who} finished. ${String(e.text || '').slice(0, 180)}` : `${who} stopped: ${e.error || 'no answer'}`);
         break;
       }
@@ -784,7 +907,7 @@
   $('team-button').addEventListener('click', () => ($('team-view').hidden ? openView() : closeView()));
   $('team-close').addEventListener('click', closeView);
   $('settings-use-accounts').addEventListener('click', () => { $('api-key').value = ''; $('settings').close(); openView(); });
-  $('team-pick-workspace').addEventListener('click', () => attempt(async () => { await window.overkill.pickWorkspace(); const chosen = await refreshWorkspace(); if (chosen) announce(`Workspace set to ${chosen}.`); }));
+  $('team-pick-workspace').addEventListener('click', () => attempt(async () => { await window.overkill.pickWorkspace(); const chosen = await refreshWorkspace(); if (chosen) announce(`Workspace set to ${chosen}.`); refreshHistory(); }));
   $('team-auto-review').addEventListener('change', event => attempt(async () => { await hub.autoReview(event.target.checked); announce(event.target.checked ? 'Codex will review each lead answer, up to two fix rounds.' : 'Automatic review is off.'); }));
 
   // ------------------------------------------------------------- browser --

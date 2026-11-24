@@ -30,7 +30,7 @@ if (args.includes('--input-format')) {
           models: [{value: 'default', displayName: 'Default', description: 'fake', supportedEffortLevels: ['low', 'high']}, {value: 'sonnet', displayName: 'Sonnet', description: 'fake', supportedEffortLevels: ['low', 'high']}],
           commands: [{name: 'compact', description: 'Compact the conversation', argumentHint: ''}, {name: 'review', description: 'Review a pull request', argumentHint: '[pr]'}],
         }}});
-        out({type: 'system', subtype: 'init', session_id: 'fake', model: 'fake-model', mcp_servers: args.includes('--mcp-config') ? [{name: 'overkill-accounts'}] : []});
+        out({type: 'system', subtype: 'init', session_id: args.includes('--resume') ? args[args.indexOf('--resume') + 1] : 'fake', model: 'fake-model', mcp_servers: args.includes('--mcp-config') ? [{name: 'overkill-accounts'}] : []});
       }
       if (m.type === 'control_request' && ['set_model', 'set_permission_mode', 'apply_flag_settings'].includes(m.request.subtype)) {
         const bad = m.request.subtype === 'set_permission_mode' && m.request.mode === 'auto';

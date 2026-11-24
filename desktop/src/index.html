@@ -43,6 +43,17 @@
         <div id="team-tabs" role="tablist" aria-orientation="vertical" aria-label="Live sessions"></div>
         <p id="team-no-sessions" class="side-empty">No live sessions yet</p>
       </section>
+      <section class="side-section history-section" aria-labelledby="team-history-heading">
+        <div class="side-label-row">
+          <h2 id="team-history-heading" class="side-label">History</h2>
+          <div class="side-tools">
+            <button id="team-history-archived" type="button" class="icon-btn" aria-pressed="false" aria-label="Show archived" title="Show archived"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/></svg></button>
+            <button id="team-history-refresh" type="button" class="icon-btn" aria-label="Refresh history" title="Refresh history"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V9h-4.5"/></svg></button>
+          </div>
+        </div>
+        <ul id="team-history" class="history-list" aria-labelledby="team-history-heading"></ul>
+        <p id="team-history-empty" class="side-empty">Past sessions in this workspace show here</p>
+      </section>
       <section class="side-section accounts-section" aria-labelledby="team-accounts-heading">
         <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
         <ul id="team-account-list" class="account-list"></ul>

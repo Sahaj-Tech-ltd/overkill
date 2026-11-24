@@ -147,6 +147,54 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('history lists past Claude Code and Codex sessions, renames, archives and resumes them', async t => {
+  const {hub, root, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const lead = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === 'lead');
+  const project = path.join(lead.config_dir, 'projects', workspace.replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(project, {recursive: true});
+  const id = '11111111-2222-3333-4444-555555555555';
+  const line = obj => JSON.stringify(obj);
+  fs.writeFileSync(path.join(project, `${id}.jsonl`), [
+    line({type: 'user', isMeta: true, message: {role: 'user', content: '<command-name>/init</command-name>'}, timestamp: '2026-11-20T10:00:00Z'}),
+    line({type: 'user', message: {role: 'user', content: 'Add dark mode to the settings page'}, timestamp: '2026-11-20T10:00:01Z'}),
+    line({type: 'assistant', message: {content: [{type: 'thinking', thinking: 'hmm'}, {type: 'text', text: 'Added a **dark mode** toggle.'}]}}),
+    line({type: 'user', message: {role: 'user', content: [{type: 'tool_result', tool_use_id: 'x', content: 'ok'}]}}),
+    'not json',
+  ].join('\n'));
+  fs.writeFileSync(path.join(project, 'empty-session-0000.jsonl'), line({type: 'user', isMeta: true, message: {content: 'x'}}));
+  const listed = await hub.history({workspace});
+  assert.deepEqual(listed.errors, []);
+  assert.deepEqual(listed.items.map(i => [i.account, i.id, i.title]).sort(), [
+    ['lead', id, 'Add dark mode to the settings page'],
+    ['op', 'thread-named-0002', 'Payments refactor'],
+    ['op', 'thread-older-0001', 'Fix the login page'],
+  ]);
+  await hub.updateHistory({account: 'lead', id, name: 'Dark mode'});
+  await hub.updateHistory({account: 'op', id: 'thread-older-0001', archived: true});
+  const after = await hub.history({workspace});
+  assert.equal(after.items.find(i => i.id === id).title, 'Dark mode');
+  assert.ok(!after.items.some(i => i.id === 'thread-older-0001'), 'archived sessions leave the main list');
+  assert.deepEqual((await hub.history({workspace, archived: true})).items.map(i => i.id), ['thread-older-0001']);
+  await assert.rejects(hub.updateHistory({account: 'lead', id: '../../etc', name: 'x'}), /Unknown session/);
+  await assert.rejects(hub.resumeSession({name: 'lead', id: '99999999-0000-0000-0000-000000000000', workspace}), /not in this workspace/);
+
+  const resumed = await hub.resumeSession({name: 'lead', id, workspace});
+  const history = await waitFor(sessionEvent('history', e => e.session === resumed.id), 'claude transcript');
+  assert.deepEqual(history.event.entries, [{role: 'user', text: 'Add dark mode to the settings page'}, {role: 'assistant', text: 'Added a **dark mode** toggle.'}]);
+  await waitFor(sessionEvent('info', e => e.session === resumed.id), 'claude connected');
+  assert.ok(events.findIndex(sessionEvent('history', e => e.session === resumed.id)) < events.findIndex(sessionEvent('info', e => e.session === resumed.id)), 'transcript comes before the connected line');
+  assert.equal(hub.listSessions().find(s => s.id === resumed.id).historyId, id, 'claude resumed the same conversation');
+  assert.equal((await hub.history({workspace})).items.find(i => i.id === id).liveSession, resumed.id);
+  assert.equal((await hub.resumeSession({name: 'lead', id, workspace})).id, resumed.id, 'resuming a live conversation reopens it');
+
+  const codex = await hub.resumeSession({name: 'op', id: 'thread-named-0002', workspace});
+  const codexHistory = await waitFor(sessionEvent('history', e => e.session === codex.id), 'codex transcript');
+  assert.deepEqual(codexHistory.event.entries, [{role: 'user', text: 'Fix the login page'}, {role: 'assistant', text: 'Fixed **login**.'}]);
+  assert.equal(codex.historyId, 'thread-named-0002');
+});
+
 test('reasoning and plans from both CLIs arrive as reasoning and checklist events', async t => {
   const {hub, workspace, waitFor, events} = setup(t);
   await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});

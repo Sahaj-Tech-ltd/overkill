@@ -229,7 +229,7 @@ class Session extends EventEmitter {
     this.settings = {model: '', effort: '', mode: ''};
     this.choices = {models: [], modes: [], commands: []};
   }
-  info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace}; }
+  info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || ''}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
   options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode}; }
@@ -295,6 +295,7 @@ class ClaudeSession extends Session {
   constructor(account, options) {
     super(account, options);
     this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt;
+    this.resumeId = options.resumeId || ''; this.sessionId = this.resumeId;
     this.permissionMode = options.permissionMode || account.permission_mode || 'default';
     this.turnText = ''; this.tools = new Map(); this.controlId = 0;
     this.settings = {model: account.model || 'default', effort: '', mode: this.permissionMode === 'manual' ? 'default' : this.permissionMode};
@@ -321,6 +322,7 @@ class ClaudeSession extends Session {
   start() {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', this.permissionMode];
     if (this.account.model) args.push('--model', this.account.model);
+    if (this.resumeId) args.push('--resume', this.resumeId);
     if (this.mcpConfig) args.push('--mcp-config', this.mcpConfig);
     if (this.systemPrompt) args.push('--append-system-prompt', this.systemPrompt);
     const env = accountEnv(this.account);
@@ -379,7 +381,7 @@ class ClaudeSession extends Session {
     if (m.type === 'system' && m.subtype === 'init') {
       // Claude Code repeats init on every turn; say "Connected" once, then only model changes.
       this.sessionId = m.session_id;
-      if (!this.connectedModel) this.out({kind: 'info', text: `Connected · ${m.model}${m.mcp_servers?.length ? ` · ${m.mcp_servers.length} MCP server(s)` : ''}`});
+      if (!this.connectedModel && !this.resumeId) this.out({kind: 'info', text: `Connected · ${m.model}${m.mcp_servers?.length ? ` · ${m.mcp_servers.length} MCP server(s)` : ''}`});
       else if (m.model && m.model !== this.connectedModel) this.out({kind: 'info', text: `Now using ${m.model}`});
       this.connectedModel = m.model || this.connectedModel || '?';
       return;
@@ -425,6 +427,7 @@ class CodexSession extends Session {
     super(account, options);
     this.binary = options.binary; this.version = options.version || '0.0.0';
     this.sandbox = options.sandbox || 'workspace-write'; this.nextId = 0; this.calls = new Map(); this.turnText = '';
+    this.resumeId = options.resumeId || '';
     this.lockedMode = this.sandbox === 'read-only';
     this.settings = {model: account.model || '', effort: '', mode: this.lockedMode ? 'read-only' : 'auto'};
     this.choices = {models: [], modes: CODEX_MODES, commands: []};
@@ -474,9 +477,13 @@ class CodexSession extends Session {
     try {
       await this.call('initialize', {clientInfo: {name: 'overkill_desktop', title: 'Overkill', version: this.version}});
       this.notify('initialized', {});
-      const started = await this.call('thread/start', {cwd: this.workspace, approvalPolicy: 'on-request', sandbox: this.sandbox});
+      const params = {cwd: this.workspace, approvalPolicy: 'on-request', sandbox: this.sandbox};
+      const started = this.resumeId
+        ? await this.call('thread/resume', {threadId: this.resumeId, ...params})
+        : await this.call('thread/start', params);
       this.threadId = started.thread.id;
-      this.out({kind: 'info', text: `Connected · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
+      if (this.resumeId) this.out({kind: 'history', entries: codexTranscript(started.thread)});
+      this.out({kind: 'info', text: `${this.resumeId ? 'Resumed' : 'Connected'} · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
       await this.loadModels(started);
       this.setStatus('idle');
     } catch (error) { this.fail(`Codex did not start: ${error.message}`); this.close(); throw error; }
@@ -569,6 +576,61 @@ class CodexSession extends Session {
     }
   }
 }
+
+// ------------------------------------------------------------- history --
+// Claude Code keeps each conversation as JSONL under its profile's projects
+// folder, named after the workspace path. Overkill only reads these files;
+// names and the archived flag live in Overkill's own history.json.
+const SESSION_ID = /^[\w-]{8,80}$/;
+const claudeProjectDir = (configDir, workspace) => path.join(configDir, 'projects', workspace.replace(/[^a-zA-Z0-9]/g, '-'));
+function messageText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.filter(p => p && p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n');
+  return '';
+}
+const internalPrompt = text => !text.trim() || /^\s*<(command-|local-command|system-reminder|bash-|user-memory)/.test(text) || /^Caveat: The messages below/.test(text);
+async function readSlice(file, start, length) {
+  const handle = await fsp.open(file, 'r');
+  try { const buffer = Buffer.alloc(length); const {bytesRead} = await handle.read(buffer, 0, length, start); return buffer.subarray(0, bytesRead).toString('utf8'); }
+  finally { await handle.close(); }
+}
+function jsonLines(text) { const out = []; for (const line of text.split('\n')) { if (!line.trim()) continue; try { out.push(JSON.parse(line)); } catch {} } return out; }
+async function claudeSessionSummary(file) {
+  const stat = await fsp.stat(file);
+  const head = jsonLines(await readSlice(file, 0, Math.min(stat.size, 256 * 1024)));
+  const tailText = stat.size > 256 * 1024 ? await readSlice(file, stat.size - 64 * 1024, 64 * 1024) : '';
+  const all = head.concat(jsonLines(tailText));
+  let title = '', summary = '', preview = '', created = 0;
+  for (const m of all) {
+    if (m.type === 'custom-title' && m.customTitle) title = String(m.customTitle);
+    if (m.type === 'summary' && m.summary) summary = String(m.summary);
+    if (!created && m.timestamp) created = Date.parse(m.timestamp) || 0;
+    if (!preview && m.type === 'user' && !m.isMeta && !m.isSidechain) { const text = messageText(m.message?.content); if (!internalPrompt(text)) preview = text; }
+  }
+  if (!preview && !title && !summary) return null; // no real conversation in it
+  return {id: path.basename(file, '.jsonl'), title: clip((title || summary || preview).replace(/\s+/g, ' ').trim(), 120), preview: clip(preview.replace(/\s+/g, ' ').trim(), 240), createdAt: created || stat.birthtimeMs, updatedAt: stat.mtimeMs};
+}
+async function claudeTranscript(file) {
+  const stat = await fsp.stat(file);
+  const start = Math.max(0, stat.size - 8 * 1024 * 1024); // the last 8 MB is plenty to show recent turns
+  const entries = [];
+  for (const m of jsonLines(await readSlice(file, start, stat.size - start))) {
+    if (m.isSidechain || m.isMeta) continue;
+    if (m.type === 'user') { const text = messageText(m.message?.content); if (!internalPrompt(text)) entries.push({role: 'user', text}); }
+    else if (m.type === 'assistant') { const text = messageText(m.message?.content); if (text.trim()) entries.push({role: 'assistant', text}); }
+  }
+  return trimTranscript(entries);
+}
+function codexTranscript(thread) {
+  const entries = [];
+  for (const turn of thread?.turns || []) for (const item of turn.items || []) {
+    if (item.type === 'userMessage') { const text = (item.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'); if (text.trim()) entries.push({role: 'user', text}); }
+    else if (item.type === 'agentMessage' && item.text?.trim()) entries.push({role: 'assistant', text: item.text});
+  }
+  return trimTranscript(entries);
+}
+// Keep the last 120 messages, each at most 20,000 characters.
+function trimTranscript(entries) { return entries.slice(-120).map(e => ({role: e.role, text: e.text.length > 20000 ? `${e.text.slice(0, 20000)}\n\n…` : e.text})); }
 
 // Plan steps from either CLI, in one shape: {text, status: pending|in_progress|completed}.
 function planItems(list) {
@@ -725,17 +787,106 @@ class AgentHub extends EventEmitter {
     const binary = this.binaries(account.provider);
     let session;
     if (account.provider === 'claude') {
-      const options = {workspace, binary, role: account.role};
+      const options = {workspace, binary, role: account.role, resumeId: input.resumeId};
       if (account.role === 'main') Object.assign(options, await this.leadOptions());
       session = new ClaudeSession(account, options);
     } else {
-      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write'});
+      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId});
     }
     session.on('event', event => this.onSessionEvent(session, event));
     this.sessions.set(session.id, session);
     this.event({type: 'session', session: session.info()});
+    if (input.transcript) session.out({kind: 'history', entries: input.transcript});
     await session.start();
     return session.info();
+  }
+  // ----------------------------------------------------------- history --
+  historyFile() { return path.join(this.store.root, 'history.json'); }
+  async historyMeta() { try { return JSON.parse(await fsp.readFile(this.historyFile(), 'utf8')) || {}; } catch { return {}; } }
+  async saveHistoryMeta(meta) {
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    const temp = `${this.historyFile()}.${process.pid}.tmp`;
+    await fsp.writeFile(temp, JSON.stringify(meta, null, 2), {mode: 0o600});
+    await fsp.rename(temp, this.historyFile());
+  }
+  async claudeHistory(account, workspace) {
+    const dir = claudeProjectDir(account.config_dir, workspace);
+    let names = [];
+    try { names = (await fsp.readdir(dir)).filter(n => n.endsWith('.jsonl') && SESSION_ID.test(n.slice(0, -6))); } catch { return []; }
+    const stats = await Promise.all(names.map(async n => ({n, t: (await fsp.stat(path.join(dir, n)).catch(() => null))?.mtimeMs || 0})));
+    const newest = stats.sort((a, b) => b.t - a.t).slice(0, 60);
+    const items = await Promise.all(newest.map(({n}) => claudeSessionSummary(path.join(dir, n)).catch(() => null)));
+    return items.filter(Boolean);
+  }
+  // A short-lived app-server for the account, used to list threads.
+  async withCodex(account, fn) {
+    const session = new CodexSession(account, {binary: this.binaries('codex'), workspace: os.homedir(), version: this.version});
+    session.child = launch(session.binary, ['app-server'], {cwd: os.homedir(), env: accountEnv(account)});
+    session.child.on('error', () => {});
+    session.child.stderr.resume();
+    lines(session.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } session.handle(m); });
+    try {
+      await session.call('initialize', {clientInfo: {name: 'overkill_desktop', title: 'Overkill', version: this.version}}, 20000);
+      session.notify('initialized', {});
+      return await fn(session);
+    } finally { killTree(session.child); }
+  }
+  async codexHistory(account, workspace) {
+    const list = await this.withCodex(account, s => s.call('thread/list', {cwd: workspace, limit: 60, sourceKinds: ['cli', 'vscode', 'exec', 'appServer']}, 20000));
+    return (list?.data || []).filter(t => t && SESSION_ID.test(String(t.id)) && !t.ephemeral).map(t => ({
+      id: String(t.id), title: clip(String(t.name || t.preview || 'Untitled').replace(/\s+/g, ' ').trim(), 120), preview: clip(String(t.preview || '').replace(/\s+/g, ' ').trim(), 240),
+      createdAt: (t.createdAt || 0) * 1000, updatedAt: (t.recencyAt || t.updatedAt || t.createdAt || 0) * 1000,
+    }));
+  }
+  async history(input) {
+    const workspace = input?.workspace;
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) return {items: [], errors: []};
+    const archived = input?.archived === true;
+    const [accounts, meta] = await Promise.all([this.store.list(), this.historyMeta()]);
+    const live = new Map([...this.sessions.values()].filter(s => s.status !== 'closed').map(s => [`${s.account.name}:${s.info().historyId}`, s.id]));
+    const items = [], errors = [];
+    await Promise.all(accounts.map(async account => {
+      try {
+        const list = account.provider === 'claude' ? await this.claudeHistory(account, workspace) : await this.codexHistory(account, workspace);
+        for (const item of list) {
+          const key = `${account.name}:${item.id}`, extra = meta[key] || {};
+          if (!!extra.archived !== archived) continue;
+          items.push({...item, title: extra.name || item.title, renamed: !!extra.name, archived: !!extra.archived, account: account.name, provider: account.provider, role: account.role, liveSession: live.get(key) || ''});
+        }
+      } catch (error) { errors.push({account: account.name, message: clip(String(error.message || error), 200)}); }
+    }));
+    items.sort((a, b) => b.updatedAt - a.updatedAt);
+    return {items: items.slice(0, 200), errors};
+  }
+  async updateHistory(input) {
+    const account = await this.store.get(validName(input?.account));
+    const id = String(input?.id || '');
+    if (!SESSION_ID.test(id)) throw new Error('Unknown session.');
+    const meta = await this.historyMeta(), key = `${account.name}:${id}`, entry = {...meta[key]};
+    if (input.name !== undefined) {
+      const name = String(input.name).replace(/\s+/g, ' ').trim();
+      if (name.length > 120) throw new Error('Use a name of at most 120 characters.');
+      if (name) entry.name = name; else delete entry.name;
+    }
+    if (input.archived !== undefined) { if (input.archived) entry.archived = true; else delete entry.archived; }
+    if (Object.keys(entry).length) meta[key] = entry; else delete meta[key];
+    await this.saveHistoryMeta(meta);
+    return {account: account.name, id, name: entry.name || '', archived: !!entry.archived};
+  }
+  async resumeSession(input) {
+    const name = validName(input?.name), id = String(input?.id || ''), workspace = input?.workspace;
+    if (!SESSION_ID.test(id)) throw new Error('Unknown session.');
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) throw new Error('Choose a workspace folder first.');
+    const running = [...this.sessions.values()].find(s => s.status !== 'closed' && s.account.name === name && s.info().historyId === id);
+    if (running) return running.info();
+    const account = await this.store.get(name);
+    let transcript = null;
+    if (account.provider === 'claude') {
+      const file = path.join(claudeProjectDir(account.config_dir, workspace), `${id}.jsonl`);
+      if (!isFile(file)) throw new Error('That conversation is not in this workspace any more.');
+      transcript = await claudeTranscript(file);
+    }
+    return this.startSession({name, workspace, resumeId: id, transcript});
   }
   async leadOptions() {
     const accounts = await this.store.list();
