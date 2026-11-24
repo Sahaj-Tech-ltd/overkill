@@ -5,46 +5,75 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"sync"
+	"path/filepath"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/worktree"
 )
 
 // parallelRunner pairs the worktree manager with the subagent
-// manager so each spawned contract runs inside its own git worktree
-// (§8.5). The pairing lives in cmd/overkill — neither internal/
-// worktree nor internal/subagent imports the other, keeping the
+// manager so each contract that asks for isolation runs inside its own
+// git worktree (§8.5). The pairing lives in cmd/overkill — neither
+// internal/worktree nor internal/subagent imports the other, keeping the
 // dependency graph clean.
 //
-// Lifecycle:
+// Lifecycle (driven by subagent.Manager.SpawnFromFactory through the
+// WorkdirIsolator installed by newParallelRunner):
 //
-//  1. SpawnInWorktree(ctx, contract) acquires a worktree keyed by
-//     contract.ID and hands its path to subagent.SpawnFromFactory
-//     as the workdir.
-//  2. A background goroutine waits on the contract via
-//     AutonomousWait, then releases the worktree (force-remove +
-//     drop branch on failure, plain release on success so the user
-//     can review the branch).
+//  1. A contract with Isolation "worktree" acquires a worktree keyed by
+//     contract.ID; its path becomes the child's workdir.
+//  2. When the child reaches a terminal state the worktree is released:
+//     plain release on success so the user can review/merge the branch,
+//     force-remove + drop branch on failure (a half-finished tree isn't
+//     useful). A failed spawn force-releases immediately.
 //
-// If no worktree.Manager is wired (single-agent mode), the runner
-// falls through to bare SpawnFromFactory with whatever workdir the
-// caller provides.
+// If no worktree.Manager is available (not a git repo), no isolator is
+// installed and isolation requests fail loudly instead of silently
+// sharing the parent's tree.
 type parallelRunner struct {
 	wt       *worktree.Manager
 	sub      *subagent.Manager
-	fallback string   // workdir to use when wt is nil
-	released sync.Map // contractID → struct{}{}; idempotent release
+	fallback string // workdir to use when wt is nil
 }
 
+// newParallelRunner builds the runner and, when a worktree manager is
+// available, installs it as sub's WorkdirIsolator.
 func newParallelRunner(wt *worktree.Manager, sub *subagent.Manager, fallbackWorkdir string) *parallelRunner {
-	return &parallelRunner{wt: wt, sub: sub, fallback: fallbackWorkdir}
+	p := &parallelRunner{wt: wt, sub: sub, fallback: fallbackWorkdir}
+	if wt != nil && sub != nil {
+		sub.SetWorkdirIsolator(p.isolate)
+	}
+	return p
 }
 
-// SpawnInWorktree allocates a worktree for the contract and spawns
-// the subagent into it. Returns the contract ID on success; on
-// spawn failure releases the just-allocated worktree so we don't
-// leak a stale tree.
+// isolate is the subagent.WorkdirIsolator backed by git worktrees.
+func (p *parallelRunner) isolate(c *subagent.Contract) (string, func(*subagent.FinalReport, error), error) {
+	if p == nil || p.wt == nil {
+		return "", nil, fmt.Errorf("parallel: worktree isolation unavailable")
+	}
+	if c == nil || c.ID == "" {
+		return "", nil, fmt.Errorf("parallel: contract id required")
+	}
+	mt, err := p.wt.Acquire(c.ID, worktree.AcquireOptions{LockReason: "subagent " + c.ID})
+	if err != nil {
+		return "", nil, fmt.Errorf("parallel: acquire worktree: %w", err)
+	}
+	contractID := c.ID
+	release := func(report *subagent.FinalReport, runErr error) {
+		opts := worktree.ReleaseOptions{}
+		if runErr != nil || report == nil || report.Status != "completed" {
+			opts.Force = true
+			opts.DeleteBranch = true
+		}
+		if rerr := p.wt.Release(contractID, opts); rerr != nil {
+			log.Printf("parallel: release %s: %v", contractID, rerr)
+		}
+	}
+	return mt.Path, release, nil
+}
+
+// SpawnInWorktree spawns the contract in its own worktree when one is
+// available, otherwise in the fallback workdir. Returns the contract ID.
 func (p *parallelRunner) SpawnInWorktree(ctx context.Context, c *subagent.Contract) (string, error) {
 	if p == nil || p.sub == nil {
 		return "", fmt.Errorf("parallel: subagent manager required")
@@ -52,76 +81,12 @@ func (p *parallelRunner) SpawnInWorktree(ctx context.Context, c *subagent.Contra
 	if c == nil {
 		return "", fmt.Errorf("parallel: contract required")
 	}
-
-	workdir := p.fallback
-	var allocated *worktree.ManagedTree
-	if p.wt != nil {
-		mt, err := p.wt.Acquire(c.ID, worktree.AcquireOptions{
-			LockReason: "subagent " + c.ID,
-		})
-		if err != nil {
-			return "", fmt.Errorf("parallel: acquire worktree: %w", err)
-		}
-		allocated = mt
-		workdir = mt.Path
+	if p.wt != nil && c.Isolation == "" {
+		cp := *c
+		cp.Isolation = subagent.IsolationWorktree
+		c = &cp
 	}
-
-	id, err := p.sub.SpawnFromFactory(ctx, c, workdir)
-	if err != nil {
-		// Spawn failed → release the worktree we just took so we
-		// don't leak a tree the subagent never touched.
-		if allocated != nil {
-			_ = p.wt.Release(c.ID, worktree.ReleaseOptions{Force: true})
-		}
-		return "", err
-	}
-
-	if allocated != nil {
-		// Wait for completion in the background and release on
-		// terminal state. We don't block the caller — they got
-		// their contract ID and can poll Status / call Wait
-		// themselves if they care.
-		go p.waitAndRelease(ctx, c.ID)
-	}
-	return id, nil
-}
-
-// waitAndRelease blocks on AutonomousWait then releases the
-// worktree. Force + DeleteBranch on failure paths because a
-// half-finished tree isn't useful; plain release on success so the
-// user can review the resulting branch + decide whether to merge.
-func (p *parallelRunner) waitAndRelease(ctx context.Context, contractID string) {
-	if _, dup := p.released.LoadOrStore(contractID, struct{}{}); dup {
-		return
-	}
-	defer p.released.Delete(contractID)
-
-	// Run AutonomousWait inside a recover so a panic in the sub-agent
-	// goroutine doesn't skip the worktree release below.  Without this
-	// a panicking sub-agent leaks a stale branch forever.
-	var (
-		report  *subagent.FinalReport
-		waitErr error
-	)
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				waitErr = fmt.Errorf("panic in AutonomousWait: %v", r)
-			}
-		}()
-		report, waitErr = p.sub.AutonomousWait(ctx, contractID)
-	}()
-
-	// Best-effort: any error path releases force+delete so we don't
-	// leak stale branches when subagents crash.
-	opts := worktree.ReleaseOptions{}
-	if waitErr != nil || (report != nil && report.Status != "completed") {
-		opts.Force = true
-		opts.DeleteBranch = true
-	}
-	if rerr := p.wt.Release(contractID, opts); rerr != nil {
-		log.Printf("parallel: release %s: %v", contractID, rerr)
-	}
+	return p.sub.SpawnFromFactory(ctx, c, p.fallback)
 }
 
 // resolveWorktreeManager builds a worktree.Manager rooted at the
@@ -132,7 +97,7 @@ func resolveWorktreeManager(cwd string) *worktree.Manager {
 	if cwd == "" {
 		return nil
 	}
-	if _, err := os.Stat(cwd + "/.git"); err != nil {
+	if _, err := os.Stat(filepath.Join(cwd, ".git")); err != nil {
 		return nil
 	}
 	return worktree.NewManager(cwd, "")

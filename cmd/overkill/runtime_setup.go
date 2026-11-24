@@ -352,6 +352,9 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.DevBrowserManager = devbrowser.NewManager()
 	subagents := setupSubagentSystemForWorkspace(r.cfg, workspace)
 	deps.SubagentManager = subagents.Manager
+	// Contracts with isolation:"worktree" run in their own git worktree
+	// (§8.5). No-op outside git repositories.
+	newParallelRunner(resolveWorktreeManager(workspace), subagents.Manager, workspace)
 	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen))
 	completionAuditor, stopAudit := newCompletionAuditor(r.cfg, workspace)
 	sessionExtensions := extensions.NewConfiguredManager(skillRegistry, r.cfg, r.home)
@@ -375,6 +378,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 			deps.DevBrowserManager.Shutdown()
 		})
 	}}
+	runtime.ConfigureAgent = sessionAgentConfigurator(r.home)
 	if r.Compaction != nil {
 		runtime.HistoryCompactorFactory = func(provider providers.Provider) (agent.HistoryCompactor, bool, error) {
 			return r.Compaction.Build(provider, id)
@@ -410,7 +414,7 @@ func (r *runtimeServices) APIConfig(store session.Store) api.ServerConfig {
 	}
 	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
 		return plan.NewStore(filepath.Join(r.home, "plans"), id).Load()
-	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus}
+	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus}
 }
 
 // sessionTasks keeps normal agent tools within their owning session. The

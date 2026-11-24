@@ -62,7 +62,7 @@ var delegateSchema = json.RawMessage(`{"type":"object","properties":{` +
 	`"expected_outputs":{"type":"array","minItems":1,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","symbol","behavior","test"]},"spec":{"type":"string"}},"required":["kind","spec"]}},` +
 	`"integration_points":{"type":"array","items":{"type":"object","properties":{"description":{"type":"string"},"reference":{"type":"string"}},"required":["description"]}},` +
 	`"acceptance":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"cmd":{"type":"string"},"expect_exit":{"type":"integer"},"expect_stdout_contains":{"type":"string"},"timeout_seconds":{"type":"integer"}},"required":["name","cmd"]}},` +
-	`"budget":{"type":"object","properties":{"tokens":{"type":"integer","minimum":0},"steps":{"type":"integer","minimum":0},"wall_seconds":{"type":"integer","minimum":0,"description":"Wall-clock cap; decoded as a Go time.Duration (nanoseconds)."}}},` +
+	`"budget":{"type":"object","properties":{"tokens":{"type":"integer","minimum":0},"steps":{"type":"integer","minimum":0},"wall_seconds":{"type":"integer","minimum":0,"description":"Wall-clock cap in seconds."}}},` +
 	`"on_context_full":{"type":"string","enum":["compact_and_continue","handoff_to_parent","fail"]}` +
 	`},"required":["id","goal","expected_outputs"]},` +
 	`"wait":{"type":"boolean","description":"Contract mode: block until the child finishes and return its final report."},` +

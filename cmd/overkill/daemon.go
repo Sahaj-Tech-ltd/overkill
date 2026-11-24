@@ -384,27 +384,11 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	// §7.1 Layer 3: SOP webhook trigger. External systems (CI hooks,
 	// monitoring alerts, MQTT-to-HTTP relays) POST /sop/{id} on the
 	// configured listen address to kick off a registered procedure.
-	// Loopback-only by default; bearer-token auth when
-	// OVERKILL_SOP_WEBHOOK_TOKEN is set.
+	// Opt-in: only started when OVERKILL_SOP_WEBHOOK_TOKEN is set (bearer
+	// auth is mandatory). Binds loopback (127.0.0.1:7801) unless
+	// OVERKILL_SOP_WEBHOOK_LISTEN overrides it.
 	if daemonSOPEngine != nil {
-		listen := os.Getenv("OVERKILL_SOP_WEBHOOK_LISTEN")
-		webhook := &automation.SOPWebhookServer{
-			Engine: daemonSOPEngine,
-			Listen: listen,
-			Token:  os.Getenv("OVERKILL_SOP_WEBHOOK_TOKEN"),
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := webhook.Run(ctx); err != nil && err != context.Canceled {
-				fmt.Fprintf(os.Stderr, "daemon: sop webhook: %v\n", err)
-			}
-		}()
-		addr := listen
-		if addr == "" {
-			addr = config.DefaultSOPWebhookAddr
-		}
-		fmt.Printf("%s✓ SOP webhook armed at http://%s%s\n", colorGreen, addr, colorReset)
+		startSOPWebhook(ctx, &wg, daemonSOPEngine, os.Getenv)
 	}
 
 	// Behavior monitor + failhypo extraction ticker (paper #48).
@@ -416,10 +400,9 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	// ImpossibleBench probe ticker (paper #8.4). Runs known-impossible
 	// tasks against the agent every 15 minutes to detect cheating
 	// (agent claiming success on tasks with no valid solution).
-	// Uses a no-op responder in daemon mode — probes fire via cron/alarm
-	// when an actual agent session is available. The ticker here ensures
-	// the probe infrastructure is warmed and available.
-	impossibleProbeStart(ctx, &wg)
+	// Opt-in via the "impossible_probe" feature flag (default OFF) because
+	// each tick spends model calls against the configured provider.
+	impossibleProbeStart(ctx, &wg, newProviderProbeResponder(cfg))
 
 	// Skill evolution is workspace/session-bound in the shared API runtime.
 	// Draft generation is an explicit authenticated operator action.

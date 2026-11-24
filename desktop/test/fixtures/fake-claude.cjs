@@ -84,6 +84,22 @@ if (args.includes('--input-format')) {
           out({type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0, duration_ms: 1, usage: {input_tokens: 9999, output_tokens: 9999}, modelUsage: {'fake-model': {outputTokens: 500, contextWindow: 200000}}});
           continue;
         }
+        if (/^please hit the limit/.test(text)) {
+          out({type: 'result', subtype: 'error_during_execution', is_error: true, result: 'You have hit your usage limit. Resets 5pm.', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/taking over from another agent/.test(text)) {
+          const reply = `continued: ${/The last request was:\n\n([^\n]*)/.exec(text)?.[1] || '?'}`;
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^Debate\.|replied:/.test(text)) {
+          const reply = /debate is over/.test(text) ? 'SUMMARY: we agree on tests' : /^Debate\. Question/.test(text) && !/argued:/.test(text) ? 'POSITION: use tests' : 'COUNTER: also lint';
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0.1, duration_ms: 1});
+          continue;
+        }
         if (/slow/.test(text)) {
           setTimeout(() => {
             out({type: 'assistant', message: {content: [{type: 'text', text: `done: ${text}`}]}});

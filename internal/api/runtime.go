@@ -37,7 +37,11 @@ type SessionRuntime struct {
 	CompletionAuditor     *audit.Auditor
 	GoalStore             *agent.GoalStore
 	SubagentManager       agent.SubagentManager
-	Cleanup               func()
+	// ConfigureAgent, when set, runs once after the agent is fully assembled
+	// (CLI and API paths alike) to attach host-owned observers: routine event
+	// forwarding, flag-gated speculation, model-swap recalibration notices.
+	ConfigureAgent func(a *agent.Agent, provider providers.Provider)
+	Cleanup        func()
 }
 
 // CanonicalSession validates identity and resolves a real workspace directory

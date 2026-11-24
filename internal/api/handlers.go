@@ -1091,6 +1091,13 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	var prov providers.Provider
 	if p, ok := provMap[providerName]; ok {
 		prov = p
+		// Ordered failover from [agent].fallback_models.
+		if wrapped, fbErr := s.cfg.WithFallbacks(prov, provMap); wrapped != nil {
+			if fbErr != nil {
+				log.Printf("api: %v", fbErr)
+			}
+			prov = wrapped
+		}
 	} else {
 		return nil, fmt.Errorf("api: configured provider %q is unavailable", providerName)
 	}
@@ -1378,6 +1385,10 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	if s.cfg.Rewriter.Enabled {
 		rw := rewriter.NewConfiguredRewriter(prov, model, s.cfg.Rewriter)
 		a.SetRewriter(rw)
+	}
+
+	if runtime != nil && runtime.ConfigureAgent != nil {
+		runtime.ConfigureAgent(a, prov)
 	}
 
 	return a, nil

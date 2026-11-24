@@ -266,6 +266,9 @@
       <label for="team-usage-days" class="sr-only">Period</label>
       <select id="team-usage-days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
     </div>
+    <h3 class="usage-sub">Limits and failover</h3>
+    <p class="dialog-help">A daily cap stops new messages to that account for the rest of the day (UTC). Failover moves a conversation to another account when this one hits its usage limit.</p>
+    <table class="usage-table" id="team-usage-policies"><thead><tr><th scope="col">Account</th><th scope="col">Today</th><th scope="col">Daily cap ($)</th><th scope="col">Daily cap (tokens)</th><th scope="col">On usage limit, continue on</th></tr></thead><tbody></tbody></table>
     <table class="usage-table" id="team-usage-days-table"><thead><tr><th scope="col">Day</th><th scope="col">Account</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cost</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-usage-close" type="button">Close</button></div>
   </dialog>
@@ -327,6 +330,21 @@
     <div id="team-ext-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
     <p id="team-ext-error" class="dialog-error" role="alert" hidden></p>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-ext-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-debate" class="wide-dialog compare-dialog" aria-labelledby="team-debate-title">
+    <h2 id="team-debate-title">Debate</h2>
+    <form id="team-debate-form">
+      <p class="dialog-help">Two open sessions argue a question: the first states a position, the second challenges it, back and forth, then the first sums up where they agree and what to do.</p>
+      <div class="schedule-grid">
+        <label for="team-debate-a">Opens</label><select id="team-debate-a"></select>
+        <label for="team-debate-b">Challenges</label><select id="team-debate-b"></select>
+        <label for="team-debate-rounds">Rounds</label><input id="team-debate-rounds" type="number" min="1" max="6" value="2">
+        <label for="team-debate-topic">Question</label><textarea id="team-debate-topic" rows="3" maxlength="8000" placeholder="e.g. Should this service use Postgres or SQLite?"></textarea>
+      </div>
+      <p id="team-debate-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span id="team-debate-status" class="dialog-help" role="status"></span><span class="spacer"></span><button id="team-debate-stop" type="button" hidden>Stop</button><button id="team-debate-close" type="button">Close</button><button type="submit" class="accent" id="team-debate-start">Start debate</button></div>
+    </form>
+    <ol id="team-debate-log" class="debate-log" aria-live="polite"></ol>
   </dialog>
   <dialog id="team-gateways" class="wide-dialog gateways-dialog" aria-labelledby="team-gateways-title" aria-describedby="team-gateways-help">
     <h2 id="team-gateways-title">Gateways</h2>

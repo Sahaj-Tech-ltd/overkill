@@ -1681,7 +1681,24 @@
     $('team-usage-days-table').tBodies[0].replaceChildren(...(r.rows.length ? r.rows.map(x => el('tr', {}, el('th', {scope: 'row', text: x.day}), cell(x.account), cell(String(x.turns), 1), cell(fmtTokens(x.input), 1), cell(fmtTokens(x.output), 1), cell(fmtCost(x.costUsd, x.provider), 1)))
       : [el('tr', {}, el('td', {colSpan: 6, class: 'empty', text: 'Nothing recorded in this period yet.'}))]));
     const sum = f => r.rows.reduce((n, x) => n + (x[f] || 0), 0);
+    await paintPolicies();
     $('team-usage-days-table').tFoot.replaceChildren(...(r.rows.length ? [el('tr', {}, el('th', {scope: 'row', text: 'Total'}), cell(''), cell(String(sum('turns')), 1), cell(fmtTokens(sum('input')), 1), cell(fmtTokens(sum('output')), 1), cell(fmtCost(sum('costUsd')), 1))] : []));
+  }
+  async function paintPolicies() {
+    const p = await hub.policies(), today = new Date().toISOString().slice(0, 10);
+    const r = await hub.usage({days: 1});
+    $('team-usage-policies').tBodies[0].replaceChildren(...accounts.map(a => {
+      const pol = p.accounts[a.name] || {}, row = r.rows.find(x => x.day === today && x.account === a.name) || {};
+      const save = patch => attempt(async () => { await hub.setPolicy({account: a.name, ...patch}); announce(`Saved limits for ${a.name}.`); });
+      const usd = el('input', {type: 'number', min: '0', step: '0.5', inputmode: 'decimal', placeholder: 'none', 'aria-label': `Daily dollar cap for ${a.name}`}); usd.value = pol.dailyUsd ?? '';
+      usd.addEventListener('change', () => save({dailyUsd: usd.value}));
+      const tok = el('input', {type: 'number', min: '0', step: '100000', placeholder: 'none', 'aria-label': `Daily token cap for ${a.name}`}); tok.value = pol.dailyTokens ?? '';
+      tok.addEventListener('change', () => save({dailyTokens: tok.value}));
+      const fo = el('select', {'aria-label': `Failover account for ${a.name}`}, el('option', {value: '', text: 'Stop (no failover)'}), ...accounts.filter(x => x.name !== a.name).map(x => el('option', {value: x.name, text: `${x.name} · ${PROVIDER[x.provider]}`})));
+      fo.value = pol.failover || '';
+      fo.addEventListener('change', () => save({failover: fo.value}));
+      return el('tr', {}, el('th', {scope: 'row', text: `${a.name} · ${PROVIDER[a.provider]}`}), el('td', {class: 'num', text: `${fmtCost(row.costUsd || 0, a.provider)} · ${fmtTokens((row.input || 0) + (row.output || 0))}`}), el('td', {}, usd), el('td', {}, tok), el('td', {}, fo));
+    }));
   }
   async function openUsage() {
     usageBack = document.activeElement;
@@ -1788,6 +1805,7 @@
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
+    add('Panels', 'Debate: two agents argue a question', () => openDebate());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
@@ -2091,6 +2109,43 @@
     } catch (error) { $('team-schedules-error').textContent = clean(error); $('team-schedules-error').hidden = false; }
   });
   schedules.list().then(renderSchedules).catch(() => {});
+
+  // --------------------------------------------------------------- debate --
+  let debate = null, debateBack = null;
+  function paintDebate(d) {
+    debate = d;
+    const names = id => sessions.get(id)?.info.account || 'agent';
+    $('team-debate-log').replaceChildren(...(d?.transcript || []).map(t => el('li', {'data-who': t.session === d.a ? 'a' : 'b'},
+      el('p', {class: 'debate-who', text: `${t.account}${t.kind === 'summary' ? ' · summary' : ` · round ${t.round}`}`}), md.render(t.text, {onCopy: copyText}))));
+    const live = !!d?.active;
+    $('team-debate-stop').hidden = !live; $('team-debate-start').disabled = live;
+    $('team-debate-status').textContent = !d ? '' : live ? `Round ${d.round} of ${d.rounds} · waiting for ${names(d.transcript.length % 2 ? d.b : d.a)}…` : `Debate ${d.reason}.`;
+  }
+  function openDebate() {
+    const live = [...sessions.values()].filter(s => s.info.status !== 'closed');
+    if (live.length < 2) { showError('Open two sessions first (any accounts), then start a debate.'); return; }
+    debateBack = document.activeElement;
+    const opts = () => live.map(s => el('option', {value: s.info.id, text: `${s.info.account} · ${PROVIDER[s.info.provider]}`}));
+    $('team-debate-a').replaceChildren(...opts()); $('team-debate-b').replaceChildren(...opts());
+    if (selected && sessions.has(selected)) $('team-debate-a').value = selected;
+    $('team-debate-b').value = live.find(s => s.info.id !== $('team-debate-a').value)?.info.id || '';
+    $('team-debate-error').hidden = true;
+    paintDebate(debate);
+    $('team-debate').showModal(); $('team-debate-topic').focus();
+  }
+  const closeDebate = () => { $('team-debate').close(); (debateBack?.isConnected ? debateBack : $('team-panels')).focus(); };
+  $('team-debate-close').addEventListener('click', closeDebate);
+  $('team-debate').addEventListener('cancel', event => { event.preventDefault(); closeDebate(); });
+  $('team-debate-stop').addEventListener('click', () => attempt(async () => paintDebate(await hub.stopDebate(debate.id))));
+  $('team-debate-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { paintDebate(await hub.startDebate({a: $('team-debate-a').value, b: $('team-debate-b').value, topic: $('team-debate-topic').value, rounds: Number($('team-debate-rounds').value)})); $('team-debate-error').hidden = true; announce('Debate started.'); }
+    catch (error) { $('team-debate-error').textContent = clean(error); $('team-debate-error').hidden = false; }
+  });
+  hub.onEvent(event => {
+    if (event.type === 'debate' && (!debate || debate.id === event.debate.id)) { paintDebate(event.debate); if (!event.debate.active) announce(`Debate ${event.debate.reason}.`); }
+    else if (event.type === 'failover') { announce(`${event.account} is taking over the conversation.`); }
+  });
 
   // --------------------------------------------------------------- memory --
   const otools = window.overkill.overkillTools;

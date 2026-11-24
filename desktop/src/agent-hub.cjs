@@ -800,6 +800,7 @@ function flatten(content) {
   return summarize(content);
 }
 function clip(text, max) { return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text; }
+const PROVIDER_LABEL = {claude: 'Claude Code', codex: 'Codex'};
 function limitHit(text) { return /usage limit|rate limit|hit your limit|limit reached|429/i.test(String(text || '')); }
 
 // Codex takes MCP servers as -c overrides; JSON strings and arrays are valid TOML.
@@ -1141,6 +1142,7 @@ class AgentHub extends EventEmitter {
     const s = this.session(input?.session);
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
     if (s.status === 'closed') throw new Error('This session has ended. Start a new one.');
+    await this.checkCap(s.account);
     if (s.role === 'main') this.reviewRounds = 0;
     if (s.status === 'running' || s.status === 'starting' || s.queue?.length) {
       // Claude Code has no mid-turn steering; it and unsteerable Codex turns queue instead.
@@ -1292,6 +1294,127 @@ class AgentHub extends EventEmitter {
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
   loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
+  // ----------------------------------------------------------- policies --
+  // Daily spending caps and usage-limit failover, per account.
+  policiesFile() { return path.join(this.store.root, 'policies.json'); }
+  async policies() {
+    if (this.policyCache) return this.policyCache;
+    try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}}; }
+    catch { this.policyCache = {accounts: {}}; }
+    return this.policyCache;
+  }
+  async setPolicy(input) {
+    const name = validName(input?.account);
+    await this.store.get(name);
+    const p = await this.policies();
+    const cur = {...(p.accounts[name] || {})};
+    const money = v => { if (v === null || v === '' || v === undefined) return undefined; const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 100000) throw new Error('Enter a daily cap between $0 and $100,000, or leave it empty.'); return Math.round(n * 100) / 100; };
+    const count = v => { if (v === null || v === '' || v === undefined) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 1e10) throw new Error('Enter a whole number of tokens, or leave it empty.'); return n; };
+    if ('dailyUsd' in input) cur.dailyUsd = money(input.dailyUsd);
+    if ('dailyTokens' in input) cur.dailyTokens = count(input.dailyTokens);
+    if ('failover' in input) {
+      const to = input.failover ? validName(input.failover) : '';
+      if (to === name) throw new Error('An account cannot fail over to itself.');
+      if (to) await this.store.get(to);
+      cur.failover = to || undefined;
+    }
+    for (const k of Object.keys(cur)) if (cur[k] === undefined) delete cur[k];
+    if (Object.keys(cur).length) p.accounts[name] = cur; else delete p.accounts[name];
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    await fsp.writeFile(this.policiesFile(), JSON.stringify(p, null, 2), {mode: 0o600});
+    this.event({type: 'policies', policies: p});
+    return p;
+  }
+  async todaySpend(name) {
+    await this.flushLedger();
+    const day = new Date().toISOString().slice(0, 10);
+    const row = (await this.readLedger())[`${day}|${name}`] || {};
+    return {costUsd: row.costUsd || 0, tokens: (row.input || 0) + (row.output || 0)};
+  }
+  async checkCap(account) {
+    const policy = (await this.policies()).accounts[account.name];
+    if (!policy || (policy.dailyUsd === undefined && policy.dailyTokens === undefined)) return;
+    const spent = await this.todaySpend(account.name);
+    if (policy.dailyUsd !== undefined && spent.costUsd >= policy.dailyUsd) throw new Error(`${account.name} reached its daily spending cap of $${policy.dailyUsd.toFixed(2)} ($${spent.costUsd.toFixed(2)} today). Raise the cap in Usage, or use another account.`);
+    if (policy.dailyTokens !== undefined && spent.tokens >= policy.dailyTokens) throw new Error(`${account.name} reached its daily cap of ${policy.dailyTokens.toLocaleString()} tokens. Raise the cap in Usage, or use another account.`);
+  }
+  async warnCap(session) {
+    const policy = (await this.policies()).accounts[session.account.name];
+    if (!policy) return;
+    const spent = await this.todaySpend(session.account.name), day = new Date().toISOString().slice(0, 10);
+    const ratio = Math.max(policy.dailyUsd ? spent.costUsd / policy.dailyUsd : 0, policy.dailyTokens ? spent.tokens / policy.dailyTokens : 0);
+    this.capWarned ||= new Set();
+    const key = `${day}|${session.account.name}`;
+    if (ratio >= 0.8 && !this.capWarned.has(key)) { this.capWarned.add(key); this.event({type: 'notice', text: `${session.account.name} has used ${Math.round(ratio * 100)}% of today’s cap.`}); }
+  }
+  // Keeps a short record of each session's conversation for hand-offs.
+  logEvent(session, event) {
+    if (event.kind === 'message' && event.role === 'user') (session.log ||= []).push({role: 'user', text: clip(String(event.text || ''), 4000)});
+    else if (event.kind === 'turn_end' && event.ok && event.text) (session.log ||= []).push({role: 'assistant', text: clip(String(event.text), 4000)});
+    if (session.log?.length > 30) session.log.splice(0, session.log.length - 30);
+  }
+  async failover(session, event) {
+    const policy = (await this.policies()).accounts[session.account.name];
+    const to = policy?.failover;
+    if (!to || session.failedOver) return false;
+    const target = await this.store.get(to).catch(() => null);
+    if (!target) return false;
+    session.failedOver = true;
+    const log = session.log || [];
+    const lastUser = [...log].reverse().find(e => e.role === 'user');
+    const history = log.slice(-12).map(e => `${e.role === 'user' ? 'User' : session.account.name}: ${e.text}`).join('\n\n');
+    const prompt = `You are taking over from another agent (${session.account.name}, ${PROVIDER_LABEL[session.account.provider] || session.account.provider}) that hit its usage limit mid-task in this workspace. Its recent conversation:\n\n${history || '(none)'}\n\nContinue the task. The last request was:\n\n${lastUser?.text || '(unknown)'}`;
+    const info = await this.startSession({name: to, workspace: session.workspace, inheritWorktree: session.worktree || null});
+    this.event({type: 'failover', from: session.id, to: info.id, account: to});
+    session.out({kind: 'info', text: `${session.account.name} hit its usage limit. Continuing on ${to}.`});
+    await this.send({session: info.id, text: prompt});
+    return true;
+  }
+  // ------------------------------------------------------------- debate --
+  // Two sessions argue a question for a few rounds, then the first sums up.
+  async startDebate(input) {
+    const a = this.session(input?.a), b = this.session(input?.b);
+    if (a === b) throw new Error('Pick two different sessions.');
+    for (const s of [a, b]) if (s.status === 'closed') throw new Error(`${s.account.name}’s session has ended.`);
+    for (const s of [a, b]) if (s.status === 'running' || s.queue?.length) throw new Error(`${s.account.name} is busy. Wait for it to finish first.`);
+    const topic = validText(input?.topic);
+    const rounds = Math.max(1, Math.min(6, Number(input?.rounds) || 2));
+    this.debates ||= new Map();
+    const id = `d${Date.now().toString(36)}`;
+    const debate = {id, a: a.id, b: b.id, topic, rounds, round: 1, turn: 'a', active: true, transcript: [], waiting: a.id};
+    this.debates.set(id, debate);
+    this.event({type: 'debate', debate: this.debateView(debate)});
+    await this.send({session: a.id, text: `Debate. Question: ${topic}\n\nGive your position and your strongest reasons, concisely. Another agent (${b.account.name}) will challenge it.`});
+    return this.debateView(debate);
+  }
+  debateView(d) { return {id: d.id, a: d.a, b: d.b, topic: d.topic, rounds: d.rounds, round: d.round, active: d.active, transcript: d.transcript.slice(), reason: d.reason || ''}; }
+  stopDebate(id) { const d = this.debates?.get(id); if (!d) throw new Error('No such debate.'); this.endDebate(d, 'stopped'); return this.debateView(d); }
+  endDebate(d, reason) { d.active = false; d.reason = reason; this.event({type: 'debate', debate: this.debateView(d)}); }
+  onDebateEvent(session, event) {
+    if (event.kind !== 'turn_end' || !this.debates) return;
+    for (const d of this.debates.values()) {
+      if (!d.active || d.waiting !== session.id) continue;
+      if (!event.ok) { this.endDebate(d, `${session.account.name}’s turn failed`); return; }
+      const a = this.sessions.get(d.a), b = this.sessions.get(d.b);
+      if (!a || !b) { this.endDebate(d, 'a session ended'); return; }
+      const speaker = session.id === d.a ? a : b, other = speaker === a ? b : a;
+      d.transcript.push({session: session.id, account: speaker.account.name, round: d.round, kind: d.phase || 'argue', text: clip(String(event.text || ''), 20000)});
+      this.event({type: 'debate', debate: this.debateView(d)});
+      if (d.phase === 'summary') { this.endDebate(d, 'finished'); return; }
+      if (speaker === b && d.round >= d.rounds) {
+        d.phase = 'summary'; d.waiting = a.id;
+        this.send({session: a.id, text: `${b.account.name} replied:\n\n${event.text}\n\nThe debate is over. Summarise where you both agree, where you still disagree, and your final recommendation.`}).catch(error => this.endDebate(d, error.message));
+        return;
+      }
+      if (speaker === b) d.round += 1;
+      d.waiting = other.id;
+      const intro = speaker === a && d.round === 1 && !d.transcript.some(t => t.session === b.id)
+        ? `Debate. Question: ${d.topic}\n\n${a.account.name} argued:\n\n${event.text}\n\nChallenge it: point out what is wrong or missing, and give your own position.`
+        : `${speaker.account.name} replied:\n\n${event.text}\n\nRespond: concede what is right, push back on what is not. Round ${d.round} of ${d.rounds}.`;
+      this.send({session: other.id, text: intro}).catch(error => this.endDebate(d, error.message));
+      return;
+    }
+  }
   // ------------------------------------------------------------- ledger --
   // Daily totals per account, kept in the accounts folder.
   ledgerFile() { return path.join(this.store.root, 'usage-ledger.json'); }
@@ -1440,6 +1563,8 @@ Work through this step by step across several turns if needed. When it is comple
   }
   onSessionEvent(session, event) {
     this.onLoopEvent(session, event);
+    this.logEvent(session, event);
+    this.onDebateEvent(session, event);
     if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});
@@ -1449,6 +1574,10 @@ Work through this step by step across several turns if needed. When it is comple
     if (session.turnBase) {
       const before = session.turnBase; session.turnBase = null;
       this.recordChanges(session, before).catch(error => this.event({type: 'notice', text: `Could not work out this turn’s file changes: ${clip(String(error.message).split('\n')[0], 200)}`}));
+    }
+    if (event.ok) this.warnCap(session).catch(() => {});
+    if (!event.ok && event.limit && !session.reviewing && session.role !== 'reviewer') {
+      this.failover(session, event).catch(error => this.event({type: 'notice', text: `Could not fail over: ${error.message}`}));
     }
     const job = session.reviewing;
     if (job && !event.ok && event.limit) {

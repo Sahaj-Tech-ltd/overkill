@@ -77,6 +77,23 @@ type Manager struct {
 	// non-completed state. Used by cmd/overkill to push delegation_failure
 	// alerts into the journal AlertStore. Best-effort: fired in a goroutine.
 	failureSink HandoffFailureSink
+
+	// isolator, when set, allocates a private workdir for contracts that
+	// request Isolation (e.g. a git worktree). See SetWorkdirIsolator.
+	isolator WorkdirIsolator
+}
+
+// WorkdirIsolator allocates an isolated working directory for a contract.
+// release is invoked exactly once: with (nil, err) when the spawn fails, or
+// with the child's terminal report/error once it finishes.
+type WorkdirIsolator func(c *Contract) (workdir string, release func(report *FinalReport, err error), err error)
+
+// SetWorkdirIsolator wires the isolation backend used by SpawnFromFactory for
+// contracts with Isolation set. Pass nil to clear.
+func (m *Manager) SetWorkdirIsolator(f WorkdirIsolator) {
+	m.mu.Lock()
+	m.isolator = f
+	m.mu.Unlock()
 }
 
 // HandoffFailureSink receives a structured record of every cross-agent
@@ -135,11 +152,52 @@ func (m *Manager) SpawnFromFactory(ctx context.Context, c *Contract, workdir str
 	if f == nil {
 		return "", fmt.Errorf("subagent: no driver factory configured")
 	}
+	var release func(*FinalReport, error)
+	if c != nil && c.Isolation != "" {
+		m.mu.RLock()
+		iso := m.isolator
+		m.mu.RUnlock()
+		if iso == nil {
+			return "", fmt.Errorf("subagent: contract requests %q isolation but none is available (not a git repository?)", c.Isolation)
+		}
+		isolated, rel, err := iso(c)
+		if err != nil {
+			return "", fmt.Errorf("subagent: isolate: %w", err)
+		}
+		workdir, release = isolated, rel
+	}
 	d, err := f(c)
 	if err != nil {
+		if release != nil {
+			release(nil, err)
+		}
 		return "", fmt.Errorf("subagent: driver build: %w", err)
 	}
-	return m.SpawnContract(ctx, c, d, workdir, nil)
+	id, err := m.SpawnContract(ctx, c, d, workdir, nil)
+	if err != nil {
+		if release != nil {
+			release(nil, err)
+		}
+		return "", err
+	}
+	if release != nil {
+		m.mu.RLock()
+		entry := m.autonomous[id]
+		m.mu.RUnlock()
+		go func() {
+			defer func() { _ = recover() }()
+			if entry == nil {
+				release(nil, fmt.Errorf("subagent: contract %q vanished", id))
+				return
+			}
+			<-entry.done
+			m.mu.RLock()
+			rep, runErr := entry.report, entry.runErr
+			m.mu.RUnlock()
+			release(rep, runErr)
+		}()
+	}
+	return id, nil
 }
 
 // autonomousEntry tracks one in-flight or completed contract-based child.

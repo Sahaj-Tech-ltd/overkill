@@ -555,6 +555,12 @@ type AgentConfig struct {
 	// it's prepended to the personality-generated prompt. Changing it
 	// mid-session triggers context compaction + a fresh conversation.
 	SystemPrompt string `toml:"system_prompt"`
+	// FallbackModels lists ordered failover targets used when the primary
+	// provider fails with a provider-side error (rate limit, outage, auth).
+	// Each entry is "provider/model" (model may itself contain slashes, e.g.
+	// "openrouter/anthropic/claude-sonnet-4") or a bare "provider" to reuse
+	// the request model. Providers must be declared under [[providers]].
+	FallbackModels []string `toml:"fallback_models,omitempty"`
 }
 
 type ProviderConfig struct {

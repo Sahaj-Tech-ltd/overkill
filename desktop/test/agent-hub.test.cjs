@@ -575,3 +575,56 @@ test('a loop keeps sending follow-ups until the stop word, the cap, or a stop', 
   await waitFor(sessionEvent('info', e => e.session === third.id && /Loop ended .*: (you queued a message|you sent your own message)/.test(e.text)), 'manual stop');
   assert.deepEqual(hub.stopLoop(third.id), {stopped: false});
 });
+
+test('daily spending caps block sends once reached, and warn at 80%', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await assert.rejects(hub.setPolicy({account: 'lead', dailyUsd: -1}), /between/);
+  await hub.setPolicy({account: 'lead', dailyUsd: 0.5});
+  const info = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: info.id, text: 'cost please'});
+  await waitFor(sessionEvent('turn_end', e => e.text === 'priced'), 'first priced turn');
+  await hub.send({session: info.id, text: 'cost please'});
+  await waitFor(sessionEvent('turn_end', e => e.text === 'priced' && e.totalCostUsd >= 0.5), 'second priced turn');
+  await waitFor(e => e.type === 'notice' && /of today’s cap/.test(e.text), 'cap warning');
+  await assert.rejects(hub.send({session: info.id, text: 'cost please'}), /daily spending cap of \$0\.50/);
+  assert.equal((await hub.policies()).accounts.lead.dailyUsd, 0.5);
+  await hub.setPolicy({account: 'lead', dailyUsd: ''});
+  assert.equal((await hub.policies()).accounts.lead, undefined);
+  await hub.send({session: info.id, text: 'cost please'});
+  assert.ok(events.some(e => e.type === 'policies'));
+});
+
+test('a usage limit fails over to the chosen account with the conversation', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'spare', provider: 'claude', role: 'sub'});
+  await assert.rejects(hub.setPolicy({account: 'lead', failover: 'lead'}), /itself/);
+  await hub.setPolicy({account: 'lead', failover: 'spare'});
+  const info = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: info.id, text: 'say hello'});
+  await waitFor(sessionEvent('turn_end', e => e.session === info.id && e.ok), 'first turn');
+  await hub.send({session: info.id, text: 'please hit the limit now'});
+  const moved = await waitFor(e => e.type === 'failover', 'failover').catch(error => { console.log(JSON.stringify(events.filter(e => e.type !== 'session_event' || ['turn_end', 'info', 'error'].includes(e.event.kind)).map(e => e.type === 'session_event' ? e.event : e)).slice(0, 3000)); throw error; });
+  assert.equal(moved.account, 'spare');
+  const done = await waitFor(sessionEvent('turn_end', e => e.session === moved.to && e.ok), 'spare continues').catch(error => { console.log('DBG', JSON.stringify(events.filter(e => e.type !== 'session_event' || e.event.session === moved.to).map(e => e.type === 'session_event' ? {k: e.event.kind, t: e.event.text, s: e.event.status, er: e.event.error} : {type: e.type, text: e.text})).slice(0, 3000)); throw error; });
+  assert.equal(done.event.text, 'continued: please hit the limit now');
+  assert.equal(hub.session(moved.to).account.name, 'spare');
+});
+
+test('debate: two sessions argue for the set rounds, then the first sums up', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'helper', provider: 'claude', role: 'sub'});
+  const a = await hub.startSession({name: 'lead', workspace});
+  const b = await hub.startSession({name: 'helper', workspace});
+  await assert.rejects(hub.startDebate({a: a.id, b: a.id, topic: 'x'}), /two different/);
+  const started = await hub.startDebate({a: a.id, b: b.id, topic: 'Should we add tests?', rounds: 2});
+  const end = await waitFor(e => e.type === 'debate' && e.debate.id === started.id && !e.debate.active, 'debate end', 15000);
+  assert.equal(end.debate.reason, 'finished');
+  assert.deepEqual(end.debate.transcript.map(t => [t.account, t.text]), [
+    ['lead', 'POSITION: use tests'], ['helper', 'COUNTER: also lint'],
+    ['lead', 'COUNTER: also lint'], ['helper', 'COUNTER: also lint'],
+    ['lead', 'SUMMARY: we agree on tests'],
+  ]);
+});

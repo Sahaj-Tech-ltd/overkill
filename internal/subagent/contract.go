@@ -8,6 +8,7 @@ package subagent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -90,6 +91,27 @@ type ContractBudget struct {
 	WallSeconds time.Duration `json:"wall_seconds"`
 }
 
+// wall_seconds is seconds on the wire (models send seconds); in Go it is a
+// time.Duration.
+type contractBudgetWire struct {
+	Tokens      int     `json:"tokens"`
+	Steps       int     `json:"steps"`
+	WallSeconds float64 `json:"wall_seconds"`
+}
+
+func (b ContractBudget) MarshalJSON() ([]byte, error) {
+	return json.Marshal(contractBudgetWire{Tokens: b.Tokens, Steps: b.Steps, WallSeconds: b.WallSeconds.Seconds()})
+}
+
+func (b *ContractBudget) UnmarshalJSON(data []byte) error {
+	var wire contractBudgetWire
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*b = ContractBudget{Tokens: wire.Tokens, Steps: wire.Steps, WallSeconds: time.Duration(wire.WallSeconds * float64(time.Second))}
+	return nil
+}
+
 // Contract is the frozen agreement between parent and child.
 type Contract struct {
 	ID                string              `json:"id"`
@@ -103,7 +125,14 @@ type Contract struct {
 	Acceptance        []AcceptanceCheck   `json:"acceptance"`
 	Budget            ContractBudget      `json:"budget"`
 	OnContextFull     OnContextFullAction `json:"on_context_full"`
+	// Isolation requests a private working copy for the child. "worktree"
+	// runs it in a dedicated git worktree (see Manager.SetWorkdirIsolator);
+	// empty shares the parent's workdir.
+	Isolation string `json:"isolation,omitempty"`
 }
+
+// IsolationWorktree asks the manager to run the child in its own git worktree.
+const IsolationWorktree = "worktree"
 
 // ContractViolation describes a criterion the child failed to satisfy.
 type ContractViolation struct {
@@ -171,6 +200,12 @@ func (c *Contract) Validate() error {
 	case "", OnContextFullCompactAndContinue, OnContextFullHandoffToParent, OnContextFullFail:
 	default:
 		return fmt.Errorf("contract: invalid on_context_full %q", c.OnContextFull)
+	}
+
+	switch c.Isolation {
+	case "", IsolationWorktree:
+	default:
+		return fmt.Errorf("contract: invalid isolation %q (want \"worktree\" or empty)", c.Isolation)
 	}
 
 	if c.Budget.Steps < 0 || c.Budget.Tokens < 0 || c.Budget.WallSeconds < 0 {

@@ -92,6 +92,8 @@ type Server struct {
 	learningStore *learning.Store
 	// featureMgr gates runtime feature flags (P1).
 	featureMgr *features.Manager
+	// featuresPath, when set, is where features.set persists flag changes.
+	featuresPath string
 	// extensionsMgr is the unified extensions registry (P2).
 	extensionsMgr *extensions.Manager
 	// readCache is the speculative read cache (P2).
@@ -215,6 +217,9 @@ type ServerConfig struct {
 	ListenAddr string
 	// FeatureManager gates runtime feature flags (P1). Optional.
 	FeatureManager *features.Manager
+	// FeaturesPath is the features.toml that features.set persists to.
+	// Optional; empty keeps changes in memory only.
+	FeaturesPath string
 	// ExtensionsManager is the unified extensions registry (P2). Optional.
 	ExtensionsManager *extensions.Manager
 	// ReadCache is the speculative read cache (P2). Optional.
@@ -250,6 +255,9 @@ type ServerConfig struct {
 
 // NewServer creates a new API server. Call Start to begin listening.
 func NewServer(sc ServerConfig) *Server {
+	// Built-in flags are always listable (and default OFF) even before the
+	// user writes features.toml.
+	sc.FeatureManager.RegisterBuiltins()
 	token := os.Getenv("OVERKILL_API_TOKEN")
 	var tokenErr error
 	if token == "" {
@@ -309,6 +317,7 @@ func NewServer(sc ServerConfig) *Server {
 		sessionRuntimes:       make(map[string]*SessionRuntime),
 		learningStore:         sc.LearningStore,
 		featureMgr:            sc.FeatureManager,
+		featuresPath:          sc.FeaturesPath,
 		extensionsMgr:         extensionManager,
 		readCache:             sc.ReadCache,
 		pendingQuestions:      make(map[string]chan agent.Answer),
@@ -592,6 +601,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "evolution.list", "evolution.generate", "evolution.review", "evolution.apply", "evolution.rollback":
 		resp.Result, resp.Error = s.handleEvolution(ctx, req.Method, req.Params)
+	case "features.list", "features.set":
+		resp.Result, resp.Error = s.handleFeatures(ctx, req.Method, req.Params)
 	case "extensions.list", "extensions.toggle":
 		resp.Result, resp.Error = s.handleExtensions(ctx, req.Method, req.Params)
 	case "skills.toggle":

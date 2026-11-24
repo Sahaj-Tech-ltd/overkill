@@ -212,3 +212,95 @@ func (fc *FailoverChain) leastRecentlyFailed() []Provider {
 	}
 	return []Provider{picked}
 }
+
+// FallbackTarget is one secondary provider in a failover provider. When Model
+// is non-empty it replaces the request model for that provider, because a
+// model ID valid for the primary is rarely valid for a different vendor.
+type FallbackTarget struct {
+	Provider Provider
+	Model    string
+}
+
+// failoverMember adapts a provider to the chain with a unique cooldown key and
+// an optional per-provider model override.
+type failoverMember struct {
+	inner Provider
+	key   string
+	model string
+}
+
+func (m *failoverMember) Name() string    { return m.key }
+func (m *failoverMember) Models() []Model { return m.inner.Models() }
+func (m *failoverMember) Complete(ctx context.Context, req Request) (Response, error) {
+	if m.model != "" {
+		req.Model = m.model
+	}
+	return m.inner.Complete(ctx, req)
+}
+func (m *failoverMember) Stream(ctx context.Context, req Request) (<-chan Chunk, error) {
+	if m.model != "" {
+		req.Model = m.model
+	}
+	return m.inner.Stream(ctx, req)
+}
+
+// FailoverProvider is a Provider backed by a FailoverChain: the primary
+// handles requests while healthy and the fallbacks take over (in order) when
+// it fails with a retryable/provider-side error. It reports the primary's
+// name so cost/usage attribution keyed on Name stays stable.
+type FailoverProvider struct {
+	primary Provider
+	chain   *FailoverChain
+	models  []Model
+}
+
+// NewFailoverProvider wraps primary with ordered fallbacks. With no usable
+// fallbacks it returns primary unchanged.
+func NewFailoverProvider(primary Provider, fallbacks ...FallbackTarget) Provider {
+	if primary == nil {
+		return nil
+	}
+	members := []Provider{&failoverMember{inner: primary, key: primary.Name()}}
+	models := append([]Model(nil), primary.Models()...)
+	seenModel := make(map[string]bool, len(models))
+	for _, m := range models {
+		seenModel[m.ID] = true
+	}
+	seenKey := map[string]bool{primary.Name(): true}
+	for _, fb := range fallbacks {
+		if fb.Provider == nil {
+			continue
+		}
+		key := fb.Provider.Name()
+		if fb.Model != "" {
+			key += "/" + fb.Model
+		}
+		if seenKey[key] {
+			continue
+		}
+		seenKey[key] = true
+		members = append(members, &failoverMember{inner: fb.Provider, key: key, model: fb.Model})
+		for _, m := range fb.Provider.Models() {
+			if !seenModel[m.ID] {
+				seenModel[m.ID] = true
+				models = append(models, m)
+			}
+		}
+	}
+	if len(members) == 1 {
+		return primary
+	}
+	return &FailoverProvider{primary: primary, chain: NewFailoverChain(members...), models: models}
+}
+
+func (f *FailoverProvider) Name() string    { return f.primary.Name() }
+func (f *FailoverProvider) Models() []Model { return f.models }
+func (f *FailoverProvider) Complete(ctx context.Context, req Request) (Response, error) {
+	return f.chain.Complete(ctx, req)
+}
+func (f *FailoverProvider) Stream(ctx context.Context, req Request) (<-chan Chunk, error) {
+	return f.chain.Stream(ctx, req)
+}
+
+// Primary returns the wrapped primary provider.
+func (f *FailoverProvider) Primary() Provider { return f.primary }

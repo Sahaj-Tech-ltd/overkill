@@ -400,6 +400,10 @@ type Agent struct {
 	// speculation, if set, predicts the next action after a turn
 	// completes (idle-time speculative execution). See speculation.Engine.
 	speculation *speculation.Engine
+	// bootNotice is appended to the system prompt for bootNoticeTurns
+	// completed turns (see SetBootNotice).
+	bootNotice      string
+	bootNoticeTurns int
 	// autoMemory, if set, extracts durable facts from the transcript
 	// on AfterTurn (port from Claude Code's extractMemories).
 	autoMemory          *automemory.Extractor
@@ -514,8 +518,56 @@ func (a *Agent) SetAutoMemory(e *automemory.Extractor) {
 // DiscardSpeculation cancels any running speculation (called when
 // the user sends a new message).
 func (a *Agent) DiscardSpeculation() {
-	if a.speculation != nil {
-		a.speculation.Discard()
+	a.mu.RLock()
+	spec := a.speculation
+	a.mu.RUnlock()
+	if spec != nil {
+		spec.Discard()
+	}
+}
+
+// Done is closed when the agent is shut down. Lets out-of-package observers
+// (event forwarders, bus subscribers) release resources with the session.
+func (a *Agent) Done() <-chan struct{} {
+	if a == nil || a.sessionCtx == nil {
+		return nil
+	}
+	return a.sessionCtx.Done()
+}
+
+// SetBootNotice appends text to the system prompt for the next `turns`
+// completed turns (e.g. the §4.16 recalibration probe after a model swap).
+// Empty text or turns <= 0 clears it.
+func (a *Agent) SetBootNotice(text string, turns int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if text == "" || turns <= 0 {
+		a.bootNotice, a.bootNoticeTurns = "", 0
+		return
+	}
+	a.bootNotice, a.bootNoticeTurns = text, turns
+}
+
+// BootNotice returns the active boot notice ("" when none or expired).
+func (a *Agent) BootNotice() string { return a.bootNoticeSection() }
+
+func (a *Agent) bootNoticeSection() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.bootNoticeTurns <= 0 {
+		return ""
+	}
+	return a.bootNotice
+}
+
+func (a *Agent) consumeBootNoticeTurn() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.bootNoticeTurns > 0 {
+		a.bootNoticeTurns--
+		if a.bootNoticeTurns == 0 {
+			a.bootNotice = ""
+		}
 	}
 }
 
@@ -1866,6 +1918,9 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 	if persona := a.personalitySection(); persona != "" {
 		prompt = prompt + "\n\n" + persona
 	}
+	if notice := a.bootNoticeSection(); notice != "" {
+		prompt = prompt + "\n\n" + notice
+	}
 	// Append plugin/host-supplied per-turn context (git status, jira ticket,
 	// project conventions, etc.). The comment used to claim "the callback
 	// is responsible for its own timeouts" — in practice nothing enforced
@@ -2117,6 +2172,9 @@ func (a *Agent) BudgetReport() *BudgetReport {
 	}
 	if persona := a.personalitySection(); persona != "" {
 		systemPrompt = systemPrompt + "\n\n" + persona
+	}
+	if notice := a.bootNoticeSection(); notice != "" {
+		systemPrompt = systemPrompt + "\n\n" + notice
 	}
 
 	return a.budgetEstimator.Estimate(msgs, systemPrompt, toolDefs)
@@ -2984,10 +3042,17 @@ func (a *Agent) fireAfterTurn(parent context.Context) {
 		a.afterTurnMu.Unlock()
 	}()
 	a.recordEvolutionTurn(parent)
+	a.consumeBootNoticeTurn()
 	// Speculation: start predicting the next action while the user
-	// hasn't typed yet. Cancelled when user sends a new message.
-	if a.speculation != nil {
-		a.speculation.Start()
+	// hasn't typed yet. Cancelled when user sends a new message. Reset
+	// first: a prior cycle left the engine Ready/Discarded/Accepted and
+	// Start is a no-op outside Idle; a finished turn makes it stale anyway.
+	a.mu.RLock()
+	spec := a.speculation
+	a.mu.RUnlock()
+	if spec != nil {
+		spec.Reset()
+		spec.Start()
 	}
 
 	if a.hooks == nil {

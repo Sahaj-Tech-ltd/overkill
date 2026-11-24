@@ -110,6 +110,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	if err != nil {
 		return fmt.Errorf("creating provider: %w", err)
 	}
+	provider = applyFallbackModels(cfg, provider)
 
 	// Background memory extraction must not emit its internal facts as user-facing JSONL replies.
 	memoryExtractionProvider := provider
@@ -521,6 +522,13 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		a.SetExtensionsManager(wrapExtensions(runtime.ExtensionsManager))
 	} else if extensionsMgr != nil {
 		a.SetExtensionsManager(wrapExtensions(extensionsMgr))
+	}
+
+	// Host observers shared with the API path: routine forwarding to the
+	// daemon, flag-gated speculation, model-swap recalibration probe. The
+	// unwrapped provider keeps speculative calls out of JSONL output.
+	if runtime.ConfigureAgent != nil {
+		runtime.ConfigureAgent(a, memoryExtractionProvider)
 	}
 
 	fmt.Printf("overkill > %s %s\n", providerCfg.Name, modelName)

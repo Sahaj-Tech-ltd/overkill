@@ -136,6 +136,8 @@ else {
       fork: id => hub.forkSession({session: id}),
       files: async query => { if (!workspace) return []; return searchFiles(workspace, typeof query === 'string' ? query : ''); },
       rewindPreview: id => hub.previewRewind({id}), rewind: id => hub.rewindFiles({id}),
+      policies: () => hub.policies(), setPolicy: input => hub.setPolicy(input && typeof input === 'object' ? {...input} : {}),
+      startDebate: input => hub.startDebate({a: input?.a, b: input?.b, topic: input?.topic, rounds: input?.rounds}), stopDebate: id => hub.stopDebate(id),
       startLoop: input => hub.startLoop({session: input?.session, prompt: input?.prompt, until: input?.until, max: input?.max, follow: input?.follow}), stopLoop: id => hub.stopLoop(id), loopState: id => hub.loopState(id),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
