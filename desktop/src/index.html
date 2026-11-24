@@ -41,6 +41,9 @@
       <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
       <button id="team-compare-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg><span>Ask and compare</span></button>
       <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
+      <button id="team-memory-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 4 3 3 0 0 0 5 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 4 3 3 0 0 1-5 1"/></svg><span>Memory</span></button>
+      <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
+      <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
       <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Prompts</span></button>
       <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
@@ -309,6 +312,55 @@
     <p id="team-git-error" class="dialog-error" role="alert" hidden></p>
     <p id="team-git-status" class="sr-only" role="status" aria-live="polite"></p>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-git-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-memory" class="wide-dialog memory-dialog" aria-labelledby="team-memory-title">
+    <h2 id="team-memory-title">Memory</h2>
+    <p class="dialog-help">What Overkill keeps between sessions. Every Claude Code and Codex session can read and add to it through the Overkill tools.</p>
+    <div class="mem-tabs" role="tablist" aria-label="Memory sections" id="team-memory-tabs"></div>
+    <div id="team-memory-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
+    <p id="team-memory-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-memory-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-ext" class="wide-dialog memory-dialog" aria-labelledby="team-ext-title">
+    <h2 id="team-ext-title">Extensions &amp; health</h2>
+    <div class="mem-tabs" role="tablist" aria-label="Sections" id="team-ext-tabs"></div>
+    <div id="team-ext-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
+    <p id="team-ext-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-ext-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-gateways" class="wide-dialog gateways-dialog" aria-labelledby="team-gateways-title" aria-describedby="team-gateways-help">
+    <h2 id="team-gateways-title">Gateways</h2>
+    <p id="team-gateways-help" class="dialog-help">Chat with your agents from Telegram, Discord, Slack, Signal, Matrix or Mattermost. Each chat gets its own session on the account you pick, in the workspace you pick. Unknown senders must be approved first (pairing). Tokens are stored encrypted on this computer.</p>
+    <div class="gw-status" role="status"><span id="team-gw-state" class="gw-state">Stopped</span><span class="spacer"></span><button id="team-gw-toggle" type="button" class="accent">Start gateways</button></div>
+    <form id="team-gw-form">
+      <div class="schedule-grid">
+        <label for="team-gw-account">Answer as</label>
+        <select id="team-gw-account"></select>
+        <label for="team-gw-workspace">Workspace</label>
+        <div class="gw-workspace"><input id="team-gw-workspace" type="text" readonly><button id="team-gw-use-folder" type="button" class="subtle">Use current workspace</button></div>
+      </div>
+      <div id="team-gw-channels" class="gw-channels"></div>
+      <p id="team-gw-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit">Save</button></div>
+    </form>
+    <section class="gw-section" aria-labelledby="team-gw-pair-title">
+      <div class="gw-head"><h3 id="team-gw-pair-title">Pairing</h3><span class="spacer"></span><button id="team-gw-pair-refresh" type="button" class="subtle">Refresh</button></div>
+      <p class="dialog-help">When someone new messages a bot, they get a code. Enter it here to let them in.</p>
+      <form id="team-gw-approve" class="gw-approve">
+        <label for="team-gw-approve-channel" class="sr-only">Channel</label>
+        <select id="team-gw-approve-channel"></select>
+        <label for="team-gw-approve-code" class="sr-only">Pairing code</label>
+        <input id="team-gw-approve-code" type="text" maxlength="40" placeholder="Pairing code" autocomplete="off">
+        <button type="submit">Approve</button>
+      </form>
+      <ul id="team-gw-pairing" class="gw-list" aria-label="Pairing requests and approved senders"></ul>
+    </section>
+    <section class="gw-section" aria-labelledby="team-gw-traffic-title">
+      <h3 id="team-gw-traffic-title">Recent messages</h3>
+      <ul id="team-gw-traffic" class="gw-list" aria-live="polite"></ul>
+    </section>
+    <details class="gw-log"><summary>Gateway log</summary><pre id="team-gw-log"></pre></details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-gateways-close" type="button">Close</button></div>
   </dialog>
   <dialog id="team-schedules" class="wide-dialog" aria-labelledby="team-schedules-title" aria-describedby="team-schedules-help">
     <h2 id="team-schedules-title">Scheduled prompts</h2>

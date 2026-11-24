@@ -30,6 +30,18 @@ func (t *ACPSendTool) Description() string {
 
 func (t *ACPSendTool) Name() string { return "acp_send" }
 
+var acpSendToolSchema = json.RawMessage(`{"type":"object","properties":{` +
+	`"content":{"type":"string","description":"Task/message text to send to the remote agent. Required in both modes."},` +
+	`"async":{"type":"boolean","description":"Durable mode: must be true together with peer; returns a handle immediately."},` +
+	`"peer":{"type":"string","description":"Configured ACP peer name (durable mode only)."},` +
+	`"idempotency_key":{"type":"string","description":"Optional dedupe key for durable mode."},` +
+	`"session":{"type":"string","description":"Optional remote session id to continue."},` +
+	`"agent_url":{"type":"string","description":"Legacy blocking mode only: remote agent base URL. Forbidden in durable mode."},` +
+	`"token":{"type":"string","description":"Legacy blocking mode only: bearer token for agent_url. Forbidden in durable mode."}` +
+	`},"required":["content"],"additionalProperties":false}`)
+
+func (t *ACPSendTool) Schema() json.RawMessage { return acpSendToolSchema }
+
 type acpSendInput struct {
 	Peer           string `json:"peer,omitempty"`
 	Async          bool   `json:"async,omitempty"`

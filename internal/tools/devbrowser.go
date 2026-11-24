@@ -36,6 +36,12 @@ func NewDevBrowserOpenTool(m *devbrowser.Manager) *DevBrowserOpenTool {
 }
 
 func (t *DevBrowserOpenTool) Name() string { return "devbrowser_open" }
+func (t *DevBrowserOpenTool) Description() string {
+	return "Open a URL in a named dev-browser page and return an AI-friendly snapshot (title, headings, links, forms, bounded text). The name labels the page for later browser_snapshot/devbrowser_click/browser_type calls."
+}
+func (t *DevBrowserOpenTool) Schema() json.RawMessage { return devBrowserOpenSchema }
+
+var devBrowserOpenSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Label for this page, reused by later calls."},"url":{"type":"string","description":"URL to navigate to."}},"required":["name","url"]}`)
 
 type browserOpenInput struct {
 	Name string `json:"name"`
@@ -76,6 +82,12 @@ func NewDevBrowserSnapshotTool(m *devbrowser.Manager) *DevBrowserSnapshotTool {
 }
 
 func (t *DevBrowserSnapshotTool) Name() string { return "browser_snapshot" }
+func (t *DevBrowserSnapshotTool) Description() string {
+	return "Re-snapshot a named dev-browser page without navigating, returning its structured summary. Use to see the page state after it changes."
+}
+func (t *DevBrowserSnapshotTool) Schema() json.RawMessage { return devBrowserSnapshotSchema }
+
+var devBrowserSnapshotSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Page label given to devbrowser_open."}},"required":["name"]}`)
 
 type browserSnapshotInput struct {
 	Name string `json:"name"`
@@ -110,6 +122,12 @@ func NewDevBrowserClickTool(m *devbrowser.Manager) *DevBrowserClickTool {
 }
 
 func (t *DevBrowserClickTool) Name() string { return "devbrowser_click" }
+func (t *DevBrowserClickTool) Description() string {
+	return "Click the element matching a selector on a named dev-browser page and return the updated snapshot."
+}
+func (t *DevBrowserClickTool) Schema() json.RawMessage { return devBrowserClickSchema }
+
+var devBrowserClickSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Page label given to devbrowser_open."},"selector":{"type":"string","description":"Selector of the element to click."}},"required":["name","selector"]}`)
 
 type browserClickInput struct {
 	Name     string `json:"name"`
@@ -148,6 +166,12 @@ func NewDevBrowserTypeTool(m *devbrowser.Manager) *DevBrowserTypeTool {
 }
 
 func (t *DevBrowserTypeTool) Name() string { return "browser_type" }
+func (t *DevBrowserTypeTool) Description() string {
+	return "Type text into the field matching a selector on a named dev-browser page and return the updated snapshot."
+}
+func (t *DevBrowserTypeTool) Schema() json.RawMessage { return devBrowserTypeSchema }
+
+var devBrowserTypeSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Page label given to devbrowser_open."},"selector":{"type":"string","description":"Selector of the input field."},"text":{"type":"string","description":"Text to type."}},"required":["name","selector"]}`)
 
 type browserTypeInput struct {
 	Name     string `json:"name"`

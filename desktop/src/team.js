@@ -1781,6 +1781,9 @@
     add('Panels', termPane.hidden ? 'Open terminal' : 'Hide terminal', () => setTerminalOpen(termPane.hidden), 'Ctrl+`');
     add('Panels', 'Source control', () => $('team-git-open').click());
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
+    add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
+    add('Panels', 'Memory: soul, standing orders, learnings…', () => $('team-memory-open').click());
+    add('Panels', 'Extensions, skill store, plugins, health check', () => $('team-ext-open').click());
     add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
@@ -2088,6 +2091,316 @@
     } catch (error) { $('team-schedules-error').textContent = clean(error); $('team-schedules-error').hidden = false; }
   });
   schedules.list().then(renderSchedules).catch(() => {});
+
+  // --------------------------------------------------------------- memory --
+  const otools = window.overkill.overkillTools;
+  const memError = message => { $('team-memory-error').textContent = message || ''; $('team-memory-error').hidden = !message; };
+  const firstList = value => {
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object') for (const v of Object.values(value)) if (Array.isArray(v)) return v;
+    return null;
+  };
+  const TITLE_KEYS = ['text', 'lesson', 'hypothesis', 'title', 'name', 'intent', 'summary', 'content', 'path', 'id'];
+  function itemView(item, actions = []) {
+    if (!item || typeof item !== 'object') return el('li', {}, el('span', {class: 'mem-title', text: String(item)}), ...actions);
+    const key = TITLE_KEYS.find(k => typeof item[k] === 'string' && item[k]);
+    const meta = Object.entries(item).filter(([k, v]) => k !== key && v !== null && v !== '' && typeof v !== 'object').slice(0, 6).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${String(v).slice(0, 80)}`).join(' · ');
+    return el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: key ? item[key] : JSON.stringify(item).slice(0, 300)}), meta ? el('p', {class: 'mem-meta', text: meta}) : null), el('div', {class: 'mem-actions'}, ...actions));
+  }
+  function listView(result, empty, actionsFor = () => []) {
+    const list = firstList(result);
+    if (!list) return el('pre', {class: 'mem-raw', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2)});
+    if (!list.length) return el('p', {class: 'side-empty', text: empty});
+    return el('ul', {class: 'mem-list'}, ...list.slice(0, 200).map(item => itemView(item, actionsFor(item))));
+  }
+  const memCall = (name, args) => otools.call({name, args});
+  function searchBar(placeholder, run) {
+    const input = el('input', {type: 'search', placeholder, 'aria-label': placeholder, class: 'mem-search'});
+    const form = el('form', {class: 'mem-bar'}, input, el('button', {type: 'submit', text: 'Search'}));
+    form.addEventListener('submit', event => { event.preventDefault(); run(input.value.trim()); });
+    return {form, input};
+  }
+  const MEMORY_TABS = [
+    {id: 'soul', label: 'Soul', async render(box) {
+      const soul = await otools.readSoul();
+      const area = el('textarea', {class: 'mem-soul', rows: '16', 'aria-label': 'soul.md', maxlength: '65536'}); area.value = soul.text;
+      const save = button('Save soul.md', 'accent', () => attempt(async () => { await otools.writeSoul(area.value); announce('soul.md saved.'); }));
+      box.replaceChildren(el('p', {class: 'dialog-help', text: `Who the agent is: identity, tone and values. Saved at ${soul.path}.`}), area, el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), save));
+    }},
+    {id: 'orders', label: 'Standing orders', async render(box) {
+      const text = el('input', {type: 'text', maxlength: '2000', placeholder: 'e.g. Always run the tests before saying a change is done.', 'aria-label': 'New standing order', class: 'mem-search'});
+      const form = el('form', {class: 'mem-bar'}, text, el('button', {type: 'submit', text: 'Add'}));
+      const holder = el('div');
+      const load = async () => holder.replaceChildren(listView(await memCall('standing_order_list'), 'No standing orders yet.', o => [
+        button(o.enabled === false ? 'Turn on' : 'Turn off', 'subtle', () => attempt(async () => { await memCall('standing_order_toggle', {id: o.id, enabled: o.enabled === false}); load(); })),
+        button('Remove', 'subtle', () => attempt(async () => { await memCall('standing_order_remove', {id: o.id}); announce('Standing order removed.'); load(); })),
+      ]));
+      form.addEventListener('submit', event => { event.preventDefault(); if (!text.value.trim()) return; attempt(async () => { await memCall('standing_order_add', {text: text.value.trim()}); text.value = ''; announce('Standing order added.'); load(); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Rules every agent follows in every session.'}), form, holder);
+      await load();
+    }},
+    {id: 'learnings', label: 'Learnings', async render(box) {
+      const holder = el('div');
+      const run = async q => holder.replaceChildren(listView(await memCall('learnings_search', {query: q, limit: 100, model_id: '*'}), q ? 'Nothing matches.' : 'No learnings yet.'));
+      const {form} = searchBar('Search learnings', q => attempt(() => run(q)));
+      const lesson = el('input', {type: 'text', maxlength: '1000', placeholder: 'Add a lesson, e.g. The API tests need the mock server running.', 'aria-label': 'New lesson', class: 'mem-search'});
+      const add = el('form', {class: 'mem-bar'}, lesson, el('button', {type: 'submit', text: 'Add'}));
+      add.addEventListener('submit', event => { event.preventDefault(); if (!lesson.value.trim()) return; attempt(async () => { await memCall('record_learning', {lesson: lesson.value.trim()}); lesson.value = ''; announce('Lesson saved.'); run(''); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Lessons agents recorded after tasks, and ones you add.'}), add, form, holder);
+      await run('');
+    }},
+    {id: 'playbooks', label: 'Playbooks', async render(box) { box.replaceChildren(el('p', {class: 'dialog-help', text: 'Step-by-step approaches that get refined each time they work or fail.'}), listView(await memCall('playbook_list'), 'No playbooks yet.')); }},
+    {id: 'segments', label: 'Notes', async render(box) {
+      const holder = el('div'), view = el('pre', {class: 'mem-raw', hidden: true});
+      const run = async q => holder.replaceChildren(listView(await memCall('segment_list', q ? {query: q} : {}), 'No saved notes yet.', seg => [
+        button('Open', 'subtle', () => attempt(async () => { const r = await memCall('segment_load', {id: seg.id}); view.hidden = false; view.textContent = typeof r === 'string' ? r : (r.content || r.text || JSON.stringify(r, null, 2)); })),
+        button('Delete', 'subtle', () => attempt(async () => { if (!(await confirmDialog({title: 'Delete this note?', body: seg.title || seg.name || seg.id, ok: 'Delete'}))) return; await memCall('segment_delete', {id: seg.id}); run(''); })),
+      ]));
+      const {form} = searchBar('Search notes', q => attempt(() => run(q)));
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Context notes agents saved for this workspace.'}), form, holder, view);
+      await run('');
+    }},
+    {id: 'tags', label: 'Tags', async render(box) {
+      const load = async () => box.replaceChildren(el('p', {class: 'dialog-help', text: 'Files and folders agents bookmarked with a tag.'}), listView(await memCall('tag_list'), 'No tags yet.', t => [
+        button('Remove', 'subtle', () => attempt(async () => { await memCall('tag_remove', {path: t.path, tag: t.tag}); load(); })),
+      ]));
+      await load();
+    }},
+    {id: 'tasks', label: 'Tasks', async render(box) { box.replaceChildren(el('p', {class: 'dialog-help', text: 'Tasks agents opened, across sessions.'}), listView(await memCall('task_list', {limit: 100}), 'No tasks yet.')); }},
+    {id: 'journal', label: 'Journal', async render(box) {
+      const holder = el('div');
+      const run = async q => holder.replaceChildren(listView(await memCall('journal_search', {query: q}), q ? 'Nothing matches.' : 'Search the journal of past work.'));
+      const {form, input} = searchBar('Search what agents did', q => attempt(() => run(q)));
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'The flight recorder: inputs, replies, tool calls and errors from earlier sessions.'}), form, holder);
+      input.focus();
+    }},
+    {id: 'failed', label: 'Failed ideas', async render(box) {
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Approaches that were tried and did not work, so agents don’t repeat them.'}), listView(await memCall('failhypo_search', {limit: 100, model_id: '*'}), 'None recorded yet.'));
+    }},
+  ];
+  let memTab = 'soul', memBack = null;
+  async function showMemoryTab(id) {
+    memTab = id; memError('');
+    for (const b of $('team-memory-tabs').children) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    const tab = MEMORY_TABS.find(t => t.id === id), box = $('team-memory-panel');
+    box.setAttribute('aria-labelledby', `mem-tab-${id}`);
+    box.replaceChildren(el('p', {class: 'side-empty', text: 'Loading…'}));
+    try { await tab.render(box); } catch (error) { box.replaceChildren(); memError(clean(error)); }
+  }
+  $('team-memory-tabs').replaceChildren(...MEMORY_TABS.map(t => {
+    const b = el('button', {type: 'button', role: 'tab', id: `mem-tab-${t.id}`, 'data-tab': t.id, 'aria-controls': 'team-memory-panel', text: t.label});
+    b.addEventListener('click', () => showMemoryTab(t.id));
+    return b;
+  }));
+  $('team-memory-tabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...$('team-memory-tabs').children], i = tabs.findIndex(b => b.dataset.tab === memTab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].focus(); showMemoryTab(tabs[next].dataset.tab);
+  });
+  $('team-memory-open').addEventListener('click', () => {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    memBack = document.activeElement;
+    $('team-memory').showModal();
+    showMemoryTab(memTab);
+    $(`mem-tab-${memTab}`).focus();
+  });
+  const closeMemory = () => { $('team-memory').close(); (memBack?.isConnected ? memBack : $('team-memory-open')).focus(); };
+  $('team-memory-close').addEventListener('click', closeMemory);
+  $('team-memory').addEventListener('cancel', event => { event.preventDefault(); closeMemory(); });
+
+  // --------------------------------------------------- extensions, health --
+  const cli = window.overkill.cli;
+  const extError = message => { $('team-ext-error').textContent = message || ''; $('team-ext-error').hidden = !message; };
+  const textOut = text => el('pre', {class: 'mem-raw', text: String(text || '').trim() || 'Done.'});
+  function busyButton(label, run) {
+    const b = button(label, '', async () => { b.disabled = true; const was = b.textContent; b.textContent = 'Working…'; try { extError(''); await run(); } catch (error) { extError(clean(error)); } finally { b.disabled = false; b.textContent = was; } });
+    return b;
+  }
+  const EXT_TABS = [
+    {id: 'installed', label: 'Installed', async render(box) {
+      const paint = items => {
+        const groups = new Map();
+        for (const item of items) { if (!groups.has(item.kind)) groups.set(item.kind, []); groups.get(item.kind).push(item); }
+        box.replaceChildren(el('p', {class: 'dialog-help', text: 'Overkill skills, plugins, MCP servers and hooks. Turning one off applies to Overkill’s own agent and the Overkill tools your sessions use.'}),
+          ...[...groups].map(([kind, list]) => el('section', {class: 'ext-group'}, el('h3', {text: `${kind[0].toUpperCase()}${kind.slice(1)}s · ${list.length}`}),
+            el('ul', {class: 'mem-list'}, ...list.map(x => {
+              const id = `ext-${x.kind}-${x.id}`.replace(/[^\w-]/g, '-');
+              const box2 = el('input', {type: 'checkbox', id, disabled: !x.can_toggle}); box2.checked = !!x.enabled;
+              box2.addEventListener('change', () => attempt(async () => { box2.disabled = true; paint(await cli.toggleExtension({kind: x.kind, id: x.id, enabled: box2.checked})); announce(`${x.name || x.id} turned ${box2.checked ? 'on' : 'off'}.`); }));
+              return el('li', {}, box2, el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: x.name || x.id}), el('p', {class: 'mem-meta', text: [x.source, x.description].filter(Boolean).join(' · ').slice(0, 220)})));
+            })))));
+      };
+      paint(await cli.extensions());
+    }},
+    {id: 'store', label: 'Skill store', async render(box) {
+      const out = el('div');
+      const q = el('input', {type: 'search', class: 'mem-search', placeholder: 'Search ClawHub skills, e.g. pdf, testing, docker', 'aria-label': 'Search skills'});
+      const form = el('form', {class: 'mem-bar'}, q, el('button', {type: 'submit', text: 'Search'}));
+      form.addEventListener('submit', event => { event.preventDefault(); if (q.value.trim()) attempt(async () => { out.replaceChildren(el('p', {class: 'side-empty', text: 'Searching…'})); out.replaceChildren(textOut(await cli.skillSearch(q.value.trim()))); }); });
+      const slug = el('input', {type: 'text', class: 'mem-search', placeholder: 'Skill name to install', 'aria-label': 'Skill to install'});
+      const install = el('form', {class: 'mem-bar'}, slug, el('button', {type: 'submit', text: 'Install'}));
+      install.addEventListener('submit', event => { event.preventDefault(); if (slug.value.trim()) attempt(async () => { out.replaceChildren(el('p', {class: 'side-empty', text: 'Installing and scanning…'})); out.replaceChildren(textOut(await cli.skillInstall(slug.value.trim()))); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Find and install skills from the ClawHub registry. Every install is safety-scanned first; skills that fail the scan are refused.'}), form, install, out);
+      out.replaceChildren(textOut(await cli.skillList()));
+    }},
+    {id: 'plugins', label: 'Plugins', async render(box) {
+      const out = el('div');
+      const url = el('input', {type: 'url', class: 'mem-search', placeholder: 'https://github.com/owner/plugin.git', 'aria-label': 'Plugin git URL'});
+      const form = el('form', {class: 'mem-bar'}, url, el('button', {type: 'submit', text: 'Install'}));
+      form.addEventListener('submit', event => { event.preventDefault(); attempt(async () => { out.replaceChildren(textOut(await cli.pluginInstall(url.value))); url.value = ''; }); });
+      const name = el('input', {type: 'text', class: 'mem-search', placeholder: 'Plugin name', 'aria-label': 'Plugin name'});
+      const acts = el('div', {class: 'mem-bar'}, name, busyButton('Check', async () => out.replaceChildren(textOut(await cli.pluginDoctor(name.value)))), busyButton('Remove', async () => { if (!(await confirmDialog({title: `Remove ${name.value}?`, body: 'The plugin folder is deleted.', ok: 'Remove'}))) return; out.replaceChildren(textOut(await cli.pluginRemove(name.value))); }));
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Plugins add tools, commands and hooks. Install only from sources you trust: a plugin runs as a program on this computer.'}), form, acts, out);
+      out.replaceChildren(textOut(await cli.pluginList()));
+    }},
+    {id: 'health', label: 'Health', async render(box) {
+      box.replaceChildren(el('p', {class: 'side-empty', text: 'Running checks… this can take a minute.'}));
+      const report = await cli.doctor();
+      const order = {fail: 0, warn: 1, info: 2, ok: 3, skip: 4};
+      const checks = (report.checks || []).slice().sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5));
+      const counts = checks.reduce((m, c) => (m[c.status] = (m[c.status] || 0) + 1, m), {});
+      box.replaceChildren(el('p', {class: 'dialog-help', text: `Overkill ${report.version || ''} · ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(' · ')}`}),
+        el('ul', {class: 'mem-list'}, ...checks.map(c => el('li', {'data-status': c.status}, el('span', {class: 'health-dot', 'aria-hidden': 'true'}), el('div', {class: 'mem-main'},
+          el('p', {class: 'mem-title', text: `${c.name} — ${c.status}`}), el('p', {class: 'mem-meta', text: [c.category, c.detail, c.fix && c.status !== 'ok' ? `Fix: ${c.fix}` : ''].filter(Boolean).join(' · ')}))))),
+        el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), busyButton('Run again', () => EXT_TABS.find(t => t.id === 'health').render(box))));
+    }},
+    {id: 'updates', label: 'Updates', async render(box) {
+      const out = el('div');
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Check for a newer Overkill backend and newer bundled skills and modules. Nothing is installed from here.'}),
+        el('div', {class: 'mem-bar'}, busyButton('Check backend', async () => out.replaceChildren(textOut(await cli.updateCheck()))), busyButton('Check modules', async () => out.replaceChildren(textOut(await cli.modulesCheck())))), out);
+    }},
+  ];
+  let extTab = 'installed', extBack = null;
+  async function showExtTab(id) {
+    extTab = id; extError('');
+    for (const b of $('team-ext-tabs').children) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    const box = $('team-ext-panel'); box.setAttribute('aria-labelledby', `ext-tab-${id}`);
+    box.replaceChildren(el('p', {class: 'side-empty', text: 'Loading…'}));
+    try { await EXT_TABS.find(t => t.id === id).render(box); } catch (error) { box.replaceChildren(); extError(clean(error)); }
+  }
+  $('team-ext-tabs').replaceChildren(...EXT_TABS.map(t => { const b = el('button', {type: 'button', role: 'tab', id: `ext-tab-${t.id}`, 'data-tab': t.id, 'aria-controls': 'team-ext-panel', text: t.label}); b.addEventListener('click', () => showExtTab(t.id)); return b; }));
+  $('team-ext-tabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...$('team-ext-tabs').children], i = tabs.findIndex(b => b.dataset.tab === extTab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].focus(); showExtTab(tabs[next].dataset.tab);
+  });
+  $('team-ext-open').addEventListener('click', () => { extBack = document.activeElement; $('team-ext').showModal(); showExtTab(extTab); $(`ext-tab-${extTab}`).focus(); });
+  const closeExt = () => { $('team-ext').close(); (extBack?.isConnected ? extBack : $('team-ext-open')).focus(); };
+  $('team-ext-close').addEventListener('click', closeExt);
+  $('team-ext').addEventListener('cancel', event => { event.preventDefault(); closeExt(); });
+
+  // ------------------------------------------------------------- gateways --
+  const gateways = window.overkill.gateways;
+  let gwChannels = [], gwState = null, gwBack = null;
+  function paintGatewayStatus(state) {
+    gwState = state;
+    $('team-gateways-dot').hidden = !state?.running;
+    $('team-gateways-open').setAttribute('aria-label', state?.running ? 'Gateways, running' : 'Gateways');
+    if (!$('team-gateways').open) return;
+    $('team-gw-state').textContent = state.running ? `Running · ${state.chats} chat${state.chats === 1 ? '' : 's'} this run` : 'Stopped';
+    $('team-gw-state').dataset.running = String(state.running);
+    $('team-gw-toggle').textContent = state.running ? 'Stop gateways' : 'Start gateways';
+    $('team-gw-toggle').classList.toggle('accent', !state.running);
+    const log = $('team-gw-log'); const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+    log.textContent = state.log || 'Nothing yet.'; if (atEnd) log.scrollTop = log.scrollHeight;
+    const label = {in: 'In', out: 'Reply', error: 'Failed'};
+    $('team-gw-traffic').replaceChildren(...(state.traffic.length ? state.traffic.slice().reverse().slice(0, 30).map(t => el('li', {'data-dir': t.dir},
+      el('span', {class: 'gw-when', text: new Date(t.at).toLocaleTimeString()}), el('strong', {text: label[t.dir] || t.dir}), el('span', {class: 'gw-chat', text: t.chat}), el('span', {class: 'gw-text', text: t.text}))) : [el('li', {class: 'side-empty', text: 'No messages yet.'})]));
+  }
+  function renderGatewayForm(state) {
+    const pick = $('team-gw-account');
+    const options = accounts.filter(a => a.role !== 'reviewer').map(a => el('option', {value: a.name, text: `${a.name} · ${PROVIDER[a.provider]}`}));
+    pick.replaceChildren(el('option', {value: '', text: 'Choose an account…'}), ...options);
+    pick.value = state.account || '';
+    $('team-gw-workspace').value = state.workspace || '';
+    $('team-gw-approve-channel').replaceChildren(...gwChannels.map(c => el('option', {value: c.name, text: c.label})));
+    $('team-gw-channels').replaceChildren(...gwChannels.map(c => {
+      const st = state.channels[c.name], id = f => `gw-${c.name}-${f}`;
+      const on = el('input', {type: 'checkbox', id: id('enabled'), 'data-channel': c.name, 'data-role': 'enabled'}); on.checked = st.enabled;
+      const rows = c.fields.map(f => {
+        if (f.type === 'bool') {
+          const box = el('input', {type: 'checkbox', id: id(f.key), 'data-channel': c.name, 'data-key': f.key}); box.checked = !!st.values[f.key];
+          return el('label', {class: 'gw-bool', for: id(f.key)}, box, el('span', {text: f.label}));
+        }
+        const input = el('input', {type: f.secret ? 'password' : 'text', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, autocomplete: 'off', maxlength: '4000', placeholder: f.secret && st.values[f.key] ? 'Saved — type to replace' : (f.help || '')});
+        if (!f.secret) input.value = st.values[f.key] || '';
+        return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label + (f.required ? '' : ' (optional)')}), input);
+      });
+      return el('fieldset', {class: 'gw-channel', 'data-enabled': String(st.enabled)},
+        el('legend', {}, on, el('label', {for: id('enabled'), text: ` ${c.label}`}), el('span', {class: 'gw-ready', text: st.ready ? '' : ' · needs setup'})),
+        el('div', {class: 'gw-fields'}, ...rows));
+    }));
+  }
+  function gatewayInput() {
+    const channels = {};
+    for (const c of gwChannels) {
+      const values = {};
+      for (const input of $('team-gw-channels').querySelectorAll(`[data-channel="${c.name}"][data-key]`)) values[input.dataset.key] = input.type === 'checkbox' ? input.checked : input.value;
+      channels[c.name] = {enabled: $(`gw-${c.name}-enabled`).checked, values};
+    }
+    return {account: $('team-gw-account').value, workspace: $('team-gw-workspace').value, channels};
+  }
+  async function renderPairing() {
+    try {
+      const p = await gateways.pairing();
+      const items = [
+        ...p.pending.map(r => el('li', {'data-kind': 'pending'}, el('strong', {text: 'Waiting'}), el('span', {class: 'gw-chat', text: `${r.channel} · ${r.id}`}), el('span', {class: 'gw-text', text: `code ${r.code}`}),
+          button('Approve', 'subtle', () => attempt(async () => { await gateways.approve({channel: r.channel, code: r.code}); announce(`Approved ${r.id} on ${r.channel}.`); renderPairing(); }), {'aria-label': `Approve ${r.id} on ${r.channel}`}))),
+        ...p.known.map(r => el('li', {'data-kind': 'known'}, el('strong', {text: 'Allowed'}), el('span', {class: 'gw-chat', text: `${r.channel} · ${r.id}`}), el('span', {class: 'gw-text', text: r.added_by ? `by ${r.added_by}` : ''}),
+          button('Remove', 'subtle', () => attempt(async () => { if (!(await confirmDialog({title: `Remove ${r.id}?`, body: `They will need a new pairing code to message the ${r.channel} bot.`, ok: 'Remove'}))) return; await gateways.deny({channel: r.channel, id: r.id}); announce('Removed.'); renderPairing(); }), {'aria-label': `Remove ${r.id} from ${r.channel}`}))),
+      ];
+      $('team-gw-pairing').replaceChildren(...(items.length ? items : [el('li', {class: 'side-empty', text: 'No pairing requests or approved senders yet.'})]));
+    } catch (error) { $('team-gw-pairing').replaceChildren(el('li', {class: 'side-empty', text: `Could not read pairing: ${clean(error)}`})); }
+  }
+  const gwError = message => { $('team-gw-error').textContent = message; $('team-gw-error').hidden = !message; };
+  async function openGateways() {
+    gwBack = document.activeElement;
+    gwChannels = await gateways.channels();
+    const state = await gateways.state();
+    if (!state.workspace && folder) state.workspace = folder;
+    renderGatewayForm(state);
+    gwError('');
+    $('team-gateways').showModal();
+    paintGatewayStatus(state);
+    renderPairing();
+    $('team-gw-account').focus();
+  }
+  const closeGateways = () => { $('team-gateways').close(); (gwBack?.isConnected ? gwBack : $('team-gateways-open')).focus(); };
+  $('team-gateways-open').addEventListener('click', () => attempt(openGateways));
+  $('team-gateways-close').addEventListener('click', closeGateways);
+  $('team-gateways').addEventListener('cancel', event => { event.preventDefault(); closeGateways(); });
+  $('team-gw-use-folder').addEventListener('click', () => { if (folder) $('team-gw-workspace').value = folder; else gwError('Choose a workspace in the sidebar first.'); });
+  $('team-gw-pair-refresh').addEventListener('click', renderPairing);
+  $('team-gw-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { const state = await gateways.save(gatewayInput()); renderGatewayForm(state); paintGatewayStatus(state); gwError(''); announce(gwState?.running ? 'Saved. Restart the gateways to use the new settings.' : 'Gateway settings saved.'); }
+    catch (error) { gwError(clean(error)); }
+  });
+  $('team-gw-approve').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { await gateways.approve({channel: $('team-gw-approve-channel').value, code: $('team-gw-approve-code').value}); $('team-gw-approve-code').value = ''; announce('Sender approved.'); renderPairing(); gwError(''); }
+    catch (error) { gwError(clean(error)); }
+  });
+  $('team-gw-toggle').addEventListener('click', async () => {
+    const btn = $('team-gw-toggle'); btn.disabled = true;
+    try {
+      if (gwState?.running) { paintGatewayStatus(await gateways.stop()); announce('Gateways stopped.'); }
+      else { const saved = await gateways.save(gatewayInput()); renderGatewayForm(saved); paintGatewayStatus(await gateways.start()); announce('Gateways started.'); }
+      gwError('');
+    } catch (error) { gwError(clean(error)); }
+    finally { btn.disabled = false; }
+  });
+  let gwTimer = null;
+  hub.onEvent(event => {
+    if (event.type !== 'gateway') return;
+    clearTimeout(gwTimer);
+    gwTimer = setTimeout(() => gateways.state().then(paintGatewayStatus).catch(() => {}), 150);
+  });
+  gateways.state().then(paintGatewayStatus).catch(() => {});
 
   // ------------------------------------------------------------ worktrees --
   async function showWorktree(s) {

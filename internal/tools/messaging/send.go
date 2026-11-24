@@ -38,6 +38,16 @@ func New(cfg config.GatewayConfig) *SendMessageTool {
 
 func (t *SendMessageTool) Name() string { return "send_message" }
 
+var sendMessageToolSchema = json.RawMessage(`{"type":"object","properties":{"platform":{"type":"string","enum":["telegram","discord","slack"],"description":"Gateway platform to send through."},"target":{"type":"string","description":"Destination: numeric chat ID for Telegram, channel ID for Discord or Slack."},"message":{"type":"string","description":"Text to send."}},"required":["platform","target","message"]}`)
+
+// Description implements the optional tool-description interface.
+func (t *SendMessageTool) Description() string {
+	return "Send a text message to a chat or channel on a configured gateway platform (Telegram, Discord or Slack). Use only when the user asks to notify or message someone there."
+}
+
+// Schema implements the optional tool-schema interface.
+func (t *SendMessageTool) Schema() json.RawMessage { return sendMessageToolSchema }
+
 // SendInput is the JSON input for send_message.
 type SendInput struct {
 	Platform string `json:"platform"` // "telegram", "discord", "slack"

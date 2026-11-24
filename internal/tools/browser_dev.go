@@ -36,6 +36,12 @@ func NewBrowserDevTool() *BrowserDevTool {
 }
 
 func (t *BrowserDevTool) Name() string { return "browser_dev" }
+func (t *BrowserDevTool) Description() string {
+	return "Run a JavaScript (Playwright) script through the external dev-browser CLI, which keeps a stateful, user-visible browser session. Returns stdout, stderr and exit code; errors if dev-browser is not installed."
+}
+func (t *BrowserDevTool) Schema() json.RawMessage { return browserDevSchema }
+
+var browserDevSchema = json.RawMessage(`{"type":"object","properties":{"script":{"type":"string","description":"JS script piped to dev-browser on stdin."},"connect":{"type":"boolean","description":"Pass --connect to attach to an existing dev-browser session."},"timeout_seconds":{"type":"integer","description":"Execution timeout in seconds (default 60)."}},"required":["script"]}`)
 
 type browserDevInput struct {
 	Script         string `json:"script"`

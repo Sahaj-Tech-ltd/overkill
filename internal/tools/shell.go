@@ -111,6 +111,16 @@ func (s *ShellTool) Name() string {
 	return "shell"
 }
 
+var shellToolSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"Shell command to run via sh -c."},"timeout_seconds":{"type":"integer","description":"Optional timeout in seconds (default estimated from the command, capped at 900)."},"working_dir":{"type":"string","description":"Optional working directory, relative to or inside the workspace."},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"Optional extra environment variables (PATH, LD_*, DYLD_* and shell startup variables are ignored)."}},"required":["command"]}`)
+
+// Description implements the optional tool metadata interface.
+func (s *ShellTool) Description() string {
+	return "Run a one-shot shell command (sh -c) in the workspace and return stdout/stderr combined, exit code, final cwd and timing. Use for builds, tests, and CLI commands that finish on their own; use pty_shell for interactive sessions."
+}
+
+// Schema implements the optional tool metadata interface.
+func (s *ShellTool) Schema() json.RawMessage { return shellToolSchema }
+
 func appendMarker(cmd string) string {
 	return appendMarkerWithID(cmd, overkillDoneMarker)
 }

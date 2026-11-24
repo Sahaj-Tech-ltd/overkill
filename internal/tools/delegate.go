@@ -42,6 +42,33 @@ func (d *DelegateTool) Name() string {
 	return "delegate_task"
 }
 
+// Description returns the model-facing tool description.
+func (d *DelegateTool) Description() string {
+	return "Delegate work to sub-agents. Pass goal (+context) for one task (auto-split if it lists independent items), tasks[] for a parallel batch, or a contract for an autonomous child verified by acceptance checks (wait=true blocks for its final report; otherwise poll with subagent_status/subagent_wait)."
+}
+
+// Schema returns the JSON schema for delegate_task input.
+func (d *DelegateTool) Schema() json.RawMessage { return delegateSchema }
+
+var delegateSchema = json.RawMessage(`{"type":"object","properties":{` +
+	`"goal":{"type":"string","description":"Goal for a single delegated task (used when tasks and contract are absent)."},` +
+	`"context":{"type":"string","description":"Extra context for the single-task goal."},` +
+	`"tasks":{"type":"array","description":"Batch mode: independent tasks run in parallel.","items":{"type":"object","properties":{"goal":{"type":"string"},"context":{"type":"string"},"model":{"type":"string","description":"Optional model override."}},"required":["goal"]}},` +
+	`"contract":{"type":"object","description":"Contract mode: frozen agreement for an autonomous child.","properties":{` +
+	`"id":{"type":"string"},"parent_session":{"type":"string"},"goal":{"type":"string"},` +
+	`"scope":{"type":"array","items":{"type":"string"},"description":"Paths the child may write."},` +
+	`"out_of_scope":{"type":"array","items":{"type":"string"},"description":"Glob patterns the child must not write."},` +
+	`"inputs":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","enum":["file","prior_result","spec","note"]},"value":{"type":"string"}},"required":["type","value"]}},` +
+	`"expected_outputs":{"type":"array","minItems":1,"items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","symbol","behavior","test"]},"spec":{"type":"string"}},"required":["kind","spec"]}},` +
+	`"integration_points":{"type":"array","items":{"type":"object","properties":{"description":{"type":"string"},"reference":{"type":"string"}},"required":["description"]}},` +
+	`"acceptance":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"cmd":{"type":"string"},"expect_exit":{"type":"integer"},"expect_stdout_contains":{"type":"string"},"timeout_seconds":{"type":"integer"}},"required":["name","cmd"]}},` +
+	`"budget":{"type":"object","properties":{"tokens":{"type":"integer","minimum":0},"steps":{"type":"integer","minimum":0},"wall_seconds":{"type":"integer","minimum":0,"description":"Wall-clock cap; decoded as a Go time.Duration (nanoseconds)."}}},` +
+	`"on_context_full":{"type":"string","enum":["compact_and_continue","handoff_to_parent","fail"]}` +
+	`},"required":["id","goal","expected_outputs"]},` +
+	`"wait":{"type":"boolean","description":"Contract mode: block until the child finishes and return its final report."},` +
+	`"workdir":{"type":"string","description":"Contract mode: working directory for the child."}` +
+	`}}`)
+
 // Execute dispatches a single task or a batch of tasks to the sub-agent manager.
 func (d *DelegateTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in delegateInput

@@ -48,6 +48,16 @@ func NewPatchTool(rootDir string) *PatchTool {
 // Name returns the tool identifier.
 func (p *PatchTool) Name() string { return "patch" }
 
+var patchToolSchema = json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path of the file to patch."},"patch":{"type":"string","description":"Unified diff hunks (@@ -a,b +c,d @@ with ' ', '-', '+' lines); --- / +++ headers are optional."}},"required":["path","patch"]}`)
+
+// Description implements the optional tool metadata interface.
+func (p *PatchTool) Description() string {
+	return "Apply a unified diff to a single workspace file with strict context validation; any mismatched context line fails the whole patch with no partial write. Use for multi-hunk edits where fs edit's single exact-string replace is awkward."
+}
+
+// Schema implements the optional tool metadata interface.
+func (p *PatchTool) Schema() json.RawMessage { return patchToolSchema }
+
 // Execute parses the patch and applies it.
 func (p *PatchTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in PatchInput

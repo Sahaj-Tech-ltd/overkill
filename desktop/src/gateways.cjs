@@ -1,0 +1,273 @@
+'use strict';
+// Messaging gateways (Telegram, Discord, Slack, Signal, Matrix, Mattermost,
+// WhatsApp) run by the Go backend's `overkill gateway --relay`. Each incoming
+// chat is answered by a Claude Code or Codex session through AgentHub: the
+// backend posts every turn to a loopback relay served here.
+
+const {EventEmitter} = require('node:events');
+const {spawn, execFile} = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+
+// Secrets are stored encrypted and never sent back to the renderer.
+const CHANNELS = {
+  telegram: {label: 'Telegram', fields: [{key: 'bot_token', label: 'Bot token', secret: true, required: true, help: 'From @BotFather'}]},
+  discord: {label: 'Discord', fields: [{key: 'bot_token', label: 'Bot token', secret: true, required: true, help: 'Discord developer portal → Bot'}, {key: 'require_mention', label: 'Only answer when @mentioned in servers', type: 'bool', value: true}]},
+  slack: {label: 'Slack', fields: [{key: 'app_token', label: 'App token (xapp-…)', secret: true, required: true}, {key: 'bot_token', label: 'Bot token (xoxb-…)', secret: true, required: true}]},
+  signal: {label: 'Signal', fields: [{key: 'rest_api_url', label: 'signal-cli REST URL', required: true, help: 'e.g. http://localhost:8080'}, {key: 'account', label: 'Phone number', required: true}, {key: 'auth_token', label: 'Auth token', secret: true}]},
+  matrix: {label: 'Matrix', fields: [{key: 'homeserver_url', label: 'Homeserver URL', required: true}, {key: 'user_id', label: 'User ID', required: true, help: '@bot:example.org'}, {key: 'access_token', label: 'Access token', secret: true, required: true}]},
+  mattermost: {label: 'Mattermost', fields: [{key: 'server_url', label: 'Server URL', required: true}, {key: 'bot_token', label: 'Bot token', secret: true, required: true}, {key: 'team_name', label: 'Team name', required: true}]},
+};
+
+const tomlString = v => JSON.stringify(String(v));
+
+function toToml(channels) {
+  const lines = ['# Written by the Overkill desktop app for its gateway relay. Do not edit.', ''];
+  for (const [name, spec] of Object.entries(CHANNELS)) {
+    const c = channels[name];
+    if (!c?.enabled) continue;
+    lines.push(`[gateways.${name}]`, 'enabled = true');
+    for (const f of spec.fields) {
+      const v = c.values?.[f.key];
+      if (v === undefined || v === '') continue;
+      lines.push(`${f.key} = ${f.type === 'bool' ? String(!!v) : tomlString(v)}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+class Gateways extends EventEmitter {
+  constructor({dir, hub, executable, encryption = null, spawnImpl = spawn}) {
+    super();
+    this.dir = dir; this.hub = hub; this.executable = executable; this.encryption = encryption; this.spawnImpl = spawnImpl;
+    this.file = path.join(dir, 'gateways.json');
+    this.home = path.join(dir, 'gateway-home');
+    this.config = {account: '', workspace: '', channels: {}};
+    this.child = null; this.log = ''; this.traffic = []; this.chats = new Map(); this.relay = null; this.token = '';
+    this.loaded = this.load();
+  }
+  channels() { return Object.entries(CHANNELS).map(([name, spec]) => ({name, label: spec.label, fields: spec.fields})); }
+  async load() {
+    try {
+      const doc = JSON.parse(await fsp.readFile(this.file, 'utf8'));
+      const channels = {};
+      for (const [name, c] of Object.entries(doc.channels || {})) {
+        if (!CHANNELS[name]) continue;
+        const values = {...(c.values || {})};
+        for (const [k, sealed] of Object.entries(c.sealed || {})) { try { values[k] = this.open(sealed); } catch {} }
+        channels[name] = {enabled: !!c.enabled, values};
+      }
+      this.config = {account: String(doc.account || ''), workspace: String(doc.workspace || ''), channels};
+    } catch {}
+  }
+  seal(text) { return this.encryption?.isEncryptionAvailable?.() ? {enc: this.encryption.encryptString(text).toString('base64')} : {plain: text}; }
+  open(sealed) { return sealed.enc ? this.encryption.decryptString(Buffer.from(sealed.enc, 'base64')) : sealed.plain; }
+  async persist() {
+    const channels = {};
+    for (const [name, c] of Object.entries(this.config.channels)) {
+      const values = {}, sealed = {};
+      for (const f of CHANNELS[name].fields) {
+        const v = c.values?.[f.key];
+        if (v === undefined || v === '') continue;
+        if (f.secret) sealed[f.key] = this.seal(String(v)); else values[f.key] = v;
+      }
+      channels[name] = {enabled: c.enabled, values, sealed};
+    }
+    await fsp.mkdir(this.dir, {recursive: true});
+    await fsp.writeFile(this.file, JSON.stringify({account: this.config.account, workspace: this.config.workspace, channels}, null, 2), {mode: 0o600});
+  }
+  async state() {
+    await this.loaded;
+    const channels = {};
+    for (const [name, spec] of Object.entries(CHANNELS)) {
+      const c = this.config.channels[name] || {enabled: false, values: {}};
+      const values = {};
+      for (const f of spec.fields) values[f.key] = f.secret ? (c.values?.[f.key] ? '••••••••' : '') : (c.values?.[f.key] ?? (f.type === 'bool' ? f.value : ''));
+      channels[name] = {enabled: !!c.enabled, values, ready: spec.fields.every(f => !f.required || c.values?.[f.key])};
+    }
+    return {running: !!this.child, account: this.config.account, workspace: this.config.workspace, channels, log: this.log.slice(-6000), traffic: this.traffic.slice(-50), chats: this.chats.size};
+  }
+  // Blank secret fields keep the saved value.
+  async save(input) {
+    await this.loaded;
+    if (input?.account !== undefined) this.config.account = String(input.account || '');
+    if (input?.workspace !== undefined) this.config.workspace = String(input.workspace || '');
+    for (const [name, patch] of Object.entries(input?.channels || {})) {
+      const spec = CHANNELS[name];
+      if (!spec) throw new Error(`Unknown gateway: ${name}`);
+      const current = this.config.channels[name] || {enabled: false, values: {}};
+      const values = {...current.values};
+      for (const f of spec.fields) {
+        if (!(f.key in (patch.values || {}))) continue;
+        let v = patch.values[f.key];
+        if (f.type === 'bool') v = !!v;
+        else { v = String(v ?? '').trim(); if (v.length > 4000) throw new Error(`${spec.label}: ${f.label} is too long.`); }
+        if (f.secret && v === '') continue;
+        if (f.secret && v === '••••••••') continue;
+        values[f.key] = v;
+      }
+      if (patch.clear) for (const f of spec.fields) if (f.secret) delete values[f.key];
+      const enabled = patch.enabled === undefined ? current.enabled : !!patch.enabled;
+      if (enabled) for (const f of spec.fields) if (f.required && !values[f.key]) throw new Error(`${spec.label}: enter the ${f.label.toLowerCase()} first.`);
+      this.config.channels[name] = {enabled, values};
+    }
+    await this.persist();
+    return this.state();
+  }
+  note(text) { this.log = (this.log + text).slice(-20000); this.emit('event', {type: 'gateway', kind: 'log'}); }
+  record(entry) {
+    this.traffic.push({at: Date.now(), ...entry, text: String(entry.text || '').slice(0, 400)});
+    if (this.traffic.length > 200) this.traffic.splice(0, this.traffic.length - 200);
+    this.emit('event', {type: 'gateway', kind: 'traffic'});
+  }
+
+  // ------------------------------------------------------------- relay --
+  async startRelay() {
+    if (this.relay) return;
+    this.token = crypto.randomBytes(24).toString('hex');
+    this.relay = http.createServer((req, res) => this.handle(req, res).catch(error => {
+      if (!res.headersSent) { res.writeHead(500, {'content-type': 'application/json'}); res.end(JSON.stringify({error: String(error.message || error)})); }
+      else res.end(JSON.stringify({type: 'error', content: String(error.message || error)}) + '\n');
+    }));
+    await new Promise((resolve, reject) => { this.relay.once('error', reject); this.relay.listen(0, '127.0.0.1', resolve); });
+    this.relayUrl = `http://127.0.0.1:${this.relay.address().port}`;
+  }
+  async handle(req, res) {
+    const auth = String(req.headers.authorization || '');
+    const expected = `Bearer ${this.token}`;
+    if (req.method !== 'POST' || auth.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected))) {
+      res.writeHead(401, {'content-type': 'application/json'}); res.end(JSON.stringify({error: 'unauthorized'})); return;
+    }
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 1_000_000) throw new Error('Message too large.'); }
+    const body = JSON.parse(raw || '{}');
+    const chat = String(body.session || 'default').slice(0, 200);
+    const json = value => { res.writeHead(200, {'content-type': 'application/json'}); res.end(JSON.stringify(value)); };
+    switch (req.url) {
+      case '/turn': return this.turn(chat, String(body.text || ''), res);
+      case '/interrupt': { const id = this.chats.get(chat); if (id) await this.stopTurn(id); return json({}); }
+      case '/steer': {
+        const id = this.chats.get(chat);
+        if (!id) return json({text: 'Nothing is running.'});
+        const r = await this.hub.send({session: id, text: String(body.text || ''), mode: 'steer'});
+        return json({text: r?.steered ? 'Added to the running answer.' : 'Queued for after this answer.'});
+      }
+      case '/command': {
+        const id = this.chats.get(chat);
+        if (body.command === 'compact' && id) { await this.hub.compact(id); return json({text: 'Compacting the conversation.'}); }
+        return json({text: 'That command is not available for this chat.'});
+      }
+      default: res.writeHead(404, {'content-type': 'application/json'}); res.end(JSON.stringify({error: 'not found'}));
+    }
+  }
+  async stopTurn(id) { try { await this.hub.interrupt(id); } catch {} }
+  async sessionFor(chat) {
+    const known = this.chats.get(chat);
+    if (known) { try { if (this.hub.session(known).status !== 'closed') return known; } catch {} }
+    if (!this.config.account) throw new Error('No account is set to answer gateway messages. Pick one in Gateways.');
+    if (!this.config.workspace) throw new Error('No workspace is set for gateway chats. Pick one in Gateways.');
+    const info = await this.hub.startSession({name: this.config.account, workspace: this.config.workspace});
+    this.chats.set(chat, info.id);
+    this.emit('event', {type: 'gateway', kind: 'session', session: info.id, chat});
+    return info.id;
+  }
+  async turn(chat, text, res) {
+    const id = await this.sessionFor(chat);
+    res.writeHead(200, {'content-type': 'application/x-ndjson'});
+    const write = line => { if (!res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
+    this.record({dir: 'in', chat, text});
+    let finished = false;
+    const done = new Promise(resolve => {
+      const onEvent = e => {
+        if (e?.type !== 'session_event' || e.event?.session !== id) return;
+        const ev = e.event;
+        if (ev.kind === 'text_delta') write({type: 'token', content: ev.text});
+        else if (ev.kind === 'tool' && ev.status === 'running') write({type: 'tool', name: ev.name});
+        else if (ev.kind === 'turn_end') {
+          if (ev.ok) { this.record({dir: 'out', chat, text: ev.text}); write({type: 'done'}); }
+          else { this.record({dir: 'error', chat, text: ev.error}); write({type: 'error', content: ev.error || 'The answer did not finish.'}); }
+          finished = true; this.hub.off('event', onEvent); resolve();
+        }
+      };
+      this.hub.on('event', onEvent);
+      res.on('close', () => { if (!finished) { this.hub.off('event', onEvent); void this.stopTurn(id); resolve(); } });
+    });
+    try { await this.hub.send({session: id, text}); }
+    catch (error) { write({type: 'error', content: error.message}); res.end(); return; }
+    await done;
+    res.end();
+  }
+
+  // ------------------------------------------------------------ process --
+  async start() {
+    await this.loaded;
+    if (this.child) return this.state();
+    const enabled = Object.entries(this.config.channels).filter(([, c]) => c.enabled).map(([n]) => n);
+    if (!enabled.length) throw new Error('Turn on at least one gateway first.');
+    if (!this.config.account) throw new Error('Pick the account that answers.');
+    if (!this.config.workspace) throw new Error('Pick the workspace gateway chats work in.');
+    if (!this.executable || !fs.existsSync(this.executable)) throw new Error('The Overkill backend binary is missing from this build.');
+    await this.startRelay();
+    await fsp.mkdir(this.home, {recursive: true});
+    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml(this.config.channels), {mode: 0o600});
+    this.log = '';
+    const child = this.spawnImpl(this.executable, ['gateway', '--relay', this.relayUrl], {
+      cwd: this.config.workspace, windowsHide: true,
+      env: {...process.env, OVERKILL_HOME: this.home, OVERKILL_GATEWAY_RELAY_TOKEN: this.token, OVERKILL_NO_UPDATE_CHECK: '1'},
+    });
+    this.child = child;
+    child.stdout?.on('data', d => this.note(String(d)));
+    child.stderr?.on('data', d => this.note(String(d)));
+    child.on('error', error => { this.note(`\nCould not start: ${error.message}\n`); });
+    child.on('close', code => {
+      if (this.child === child) this.child = null;
+      this.note(`\nGateways stopped${code ? ` (exit ${code})` : ''}.\n`);
+      this.emit('event', {type: 'gateway', kind: 'status', running: false});
+    });
+    this.emit('event', {type: 'gateway', kind: 'status', running: true});
+    return this.state();
+  }
+  async stop() {
+    const child = this.child;
+    if (!child) return this.state();
+    await new Promise(resolve => {
+      const timer = setTimeout(() => { if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill('SIGKILL'); }, 5000);
+      child.once('close', () => { clearTimeout(timer); resolve(); });
+      if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+      else child.kill('SIGTERM');
+    });
+    return this.state();
+  }
+  async close() { await this.stop().catch(() => {}); if (this.relay) { this.relay.close(); this.relay = null; } }
+
+  // ------------------------------------------------------------ pairing --
+  cli(args) {
+    return new Promise((resolve, reject) => {
+      if (!this.executable || !fs.existsSync(this.executable)) { reject(new Error('The Overkill backend binary is missing from this build.')); return; }
+      execFile(this.executable, args, {env: {...process.env, OVERKILL_HOME: this.home, OVERKILL_NO_UPDATE_CHECK: '1'}, windowsHide: true, timeout: 30000, maxBuffer: 4 << 20}, (error, stdout, stderr) => {
+        if (error) { reject(new Error(String(stderr || error.message).trim().split('\n').pop())); return; }
+        resolve(stdout);
+      });
+    });
+  }
+  async pairing() { const out = await this.cli(['pairing', 'list', '--json']); return JSON.parse(out.trim().split('\n').pop()); }
+  validChannel(c) { if (!/^[a-z]{2,20}$/.test(String(c))) throw new Error('Invalid channel.'); return String(c); }
+  async approve(input) {
+    const code = String(input?.code || '').trim();
+    if (!/^[A-Za-z0-9-]{3,40}$/.test(code)) throw new Error('Enter the pairing code the sender received.');
+    await this.cli(['pairing', 'approve', this.validChannel(input?.channel), code]);
+    return this.pairing();
+  }
+  async deny(input) {
+    const id = String(input?.id || '').trim();
+    if (!id || id.length > 200 || id.startsWith('-')) throw new Error('Invalid sender.');
+    await this.cli(['pairing', 'deny', this.validChannel(input?.channel), id]);
+    return this.pairing();
+  }
+}
+
+module.exports = {Gateways, CHANNELS, toToml};

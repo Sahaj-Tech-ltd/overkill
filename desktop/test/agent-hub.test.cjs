@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {AgentHub, AccountStore, accountEnv, safeSignInURL} = require('../src/agent-hub.cjs');
+const {codexMcpArgs, AgentHub, AccountStore, accountEnv, safeSignInURL} = require('../src/agent-hub.cjs');
 const {Worktrees, git} = require('../src/worktrees.cjs');
 
 const fixtures = path.join(__dirname, 'fixtures');
@@ -107,8 +107,23 @@ test('claude live session streams, asks for approval in-app and keeps going', as
   hub.decide({session: info.id, requestId: approval.event.requestId, allow: true});
   const second = await waitFor(sessionEvent('turn_end', e => e.text === 'edited'), 'second turn');
   assert.equal(second.event.ok, true);
-  const mcp = JSON.parse(fs.readFileSync(path.join(hub.store.root, 'lead-mcp.json'), 'utf8'));
+  const dir = path.join(hub.store.root, 'mcp');
+  const mcp = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find(f => f.startsWith('lead-'))), 'utf8'));
   assert.deepEqual(mcp.mcpServers['overkill-accounts'].args, ['claude', 'mcp']);
+  assert.deepEqual(mcp.mcpServers['overkill-tools'].args, ['tools-mcp', '--workspace', workspace, '--session', 'lead']);
+});
+
+test('every session gets the Overkill tools server unless it is switched off', async t => {
+  const {hub, workspace} = setup(t);
+  const helper = {name: 'h', provider: 'claude'};
+  assert.deepEqual(hub.toolsServer(helper, workspace).args, ['tools-mcp', '--workspace', workspace, '--session', 'h']);
+  const args = codexMcpArgs({overkill_tools: hub.toolsServer(helper, workspace)});
+  assert.equal(args[0], '-c');
+  assert.equal(args[1], `mcp_servers.overkill_tools.command=${JSON.stringify(process.execPath)}`);
+  assert.equal(args[3], `mcp_servers.overkill_tools.args=${JSON.stringify(['tools-mcp', '--workspace', workspace, '--session', 'h'])}`);
+  assert.deepEqual(codexMcpArgs({'a-b': {command: 'x', env: {K: 1}}}), ['-c', 'mcp_servers.a_b.command="x"', '-c', 'mcp_servers.a_b.args=[]', '-c', 'mcp_servers.a_b.env.K="1"']);
+  hub.setOverkillTools(false);
+  assert.equal(hub.toolsServer(helper, workspace), null);
 });
 
 test('claude sessions switch model, effort and mode mid-session', async t => {

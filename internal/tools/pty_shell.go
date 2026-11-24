@@ -60,6 +60,16 @@ func NewPTYShellTool(cwd string, opts ...func(*PTYShellTool)) *PTYShellTool {
 
 func (t *PTYShellTool) Name() string { return "pty_shell" }
 
+var ptyShellToolSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"Shell command to run via sh -c inside a pseudo-terminal."},"cwd":{"type":"string","description":"Optional working directory; must stay inside the workspace."},"timeout_seconds":{"type":"integer","description":"Optional timeout in seconds (default estimated from the command, capped at 900)."}},"required":["command"]}`)
+
+// Description implements the optional tool metadata interface.
+func (t *PTYShellTool) Description() string {
+	return "Run a shell command inside a pseudo-terminal (80x24) and return the combined terminal output and exit code. Use when a program behaves differently without a TTY (progress bars, colour, isatty checks); prefer shell for ordinary commands."
+}
+
+// Schema implements the optional tool metadata interface.
+func (t *PTYShellTool) Schema() json.RawMessage { return ptyShellToolSchema }
+
 type ptyShellInput struct {
 	Command        string `json:"command"`
 	Cwd            string `json:"cwd"`

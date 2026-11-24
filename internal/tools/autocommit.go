@@ -22,6 +22,14 @@ func NewAutocommitStageTool(c *automation.AutoCommitter) *AutocommitStageTool {
 
 func (t *AutocommitStageTool) Name() string { return "autocommit_stage" }
 
+var autocommitStageToolSchema = json.RawMessage(`{"type":"object","properties":{"stage":{"type":"string","description":"Verified stage that was reached, e.g. test-pass, build-green, lint-clean or patch-applied; only stages enabled in config actually commit."},"summary":{"type":"string","description":"Short reason appended to the commit message; defaults to \"agent-driven commit\"."}},"required":["stage"]}`)
+
+func (t *AutocommitStageTool) Description() string {
+	return "Create an automatic git commit after a verified stage (such as tests passing or the build going green), if that stage is enabled for autocommit. Returns whether a commit was made."
+}
+
+func (t *AutocommitStageTool) Schema() json.RawMessage { return autocommitStageToolSchema }
+
 type autocommitInput struct {
 	Stage   string `json:"stage"`             // test-pass | build-green | lint-clean | patch-applied
 	Summary string `json:"summary,omitempty"` // short reason appended to the commit message

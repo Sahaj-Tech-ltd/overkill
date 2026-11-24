@@ -99,6 +99,13 @@ type CreateGoalTool struct{ q GoalQuerier }
 func NewCreateGoalTool(q GoalQuerier) *CreateGoalTool { return &CreateGoalTool{q: q} }
 func (t *CreateGoalTool) Name() string                { return "create_goal" }
 
+var createGoalToolSchema = json.RawMessage(`{"type":"object","properties":{"objective":{"type":"string","description":"The goal objective for this session."},"token_budget":{"type":"integer","description":"Optional token budget for pursuing the goal (0 = unlimited)."}},"required":["objective"]}`)
+
+func (t *CreateGoalTool) Description() string {
+	return "Set the session's goal (objective plus optional token budget), replacing any existing goal. Use at the start of long-running work so progress can be tracked against a clear objective."
+}
+func (t *CreateGoalTool) Schema() json.RawMessage { return createGoalToolSchema }
+
 type createGoalInput struct {
 	Objective   string `json:"objective"`
 	TokenBudget int    `json:"token_budget,omitempty"`
@@ -133,6 +140,13 @@ type GetGoalTool struct{ q GoalQuerier }
 func NewGetGoalTool(q GoalQuerier) *GetGoalTool { return &GetGoalTool{q: q} }
 func (t *GetGoalTool) Name() string             { return "get_goal" }
 
+var getGoalToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *GetGoalTool) Description() string {
+	return "Return the current session goal (objective, budgets, status), or a 'no goal set' message. Use to re-check what you are working toward."
+}
+func (t *GetGoalTool) Schema() json.RawMessage { return getGoalToolSchema }
+
 func (t *GetGoalTool) Execute(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.q == nil {
 		return errorJSON("goal store not configured"), nil
@@ -153,6 +167,13 @@ type UpdateGoalTool struct{ q GoalQuerier }
 
 func NewUpdateGoalTool(q GoalQuerier) *UpdateGoalTool { return &UpdateGoalTool{q: q} }
 func (t *UpdateGoalTool) Name() string                { return "update_goal" }
+
+var updateGoalToolSchema = json.RawMessage(`{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked"],"description":"New goal status."}},"required":["status"]}`)
+
+func (t *UpdateGoalTool) Description() string {
+	return "Mark the session goal as 'complete' when achieved or 'blocked' when it cannot proceed. Returns the updated goal."
+}
+func (t *UpdateGoalTool) Schema() json.RawMessage { return updateGoalToolSchema }
 
 type updateGoalInput struct {
 	Status string `json:"status"`

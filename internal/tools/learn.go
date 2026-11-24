@@ -30,6 +30,13 @@ func NewLearnRecordTool(rec LearnRecorder) *LearnRecordTool {
 
 func (t *LearnRecordTool) Name() string { return "learn_record" }
 
+var learnRecordToolSchema = json.RawMessage(`{"type":"object","properties":{"class":{"type":"string","description":"Problem class that was just solved, e.g. 'flaky-test-fix'."}},"required":["class"]}`)
+
+func (t *LearnRecordTool) Description() string {
+	return "Record that a problem class was solved again; once it recurs enough times a save-as-skill suggestion is triggered. Use after solving a recurring kind of problem."
+}
+func (t *LearnRecordTool) Schema() json.RawMessage { return learnRecordToolSchema }
+
 type learnRecordInput struct {
 	Class string `json:"class"`
 }

@@ -23,6 +23,14 @@ func NewRegressionRecordTool(b *walls.RegressionBank) *RegressionRecordTool {
 
 func (t *RegressionRecordTool) Name() string { return "regression_record" }
 
+var regressionRecordToolSchema = json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"Short name of the bug."},"symptom":{"type":"string","description":"Observable failure the bug caused."},"root_cause":{"type":"string","description":"Optional root-cause explanation."},"test_cmd":{"type":"string","description":"Command that reproduces/guards the bug and passes once fixed; must not contain shell metacharacters ; & | backtick $ ( ) { } [ ]."},"commit_sha":{"type":"string","description":"Optional commit SHA of the fix."}},"required":["title","test_cmd"]}`)
+
+func (t *RegressionRecordTool) Description() string {
+	return "Record a fixed bug in the regression bank with a test command that guards against it returning. Use right after a verified bug fix."
+}
+
+func (t *RegressionRecordTool) Schema() json.RawMessage { return regressionRecordToolSchema }
+
 type regressionRecordInput struct {
 	Title     string `json:"title"`
 	Symptom   string `json:"symptom"`
@@ -73,6 +81,14 @@ func NewRegressionListTool(b *walls.RegressionBank) *RegressionListTool {
 
 func (t *RegressionListTool) Name() string { return "regression_list" }
 
+var regressionListToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *RegressionListTool) Description() string {
+	return "List all recorded regressions newest-first with their symptoms and test commands."
+}
+
+func (t *RegressionListTool) Schema() json.RawMessage { return regressionListToolSchema }
+
 func (t *RegressionListTool) Execute(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.bank == nil {
 		return errorJSON("regression bank not configured"), nil
@@ -98,6 +114,14 @@ func NewRegressionVerifyTool(b *walls.RegressionBank) *RegressionVerifyTool {
 }
 
 func (t *RegressionVerifyTool) Name() string { return "regression_verify" }
+
+var regressionVerifyToolSchema = json.RawMessage(`{"type":"object","properties":{"timeout_seconds":{"type":"integer","description":"Overall timeout in seconds; defaults to 300 when omitted or <= 0."}}}`)
+
+func (t *RegressionVerifyTool) Description() string {
+	return "Re-run every recorded regression test command and report pass/fail per entry plus an all_passing flag. Use before declaring a change done to confirm no old bug returned."
+}
+
+func (t *RegressionVerifyTool) Schema() json.RawMessage { return regressionVerifyToolSchema }
 
 type regressionVerifyInput struct {
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`

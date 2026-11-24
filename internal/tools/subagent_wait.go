@@ -21,6 +21,12 @@ func NewSubagentWaitTool(m *subagent.Manager) *SubagentWaitTool {
 }
 
 func (t *SubagentWaitTool) Name() string { return "subagent_wait" }
+func (t *SubagentWaitTool) Description() string {
+	return "Block until a contract-driven sub-agent finishes and return its final report, or return timeout=true with current status if timeout_seconds elapses first."
+}
+func (t *SubagentWaitTool) Schema() json.RawMessage { return subagentWaitSchema }
+
+var subagentWaitSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Sub-agent id returned by delegate_task."},"timeout_seconds":{"type":"integer","description":"Optional maximum wait in seconds; 0 waits indefinitely."}},"required":["id"]}`)
 
 type subagentWaitInput struct {
 	ID             string `json:"id"`

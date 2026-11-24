@@ -55,6 +55,9 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
     }]]))),
   prompts: Object.freeze(Object.fromEntries(['list', 'save', 'remove'].map(name => [name, input => ipcRenderer.invoke(`desktop:prompts:${name}`, input)]))),
   git: Object.freeze(Object.fromEntries(['status', 'diff', 'discard', 'commit', 'pull', 'push', 'pr', 'draftMessage'].map(name => [name, input => ipcRenderer.invoke(`desktop:git:${name}`, input)]))),
+  overkillTools: Object.freeze({call: input => ipcRenderer.invoke('desktop:tools:call', input), list: () => ipcRenderer.invoke('desktop:tools:list'), readSoul: () => ipcRenderer.invoke('desktop:soul:read'), writeSoul: text => ipcRenderer.invoke('desktop:soul:write', text)}),
+  cli: Object.freeze(Object.fromEntries(['extensions', 'toggleExtension', 'doctor', 'skillSearch', 'skillInstall', 'skillList', 'pluginList', 'pluginInstall', 'pluginRemove', 'pluginDoctor', 'updateCheck', 'modulesCheck', 'usage'].map(name => [name, input => ipcRenderer.invoke(`desktop:cli:${name}`, input)]))),
+  gateways: Object.freeze(Object.fromEntries(['channels', 'state', 'save', 'start', 'stop', 'pairing', 'approve', 'deny'].map(name => [name, input => ipcRenderer.invoke(`desktop:gateway:${name}`, input)]))),
   schedules: Object.freeze(Object.fromEntries(['list', 'add', 'remove', 'enable', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:schedule:${name}`, input)]))),
   terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:terminal:${name}`, input)]).concat([['onEvent', callback => {

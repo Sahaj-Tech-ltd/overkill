@@ -2,6 +2,7 @@ const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard,
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const {allowLocalFiles} = require('./local-files.cjs');
 const {Backend} = require('./backend.cjs');
 const {validateCanvas} = require('./canvas.cjs');
@@ -21,6 +22,8 @@ const {Worktrees} = require('./worktrees.cjs');
 const {Scheduler} = require('./scheduler.cjs');
 const {GitPanel} = require('./git-panel.cjs');
 const {PromptLibrary} = require('./prompts.cjs');
+const {Gateways} = require('./gateways.cjs');
+const {ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -31,7 +34,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler;
+let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -207,6 +210,57 @@ else {
       },
     };
     for (const [name, fn] of Object.entries(gitCalls)) register(`desktop:git:${name}`, fn);
+    gateways = new Gateways({dir: home, hub, executable: hub.overkillExecutable, encryption: safeStorage});
+    gateways.on('event', event => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', event); });
+    const gatewayCalls = {
+      channels: () => gateways.channels(),
+      state: () => gateways.state(),
+      save: input => gateways.save(input && typeof input === 'object' ? {account: input.account, workspace: input.workspace, channels: input.channels} : {}),
+      start: () => gateways.start(),
+      stop: () => gateways.stop(),
+      pairing: () => gateways.pairing(),
+      approve: input => gateways.approve(input),
+      deny: input => gateways.deny(input),
+    };
+    for (const [name, fn] of Object.entries(gatewayCalls)) register(`desktop:gateway:${name}`, fn);
+    // Overkill's own tools for the desktop panels (memory, standing orders, playbooks, journal…).
+    toolsPool = new ToolsPool({executable: hub.overkillExecutable, session: 'desktop'});
+    const PANEL_TOOLS = new Set(['standing_order_list', 'standing_order_add', 'standing_order_remove', 'standing_order_toggle', 'learnings_search', 'record_learning', 'playbook_list', 'segment_list', 'segment_load', 'segment_delete', 'tag_list', 'tag_remove', 'task_list', 'journal_search', 'journal_timeline', 'failhypo_search', 'alarm_list', 'alarm_cancel', 'automation_list', 'cron_list', 'regression_list', 'checkpoint_list', 'skill_extract', 'overkill_introspect']);
+    register('desktop:tools:call', input => {
+      const name = String(input?.name || '');
+      if (!PANEL_TOOLS.has(name)) throw new Error('That tool is not available here.');
+      const args = input?.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {};
+      return toolsPool.get(workspace).call(name, args);
+    });
+    register('desktop:tools:list', async () => (await toolsPool.get(workspace).tools()).map(t => ({name: t.name, description: t.description})));
+    const overkillHome = () => process.env.OVERKILL_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'overkill') : path.join(os.homedir(), '.overkill'));
+    const soulFile = () => path.join(overkillHome(), 'memories', 'soul.md');
+    register('desktop:soul:read', async () => { try { return {text: await fs.readFile(soulFile(), 'utf8'), path: soulFile()}; } catch { return {text: '', path: soulFile()}; } });
+    register('desktop:soul:write', async text => {
+      if (typeof text !== 'string' || text.length > 65536) throw new Error('soul.md must be text under 64 KB.');
+      await fs.mkdir(path.dirname(soulFile()), {recursive: true});
+      await fs.writeFile(soulFile(), text, 'utf8');
+      return {ok: true};
+    });
+    // Extensions, skill store, plugins, health checks and updates through the Overkill CLI.
+    const ok = (args, options) => runOverkill(hub.overkillExecutable, args, {cwd: workspace || undefined, ...options});
+    const word = (value, what, pattern = /^[A-Za-z0-9][A-Za-z0-9._@\/:-]{0,199}$/) => { const v = String(value || '').trim(); if (!pattern.test(v)) throw new Error(`Invalid ${what}.`); return v; };
+    const cliCalls = {
+      extensions: async () => lastJSON((await ok(['extensions', '--json'])).stdout),
+      toggleExtension: async input => { await ok(['extensions', input?.enabled ? 'enable' : 'disable', word(input?.kind, 'kind', /^[a-z]{2,20}$/), word(input?.id, 'extension')]); return lastJSON((await ok(['extensions', '--json'])).stdout); },
+      doctor: async () => lastJSON((await ok(['doctor', '--json'], {timeoutMs: 180000})).stdout),
+      skillSearch: async query => (await ok(['skill', 'search', word(query, 'search', /^[^\x00-\x1f-][^\x00-\x1f]{0,99}$/)])).stdout,
+      skillInstall: async slug => { const r = await ok(['skill', 'install', word(slug, 'skill name')], {timeoutMs: 300000}); return r.stdout + r.stderr; },
+      skillList: async () => (await ok(['skill', 'list'])).stdout,
+      pluginList: async () => (await ok(['plugin', 'list'])).stdout,
+      pluginInstall: async url => { const u = String(url || '').trim(); if (!/^https:\/\/[^\s]{4,300}$/.test(u)) throw new Error('Enter an https:// git URL.'); const r = await ok(['plugin', 'install', u], {timeoutMs: 300000}); return r.stdout + r.stderr; },
+      pluginRemove: async name => { const r = await ok(['plugin', 'remove', word(name, 'plugin')]); return r.stdout + r.stderr; },
+      pluginDoctor: async name => { const r = await ok(['plugin', 'doctor', word(name, 'plugin')]); return r.stdout + r.stderr; },
+      updateCheck: async () => { const r = await ok(['update', '--check'], {timeoutMs: 60000, env: {OVERKILL_NO_UPDATE_CHECK: ''}}); return r.stdout + r.stderr; },
+      modulesCheck: async () => { const r = await ok(['modules', 'check'], {timeoutMs: 120000}); return r.stdout + r.stderr; },
+      usage: async days => lastJSON((await ok(['usage', '--json', '--days', String(Math.max(1, Math.min(365, Number(days) || 30)))])).stdout),
+    };
+    for (const [name, fn] of Object.entries(cliCalls)) register(`desktop:cli:${name}`, fn);
     const prompts = new PromptLibrary({file: path.join(home, 'prompts.json')});
     register('desktop:prompts:list', () => prompts.list());
     register('desktop:prompts:save', input => prompts.save({name: input?.name, description: input?.description, text: input?.text, previous: input?.previous}));
@@ -378,6 +432,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop();
-    Promise.all([Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

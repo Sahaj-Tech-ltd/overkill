@@ -53,6 +53,13 @@ func (t *RecordLearningTool) WithCurrentModel(m CurrentModelProvider) *RecordLea
 
 func (t *RecordLearningTool) Name() string { return "record_learning" }
 
+var recordLearningToolSchema = json.RawMessage(`{"type":"object","properties":{"topic":{"type":"string","description":"Optional topic the lesson relates to."},"lesson":{"type":"string","description":"One-line lesson learned."},"tags":{"type":"array","items":{"type":"string"},"description":"Optional tags."}},"required":["lesson"]}`)
+
+func (t *RecordLearningTool) Description() string {
+	return "Append a one-line lesson learned to the durable, append-only learnings store. Use at the end of a task to capture insights worth remembering in future sessions."
+}
+func (t *RecordLearningTool) Schema() json.RawMessage { return recordLearningToolSchema }
+
 type recordLearningInput struct {
 	Topic  string   `json:"topic"`
 	Lesson string   `json:"lesson"`
@@ -107,6 +114,13 @@ func (t *LearningsSearchTool) WithCurrentModel(m CurrentModelProvider) *Learning
 }
 
 func (t *LearningsSearchTool) Name() string { return "learnings_search" }
+
+var learningsSearchToolSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Search text; empty returns all learnings."},"limit":{"type":"integer","description":"Maximum results. Default 20."},"model_id":{"type":"string","description":"Restrict to learnings recorded by this model; defaults to the active model when wired. Pass \"*\" to include every model."}}}`)
+
+func (t *LearningsSearchTool) Description() string {
+	return "Search previously recorded learnings, newest first. Use at the start of a task to recall relevant lessons from earlier sessions."
+}
+func (t *LearningsSearchTool) Schema() json.RawMessage { return learningsSearchToolSchema }
 
 type learningsSearchInput struct {
 	Query   string `json:"query,omitempty"`

@@ -27,6 +27,16 @@ func NewSliceDecomposeTool() *SliceDecomposeTool { return &SliceDecomposeTool{} 
 
 func (t *SliceDecomposeTool) Name() string { return "slice_decompose" }
 
+var sliceDecomposeToolSchema = json.RawMessage(`{"type":"object","properties":{"spec":{"type":"string","description":"Free-text feature description or scope statement to decompose."},"sort_topologically":{"type":"boolean","description":"Sort slices in dependency (build) order. Default true."}},"required":["spec"]}`)
+
+// Description implements the optional tool metadata interface.
+func (t *SliceDecomposeTool) Description() string {
+	return "Decompose a feature spec into vertical tracer-bullet slices (schema to API to UI to tests), each classified HITL or AFK and optionally sorted in dependency order. Use when asked to break down a feature or scaffold tickets; deterministic, no LLM call."
+}
+
+// Schema implements the optional tool metadata interface.
+func (t *SliceDecomposeTool) Schema() json.RawMessage { return sliceDecomposeToolSchema }
+
 type sliceDecomposeInput struct {
 	// Spec is the free-text feature description / scope statement to
 	// break into slices. Required.

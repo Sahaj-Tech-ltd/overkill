@@ -30,6 +30,14 @@ func NewSkillExtractTool(outputDir string) *SkillExtractTool {
 
 func (t *SkillExtractTool) Name() string { return "skill_extract" }
 
+var skillExtractToolSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Skill name; becomes the skill's directory under the skills folder."},"description":{"type":"string","description":"One-line summary of what the skill does."},"tags":{"type":"array","items":{"type":"string"},"description":"Optional tags for discovery."},"triggers":{"type":"array","items":{"type":"string"},"description":"Optional phrases or situations that should trigger the skill."},"transcript":{"type":"string","description":"Optional transcript or notes of the solved problem to distill into the skill body."}},"required":["name"]}`)
+
+func (t *SkillExtractTool) Description() string {
+	return "Write a reusable SKILL.md under the user's skills directory capturing how a problem was solved. Use after successfully solving a problem likely to recur."
+}
+
+func (t *SkillExtractTool) Schema() json.RawMessage { return skillExtractToolSchema }
+
 type skillExtractInput struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`

@@ -39,6 +39,16 @@ func (g *GitTool) Name() string {
 	return "git"
 }
 
+var gitToolSchema = json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["status","diff","log","add","commit","push","reset","stash"],"description":"Git operation to run in the workspace repository."},"staged":{"type":"boolean","description":"diff: show staged changes (--staged)."},"stat":{"type":"boolean","description":"diff: show a diffstat (--stat)."},"count":{"type":"integer","description":"log: number of commits to show (default 10)."},"paths":{"type":"array","items":{"type":"string"},"description":"add: paths to stage."},"message":{"type":"string","description":"commit: commit message (required for commit)."},"ref":{"type":"string","description":"reset: ref to hard-reset to (default HEAD); must not start with '-'."},"stash_action":{"type":"string","enum":["push","pop","list"],"description":"stash: sub-action (default push)."}},"required":["action"]}`)
+
+// Description implements the optional tool metadata interface.
+func (g *GitTool) Description() string {
+	return "Run common git operations in the workspace repository: status, diff, log, add, commit, push, reset --hard, and stash push/pop/list. Use for version-control steps; note reset is always --hard and discards uncommitted changes."
+}
+
+// Schema implements the optional tool metadata interface.
+func (g *GitTool) Schema() json.RawMessage { return gitToolSchema }
+
 func (g *GitTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in GitInput
 	if err := json.Unmarshal(input, &in); err != nil {

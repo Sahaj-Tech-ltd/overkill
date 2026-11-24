@@ -46,6 +46,14 @@ func NewIntrospectTool(dir string) *IntrospectTool {
 
 func (t *IntrospectTool) Name() string { return "overkill_introspect" }
 
+var introspectToolSchema = json.RawMessage(`{"type":"object","properties":{"topic":{"type":"string","enum":["codebase","model","issues","architecture"],"description":"Introspection file to read; omit to list available topics and whether each file exists."}}}`)
+
+func (t *IntrospectTool) Description() string {
+	return "Read Overkill's auto-generated self-introspection notes (codebase, model card, known issues, architecture). Call with no topic to list what is available; output is truncated at 30KB."
+}
+
+func (t *IntrospectTool) Schema() json.RawMessage { return introspectToolSchema }
+
 type introspectInput struct {
 	Topic string `json:"topic,omitempty"`
 }

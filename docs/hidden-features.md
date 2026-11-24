@@ -1,0 +1,100 @@
+# Overkill features that exist but are not in the desktop UI
+
+Date: 2026-11-24. Branch `feat/claude-accounts`.
+
+## How the desktop is split today
+
+The desktop app has two views:
+
+- **Chats view.** This is the original view and opens at launch. It talks to the Go backend (`overkill desktop-server`) and only works with an API-key provider set in Provider settings. It covers:
+  - chats
+  - flow status
+  - project-skill drafts
+  - clarifying questions
+  - canvas (read-only)
+  - the agent coordination, contracts and usage-reconciliation suite
+  - the stop-all button
+- **Team view** ("AI accounts & team"). This is the newer view. It drives the Claude Code and Codex CLIs on your own accounts. It uses **none** of the Go backend's features; its only link to it is the `overkill claude mcp` delegation helper.
+
+The table in section 1 is everything the Go backend can do that appears in **neither** view. Everything listed in section 1 is real code with tests, and is reachable from the CLI, the API or the daemon. Items marked † are complete but never started (dead wiring).
+
+## 1. Built in the backend, missing from the UI
+
+| # | Feature | What it does | How it's reached today | Needs from you |
+|---|---|---|---|---|
+| 1 | **Messaging gateways** | Telegram, Discord, Slack, Signal, Matrix, Mattermost, WhatsApp (Cloud API and whatsmeow QR pairing), SMS/iMessage bridge | `overkill telegram` etc., `overkill daemon start`, `gateway.test` RPC | bot tokens |
+| 2 | **DM pairing** | approve, deny or list unknown senders before the bot answers them | `overkill pairing`, web `/api/pairing/*` | — |
+| 3 | **Daemon** | always-on background process: gateways, cron, alarms, routines, sweeps | `overkill daemon start/stop/status/install` | — |
+| 4 | **Cron jobs** | scheduled agent runs; results are sent to a chat gateway, held until you're idle | daemon (Postgres cron) | — |
+| 5 | **Alarms** | timed wake-ups the agent can set for itself | daemon socket `alarm.*`, agent tool | — |
+| 6 | **Routines** | event → action rules with cooldowns | `overkill routine`, socket `routine.*` (forwarding of agent events is †) | — |
+| 7 | **Standing orders** | rules the agent always follows | `overkill orders`, agent tool | — |
+| 8 | **SOP procedures** | step-by-step procedures; webhook trigger `POST /sop/{id}` is † | daemon | — |
+| 9 | **Completion actions** | when a task finishes: notify Slack/Matrix/Signal/Discord/Telegram, git push, open PR, deploy | daemon and `serve` | — |
+| 10 | **Long-term memory** | semantic and episodic memory, memory DAG, auto-extracted facts, segments | agent tools, `memo.*` RPC | — |
+| 11 | **Personality / SOUL** | soul.md identity, tone, memo phrases, frustration detection | `~/.overkill/soul.md`, `memo.*` | — |
+| 12 | **Playbooks and learnings** | playbooks that improve from corrections; reflexion notes; credit assignment | agent runtime | — |
+| 13 | **Skills manager** | list and toggle skills, search and install from ClawHub with a safety scan, block list | `overkill skill`, `skills.*` RPC | registry token (optional) |
+| 14 | **Plugins and extensions** | install plugins from git, doctor, enable/disable plugins, MCP servers, hooks and skills in one place | `overkill plugin`, `overkill extensions`, `extensions.*` RPC | — |
+| 15 | **Modules updater** | update bundled skills, dependencies and plugins | `overkill modules` | — |
+| 16 | **Model routing** | smart router picks a model per request; preview; cheapest model in a family | `overkill route`, `models.*` RPC | — |
+| 17 | **Thinking level and modes** | reasoning effort, plan/auto mode for backend chats | `thinking.set_level`, `mode.set` RPC | — |
+| 18 | **Session tools** | fork, undo, steer, delete, audit log, per-session usage | `agent.fork/undo/steer`, `session.*` RPC | — |
+| 19 | **Snapshots, share, sync** | export sessions, share as an HTML link, sync sessions to file/S3/git | `overkill snapshot/share/sync` | S3 or git remote for sync |
+| 20 | **Todos and task graph** | per-session todo list; task graph across sessions; background task ledger | `todo.*` RPC, `overkill thread`, `overkill task` | — |
+| 21 | **Subagents** | named subagents (explore/plan/verify/custom); LATS multi-branch search | `overkill delegate`, `agent.subagents`, `run --lats` | — |
+| 22 | **Journal** | flight recorder replay, LLM-written session diary, live SSE dashboard | `overkill journal replay/narrate`, `/dashboard/events` | — |
+| 23 | **Behaviour monitor** | scans sessions for behaviour problems; extracts failed hypotheses | `overkill monitor`, `overkill failhypo`, daemon every 5 minutes | — |
+| 24 | **Safety checks** | hallucination scan, claim audit, post-write syntax verify, prompt-injection and MCP shield, skill scanner | agent runtime, `overkill skill scan` | VirusTotal key (optional) |
+| 25 | **Go checkpoints** | file snapshots before destructive operations; list, restore, prune | `overkill checkpoint` | — |
+| 26 | **Doctor** | self-test of every subsystem; database backup and restore | `overkill doctor`, `status.health` | — |
+| 27 | **Config editor and setup wizard** | view and edit config.toml, provider wizard, theme | `overkill config/setup`, `config.*`, `wizard.*` | — |
+| 28 | **Self-update** | update from GitHub releases, with rollback | `overkill update` | — |
+| 29 | **Introspect** | generate CODEBASE.md and MODEL_CARD.md for a repo | `overkill introspect` | — |
+| 30 | **Voice in/out** | whisper.cpp transcription, TTS agent tool | `multimodal`, `tools/tts` | whisper model |
+| 31 | **Image generation and vision** | image generation tool; describe images for text-only models | agent tools | image API key |
+| 32 | **Agent browser and web tools** | headless Chrome the agent drives, web search and fetch | agent tools, `overkill browser test` | Chrome |
+| 33 | **Canvas editing** | the UI can only read the canvas; push and reset exist | `canvas.apply/reset`, web `/api/canvas/*` | — |
+| 34 | **Web UI** | browser version of Overkill with a token login (use it from your phone on your network) | `overkill web` | — |
+| 35 | **ACP server and peers** | other agents message Overkill over HTTP; peer credentials; remote tasks | `overkill acp`, `overkill agent-peers` | — |
+| 36 | **Coordination webhooks** | callback subscriptions, deliveries, retry | `coordination.callback.*` RPC | — |
+| 37 | **Pre-push check** | lint and test gate, ASCII push preview | `overkill check`, `overkill push` | — |
+| 38 | **Feature flags** | percentage rollout and overrides from features.toml | loaded, but nothing checks a flag (inert) | — |
+
+Dead code, complete but never started: the `flows` registry package, `speculation` (idle next-action prediction), the SOP webhook server, the routine event forwarder, the parallel runner, the recalibration probe. `overkill gateway` claims to run all gateways but only prints them. `overkill daemon start` does run them.
+
+## 2. Features other harnesses have that Overkill has nowhere
+
+Taken from Hermes, OpenClaw, pi, Omnigent, Claude Code and Codex docs (late 2026).
+
+| Feature | Who has it |
+|---|---|
+| Email, Teams, Google Chat, iMessage (BlueBubbles), IRC, LINE, WeChat/Feishu/QQ/DingTalk channels | Hermes, OpenClaw |
+| Live voice conversation mode, wake word, phone-call channel | Hermes, OpenClaw, Codex |
+| Agent writes and refines its own skills after hard tasks | Hermes |
+| Named bots, each with its own model, memory and chats, working together in group chats | Hermes Bot Mode, OpenClaw routing |
+| Remote execution backends: Docker, SSH, Modal, Daytona, E2B | Hermes, Omnigent |
+| Device nodes: phone camera, screen, location, notifications, run on a paired machine | OpenClaw |
+| Music and video generation | OpenClaw |
+| Mobile app or remote control of a running session, push notifications | Claude Code, Codex, Omnigent |
+| Live session sharing and co-driving | Omnigent, Claude Code |
+| Spend budgets and tool-call caps per session or agent | Omnigent (Overkill has per-request coordination budgets only) |
+| Model failover | OpenClaw, Claude Code |
+| Import settings, memory and skills from other agents | Hermes |
+| Debate mode: two vendors argue until they agree | Omnigent (Overkill has side-by-side compare) |
+| Session tree view with branches | pi |
+| Extension API with UI hooks (dialogs, hotkeys, custom tools) | pi, OpenClaw |
+| Trajectory export and RL tooling | Hermes |
+
+## 3. Suggested order for piping into the UI
+
+1. **Bridge the two views.** Give Claude Code and Codex sessions the backend's powers as MCP tools from one local `overkill` MCP server: memory, alarms, cron, gateways send, canvas, todos, skills. Then account sessions get the backend features without an API key.
+2. **Gateways panel.** Tokens stored with safeStorage; start/stop per gateway; pairing approvals; test button; incoming chats routed to a chosen account session (Claude Code or Codex) or to the backend agent.
+3. **Daemon and automation panel.** Daemon on/off; cron jobs, alarms, routines, standing orders and SOPs in one list, alongside the schedules already in the team view.
+4. **Memory and personality panel.** Browse, search, edit and delete memories; edit soul.md; playbooks and learnings.
+5. **Skills, plugins and extensions manager.** Covers ClawHub search and install with the scan, toggles and plugin doctor. Merged with the existing project-skills drafts.
+6. **Health and settings.** Doctor results, config editor, update, backup and restore, models and routing preview.
+7. **Journal and monitor.** Session replay, diary, behaviour scan, failed hypotheses.
+8. **Voice.** Mic button using the existing whisper transcription; TTS readout.
+9. **Share, snapshot and sync** actions on any session; web UI toggle with a QR code for your phone.
+10. **Gaps from section 2.** Remote backends, debate mode, failover, budgets, email channel.

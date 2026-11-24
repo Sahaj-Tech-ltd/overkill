@@ -25,6 +25,14 @@ func NewArchitectureWallTool(w *walls.ArchitectureWall) *ArchitectureWallTool {
 
 func (t *ArchitectureWallTool) Name() string { return "wall_architecture" }
 
+var wallArchitectureToolSchema = json.RawMessage(`{"type":"object","properties":{"files":{"type":"object","description":"Map of relative file path to full file content for the files you just modified.","additionalProperties":{"type":"string"}}},"required":["files"]}`)
+
+func (t *ArchitectureWallTool) Description() string {
+	return "Check modified files against the project's rule-based architecture constraints (cheap, no LLM call). Run before committing a patch to catch boundary violations."
+}
+
+func (t *ArchitectureWallTool) Schema() json.RawMessage { return wallArchitectureToolSchema }
+
 type wallArchInput struct {
 	// Files maps relative-path → file content. The agent supplies only
 	// the files it just modified; the wall checks them against the loaded
@@ -67,6 +75,14 @@ func NewOuroborosWallTool(w *walls.OuroborosWall) *OuroborosWallTool {
 }
 
 func (t *OuroborosWallTool) Name() string { return "wall_ouroboros" }
+
+var wallOuroborosToolSchema = json.RawMessage(`{"type":"object","properties":{"code":{"type":"string","description":"The implementation under review."},"spec":{"type":"string","description":"What the code is supposed to do; the review scores the gap between code and spec."}},"required":["code","spec"]}`)
+
+func (t *OuroborosWallTool) Description() string {
+	return "Run an expensive adversarial LLM code review (on a separate review model) scoring how well code meets its spec. Only use when the user asks for a review or before a destructive merge."
+}
+
+func (t *OuroborosWallTool) Schema() json.RawMessage { return wallOuroborosToolSchema }
 
 type wallOuroborosInput struct {
 	// Code is the implementation under review. Spec is what the code is
