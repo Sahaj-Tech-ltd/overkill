@@ -511,3 +511,28 @@ test('restore files to before any message, and undo the restore', async t => {
   assert.deepEqual(await hub.rewindFiles({id: r.undoId}), {restored: 0, undoId: ''}, 'nothing to do');
   await assert.rejects(hub.rewindFiles({id: 'k00'}), /no longer available/);
 });
+
+test('"always allow" adds a session rule that approves matching requests, and can be removed', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: claude.id, text: 'please edit a file'});
+  const first = await waitFor(sessionEvent('approval', e => e.session === claude.id), 'claude approval');
+  assert.deepEqual(first.event.rule, {key: 'tool:Write', label: 'every Write call'});
+  hub.decide({session: claude.id, requestId: first.event.requestId, allow: true, always: true});
+  await waitFor(sessionEvent('turn_end', e => e.session === claude.id), 'first edit');
+  assert.deepEqual(hub.sessionOptions(claude.id).rules.map(r => r.key), ['tool:Write']);
+  await hub.send({session: claude.id, text: 'please edit a file'});
+  await waitFor(sessionEvent('info', e => e.session === claude.id && /Allowed automatically \(every Write call\)/.test(e.text)), 'auto allowed');
+  await waitFor(e => events.filter(sessionEvent('turn_end', x => x.session === claude.id && x.text === 'edited')).length >= 2, 'second edit');
+  assert.equal(events.filter(sessionEvent('approval', e => e.session === claude.id)).length, 1, 'no second prompt');
+  hub.removeRule({session: claude.id, key: 'tool:Write'});
+  assert.deepEqual(hub.sessionOptions(claude.id).rules, []);
+  await hub.send({session: claude.id, text: 'please edit a file'});
+  await waitFor(() => events.filter(sessionEvent('approval', e => e.session === claude.id)).length === 2, 'asks again after removal');
+  const codex = await hub.startSession({name: 'op', workspace});
+  await hub.send({session: codex.id, text: 'run the tests'});
+  const cx = await waitFor(sessionEvent('approval', e => e.session === codex.id), 'codex approval');
+  assert.deepEqual(cx.event.rule, {key: 'cmd:npm test', label: 'commands starting with “npm test”'});
+});

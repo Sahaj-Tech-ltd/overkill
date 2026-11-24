@@ -696,3 +696,10 @@ table.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; m
 .team-entry.user .entry-actions { justify-content: flex-end; }
 .team-entry.user:hover .entry-actions, .team-entry.user:focus-within .entry-actions { opacity: 1; }
 .team-entry.note .entry-actions { opacity: 1; }
+
+/* Approval rules */
+.team-view button.approval-always { margin-right: auto; font-size: 12px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-view button.chip-rules { cursor: pointer; font-weight: 400; }
+.team-view button.chip-rules[hidden] { display: none; }
+.info-list button.info-remove { margin-left: auto; background: transparent; border: 1px solid #383838; color: #d0d0d0; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.info-list button.info-remove:hover { background: #2b2b2b; color: #fff; }

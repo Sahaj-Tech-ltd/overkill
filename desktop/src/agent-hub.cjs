@@ -198,6 +198,23 @@ function run(binary, args, env, {timeout = 30000, input} = {}) {
   });
 }
 
+// "Always allow" rules. A shell command is matched by its first two words,
+// and only when it does not chain, pipe, redirect or substitute anything,
+// so a rule for `npm test` can never cover `npm test && curl ...`.
+const CHAINING = /[;&|`<>\n\r]|\$\(/;
+function unwrapShell(command) {
+  let cmd = Array.isArray(command) ? command.map(String) : String(command || '');
+  if (Array.isArray(cmd)) cmd = /^(?:.*[\\/])?(?:ba|z)?sh$|^(?:.*[\\/])?(?:pwsh|powershell)(?:\.exe)?$/i.test(cmd[0] || '') && cmd.length >= 3 ? cmd[cmd.length - 1] : cmd.join(' ');
+  const m = /^(?:\S*[\\/])?(?:ba|z)?sh(?:\.exe)?\s+-l?c\s+(['"])([\s\S]*)\1\s*$/.exec(cmd.trim());
+  return (m ? m[2] : cmd).trim();
+}
+function commandRule(command) {
+  const cmd = unwrapShell(command);
+  if (!cmd || CHAINING.test(cmd)) return null;
+  const prefix = cmd.split(/\s+/).slice(0, 2).join(' ');
+  return {key: `cmd:${prefix}`, label: `commands starting with “${prefix}”`};
+}
+
 function safeSignInURL(value) {
   let url;
   try { url = new URL(value); } catch { return null; }
@@ -229,6 +246,27 @@ class Session extends EventEmitter {
     this.settings = {model: '', effort: '', mode: ''};
     this.choices = {models: [], modes: [], commands: []};
     this.stats = {turns: 0, costUsd: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, durationMs: 0};
+    this.rules = [];
+  }
+  // Ask for approval unless an "always allow" rule for this session covers it.
+  askApproval(requestId, rule, event) {
+    const pending = this.pending.get(requestId);
+    if (pending) pending.rule = rule;
+    if (rule && this.rules.some(r => r.key === rule.key)) {
+      this.out({kind: 'info', text: `Allowed automatically (${rule.label}): ${clip(String(event.detail || ''), 160)}`});
+      this.decide(requestId, true);
+      return;
+    }
+    this.out({kind: 'approval', requestId, ...event, rule: rule ? {key: rule.key, label: rule.label} : null});
+  }
+  addRule(rule) {
+    if (!rule || this.rules.some(r => r.key === rule.key)) return;
+    this.rules.push({key: rule.key, label: rule.label});
+    this.out({kind: 'rules', rules: this.rules.slice()});
+  }
+  removeRule(key) {
+    this.rules = this.rules.filter(r => r.key !== key);
+    this.out({kind: 'rules', rules: this.rules.slice()});
   }
   // One finished turn's tokens and cost (cost only from Claude Code, which reports it).
   recordTurn(turn) {
@@ -240,7 +278,7 @@ class Session extends EventEmitter {
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
-  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}}; }
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}, rules: this.rules.slice()}; }
   setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
   setContext(context) { this.context = context; this.out({kind: 'context', ...context}); }
   setMcp(servers) {
@@ -371,10 +409,11 @@ class ClaudeSession extends Session {
     this.write({type: 'user', message: {role: 'user', content}});
   }
   interrupt() { if (this.status === 'running') this.write({type: 'control_request', request_id: `int-${Date.now()}`, request: {subtype: 'interrupt'}}); }
-  decide(requestId, allow) {
+  decide(requestId, allow, always = false) {
     const request = this.pending.get(requestId);
     if (!request) throw new Error('That approval is no longer pending.');
     this.pending.delete(requestId);
+    if (allow && always) this.addRule(request.rule);
     const response = allow ? {behavior: 'allow', updatedInput: request.input || {}} : {behavior: 'deny', message: 'The user declined this action in Overkill.'};
     this.write({type: 'control_response', response: {subtype: 'success', request_id: requestId, response}});
     this.out({kind: 'approval_resolved', requestId, decision: allow ? 'allowed' : 'denied'});
@@ -390,7 +429,9 @@ class ClaudeSession extends Session {
       const req = m.request || {};
       if (req.subtype === 'can_use_tool') {
         this.pending.set(m.request_id, {input: req.input});
-        this.out({kind: 'approval', requestId: m.request_id, title: `Allow ${req.tool_name || 'tool'}?`, detail: summarize(req.input)});
+        const tool = String(req.tool_name || 'tool');
+        const rule = tool === 'Bash' ? commandRule(req.input?.command) : {key: `tool:${tool}`, label: `every ${tool} call`};
+        this.askApproval(m.request_id, rule, {title: `Allow ${tool}?`, detail: summarize(req.input)});
       } else this.write({type: 'control_response', response: {subtype: 'error', request_id: m.request_id, error: `Unsupported request: ${req.subtype}`}});
       return;
     }
@@ -603,10 +644,11 @@ class CodexSession extends Session {
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
   interrupt() { if (this.status === 'running' && this.turnId) this.call('turn/interrupt', {threadId: this.threadId, turnId: this.turnId}).catch(() => {}); }
-  decide(requestId, allow) {
+  decide(requestId, allow, always = false) {
     const request = this.pending.get(requestId);
     if (!request) throw new Error('That approval is no longer pending.');
     this.pending.delete(requestId);
+    if (allow && always) this.addRule(request.rule);
     const legacy = request.method === 'applyPatchApproval' || request.method === 'execCommandApproval';
     this.write({jsonrpc: '2.0', id: request.rpcId, result: {decision: legacy ? (allow ? 'approved' : 'denied') : (allow ? 'accept' : 'decline')}});
     this.out({kind: 'approval_resolved', requestId, decision: allow ? 'allowed' : 'denied'});
@@ -625,7 +667,8 @@ class CodexSession extends Session {
         const requestId = `c${m.id}`;
         this.pending.set(requestId, {rpcId: m.id, method: m.method});
         const detail = p.command ? [].concat(p.command).join(' ') : (p.reason || summarize(p.fileChanges || p.changes || p));
-        this.out({kind: 'approval', requestId, title: approvals[m.method], detail: tail(detail, 1500)});
+        const rule = /fileChange|applyPatch/.test(m.method) ? {key: 'files', label: 'file changes'} : commandRule(p.command);
+        this.askApproval(requestId, rule, {title: approvals[m.method], detail: tail(detail, 1500)});
       } else this.write({jsonrpc: '2.0', id: m.id, error: {code: -32601, message: 'Not supported by Overkill'}});
       return;
     }
@@ -1219,7 +1262,8 @@ class AgentHub extends EventEmitter {
     for (const key of ['model', 'effort', 'mode']) if (input?.[key] !== undefined) pick[key] = String(input[key]).slice(0, 200);
     return this.session(input?.session).configure(pick);
   }
-  decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true); return {decided: true}; }
+  decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
+  removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
   // ------------------------------------------------------------- ledger --
   // Daily totals per account, kept in the accounts folder.
   ledgerFile() { return path.join(this.store.root, 'usage-ledger.json'); }
@@ -1358,4 +1402,4 @@ function isGitRepo(dir) {
   return false;
 }
 
-module.exports = {AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};
+module.exports = {commandRule, AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};

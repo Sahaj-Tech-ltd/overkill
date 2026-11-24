@@ -653,7 +653,8 @@
     }), {hidden: true});
     s.mcpChip = button('', 'chip chip-mcp', () => showMcp(s), {hidden: true});
     s.statsChip = button('', 'chip chip-stats', () => openUsage(), {hidden: true, title: 'Usage and cost'});
-    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.statsChip, s.mcpChip,
+    s.rulesChip = button('', 'chip chip-rules', () => showRules(s), {hidden: true, title: 'Approvals allowed automatically in this session'});
+    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.statsChip, s.rulesChip, s.mcpChip,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       s.info.worktree
         ? button('', 'chip chip-folder chip-worktree', () => showWorktree(s), {title: s.info.worktree.path, 'aria-label': `Worktree on branch ${s.info.worktree.branch}. Show worktree actions.`})
@@ -758,6 +759,7 @@
     if (options.usage) renderUsage(s, options.usage);
     if (options.context) renderContext(s, options.context);
     if (options.mcp?.length) renderMcp(s, options.mcp);
+    if (options.rules?.length) renderRules(s, options.rules);
     if (options.stats?.turns) renderStats(s, options.stats);
     if (options.queue) renderQueue(s, options.queue);
     updatePanel(s);
@@ -1296,13 +1298,15 @@
       case 'approval': {
         const allow = el('button', {type: 'button', class: 'primary', text: 'Allow'});
         const deny = el('button', {type: 'button', text: 'Deny'});
+        const always = e.rule ? el('button', {type: 'button', class: 'subtle approval-always', text: `Always allow ${e.rule.label}`, title: 'For the rest of this session. You can remove it from the Rules chip.'}) : null;
         const card = el('div', {class: 'approval-card', role: 'group', 'aria-labelledby': `appr-${e.requestId}`},
           el('div', {class: 'approval-text'},
             el('h3', {id: `appr-${e.requestId}`, text: `${who} asks: ${e.title}`}),
             e.detail ? el('pre', {text: e.detail}) : null),
-          el('div', {class: 'approval-actions'}, deny, allow));
-        const decide = value => { allow.disabled = deny.disabled = true; hub.decide({session: s.info.id, requestId: e.requestId, allow: value}).catch(error => { showError(error); allow.disabled = deny.disabled = false; }); };
+          el('div', {class: 'approval-actions'}, always, deny, allow));
+        const decide = (value, forever = false) => { allow.disabled = deny.disabled = true; if (always) always.disabled = true; hub.decide({session: s.info.id, requestId: e.requestId, allow: value, always: forever}).catch(error => { showError(error); allow.disabled = deny.disabled = false; if (always) always.disabled = false; }); };
         allow.addEventListener('click', () => decide(true)); deny.addEventListener('click', () => decide(false));
+        always?.addEventListener('click', () => decide(true, true));
         s.approvals.set(e.requestId, {card, title: e.title});
         s.approvalsBox.append(card);
         updatePanel(s); renderTabs();
@@ -1343,6 +1347,7 @@
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
       case 'mcp': renderMcp(s, e.servers); break;
+      case 'rules': renderRules(s, e.rules); break;
       case 'checkpoint': s.nextCheckpoint = e.checkpointId; break;
       case 'stats': renderStats(s, e.stats); break;      case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
@@ -1423,6 +1428,34 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ------------------------------------------------------ approval rules --
+  function renderRules(s, rules) {
+    s.rules = rules || [];
+    s.rulesChip.hidden = !s.rules.length;
+    s.rulesChip.textContent = `Auto-allow ${s.rules.length}`;
+    s.rulesChip.setAttribute('aria-label', `${s.rules.length} approval rule${s.rules.length === 1 ? '' : 's'} in this session. Review or remove.`);
+    if ($('team-info').open && $('team-info').dataset.for === `rules:${s.info.id}`) paintRules(s);
+  }
+  function paintRules(s) {
+    $('team-info-list').replaceChildren(...s.rules.map(r => el('li', {},
+      el('span', {class: 'info-name', text: `Always allow ${r.label}`}),
+      button('Remove', 'subtle info-remove', async () => {
+        try { await hub.removeRule({session: s.info.id, key: r.key}); announce(`Removed: ${r.label}. ${s.info.account} will ask again.`); } catch (error) { showError(error); }
+        ($('team-info-list').querySelector('button') || $('team-info-close')).focus();
+      }, {'aria-label': `Remove the rule allowing ${r.label}`}))));
+    if (!s.rules.length) $('team-info-list').append(el('li', {}, el('span', {class: 'info-meta', text: 'No rules. Every action asks first again.'})));
+  }
+  function showRules(s) {
+    $('team-info-title').textContent = `Allowed automatically · ${s.info.account}`;
+    $('team-info-help').textContent = 'These actions run without asking for the rest of this session. Commands that chain, pipe or redirect always ask.';
+    $('team-info').dataset.for = `rules:${s.info.id}`;
+    paintRules(s);
+    const back = document.activeElement;
+    $('team-info-close').onclick = () => { $('team-info').close(); delete $('team-info').dataset.for; (back?.isConnected ? back : s.textarea).focus(); };
+    $('team-info').showModal();
+    ($('team-info-list').querySelector('button') || $('team-info-close')).focus();
+  }
 
   // ------------------------------------------------------- restore points --
   async function rewindTo(s, id) {
