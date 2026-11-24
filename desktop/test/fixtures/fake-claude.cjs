@@ -2,7 +2,7 @@
 // Fake Claude Code CLI speaking the auth and stream-json protocols.
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2);
-let fakeCost = 0;
+let fakeCost = 0, loopCount = 0;
 const dir = process.env.CLAUDE_CONFIG_DIR || '';
 const out = obj => process.stdout.write(JSON.stringify(obj) + '\n');
 if (process.env.ANTHROPIC_API_KEY) { console.error('leaked api key'); process.exit(9); }
@@ -62,6 +62,13 @@ if (args.includes('--input-format')) {
         if (text === '/compact') {
           out({type: 'system', subtype: 'compact_boundary'});
           out({type: 'result', subtype: 'success', is_error: false, result: 'Compacted', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/loop task|Keep going with the task/.test(text)) {
+          loopCount += 1;
+          const reply = loopCount >= 3 ? `finished step ${loopCount}. ALL DONE` : `did step ${loopCount}`;
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
           continue;
         }
         if (/cost please/.test(text)) {

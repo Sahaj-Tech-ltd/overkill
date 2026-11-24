@@ -1263,6 +1263,7 @@ class AgentHub extends EventEmitter {
     return this.session(input?.session).configure(pick);
   }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
+  loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
   // ------------------------------------------------------------- ledger --
   // Daily totals per account, kept in the accounts folder.
@@ -1364,7 +1365,54 @@ class AgentHub extends EventEmitter {
     if (!reviewer.lastAnswer.trim()) throw new Error('The reviewer has no findings yet.');
     return Promise.resolve(this.sendTo(lead, `Findings from the ${reviewer.account.provider === 'codex' ? 'Codex' : 'Claude'} reviewer (${reviewer.account.name}). Verify each one; fix the real problems and explain any you reject as false positives:\n\n${tail(reviewer.lastAnswer, 20000)}`)).then(() => ({sent: true}));
   }
+  // --------------------------------------------------------------- loops --
+  // Send a task, then a follow-up after every answer until the reply contains
+  // the stop word, the turn cap is reached, a turn fails, or someone stops it.
+  async startLoop(input) {
+    const s = this.session(input?.session);
+    const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
+    if (!prompt) throw new Error('Write the task for the loop.');
+    const until = String(input?.until || 'ALL DONE').trim().slice(0, 60) || 'ALL DONE';
+    const max = Math.min(50, Math.max(1, Math.round(Number(input?.max) || 10)));
+    if (this.loops?.get(s.id)?.active) throw new Error('A loop is already running in this session. Stop it first.');
+    if (s.status === 'running') throw new Error('Wait for the current answer to finish, or stop it, before starting a loop.');
+    const follow = String(input?.follow || '').trim() || `Keep going with the task. When it is completely finished and checked, end your reply with ${until}.`;
+    this.loops ||= new Map();
+    const loop = {active: true, prompt, follow, until, max, n: 0, sending: false};
+    this.loops.set(s.id, loop);
+    await this.loopSend(s, loop, `${prompt}
+
+Work through this step by step across several turns if needed. When it is completely finished and checked, end your reply with ${until}.`);
+    return this.loopView(loop);
+  }
+  loopView(loop) { return {active: loop.active, iteration: loop.n, max: loop.max, until: loop.until, reason: loop.reason || ''}; }
+  async loopSend(s, loop, text) {
+    loop.n += 1; loop.sending = true;
+    s.out({kind: 'loop', ...this.loopView(loop)});
+    try { await this.sendTo(s, text); } catch (error) { this.endLoop(s, `could not send: ${error.message}`); } finally { loop.sending = false; }
+  }
+  endLoop(s, reason) {
+    const loop = this.loops?.get(s.id);
+    if (!loop?.active) return {stopped: false};
+    loop.active = false; loop.reason = reason;
+    s.out({kind: 'loop', ...this.loopView(loop)});
+    s.out({kind: 'info', text: `Loop ended after ${loop.n} turn${loop.n === 1 ? '' : 's'}: ${reason}.`});
+    return {stopped: true};
+  }
+  stopLoop(id) { return this.endLoop(this.session(id), 'stopped'); }
+  onLoopEvent(session, event) {
+    const loop = this.loops?.get(session.id);
+    if (!loop?.active) return;
+    if (event.kind === 'message' && event.role === 'user' && !loop.sending) { this.endLoop(session, 'you sent your own message'); return; }
+    if (event.kind !== 'turn_end') return;
+    if (!event.ok) { this.endLoop(session, event.limit ? 'usage limit reached' : 'the turn did not finish'); return; }
+    if (String(event.text || '').toUpperCase().includes(loop.until.toUpperCase())) { this.endLoop(session, `the agent said ${loop.until}`); return; }
+    if (loop.n >= loop.max) { this.endLoop(session, `reached the limit of ${loop.max} turns`); return; }
+    if (session.queue?.length) { this.endLoop(session, 'you queued a message'); return; }
+    setTimeout(() => { if (loop.active && session.status !== 'closed') this.loopSend(session, loop, loop.follow); }, 400);
+  }
   onSessionEvent(session, event) {
+    this.onLoopEvent(session, event);
     if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});
@@ -1388,7 +1436,7 @@ class AgentHub extends EventEmitter {
       if (this.autoReview && this.reviewRounds < 2) { this.reviewRounds++; this.sendFindings({reviewer: session.id, lead: job.lead}).catch(error => this.event({type: 'notice', text: error.message})); }
       return;
     }
-    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length) {
+    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length && !this.loops?.get(session.id)?.active) {
       this.review({lead: session.id, mode: 'check'}).catch(error => this.event({type: 'notice', text: `Automatic review skipped: ${error.message}`}));
     }
   }

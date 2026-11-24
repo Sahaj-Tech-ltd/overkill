@@ -795,6 +795,7 @@
     {name: 'browser', description: 'Open the built-in browser', run: () => { if (pane.hidden) setBrowserOpen(true); else address.focus(); }},
     {name: 'worktree', description: 'Start a parallel session on a new branch in its own Git worktree', run: s => startSession(s.info.account, null, {worktree: true}), builder: true},
     {name: 'terminal', description: 'Open the terminal drawer', run: () => setTerminalOpen(true)},
+    {name: 'loop', description: 'Keep working on a task over several turns until it is done', run: s => openLoop(s), override: true},
   ];
   function appCommands(s) {
     const cli = new Set((s.options?.choices?.commands || []).map(c => c.name));
@@ -1376,6 +1377,7 @@
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
       case 'mcp': renderMcp(s, e.servers); break;
+      case 'loop': renderLoop(s, e); break;
       case 'rules': renderRules(s, e.rules); break;
       case 'checkpoint': s.nextCheckpoint = e.checkpointId; break;
       case 'stats': renderStats(s, e.stats); break;      case 'status': {
@@ -1457,6 +1459,41 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ----------------------------------------------------------------- loop --
+  let loopFor = null, loopBack = null;
+  function openLoop(s) {
+    if (!s || s.info.status === 'closed') { showError('Start or select a session first.'); return; }
+    loopFor = s; loopBack = document.activeElement;
+    $('team-loop-title').textContent = `Loop until done · ${s.info.account}`;
+    if (!$('team-loop-prompt').value && s.textarea.value.trim() && !s.textarea.value.trim().startsWith('/')) $('team-loop-prompt').value = s.textarea.value.trim();
+    $('team-loop-error').hidden = true;
+    $('team-loop').showModal(); $('team-loop-prompt').focus();
+  }
+  const closeLoop = () => { $('team-loop').close(); (loopBack?.isConnected ? loopBack : loopFor?.textarea)?.focus(); };
+  $('team-loop-cancel').addEventListener('click', closeLoop);
+  $('team-loop').addEventListener('cancel', event => { event.preventDefault(); closeLoop(); });
+  $('team-loop-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const s = loopFor;
+    try {
+      await hub.startLoop({session: s.info.id, prompt: $('team-loop-prompt').value, until: $('team-loop-until').value, max: Number($('team-loop-max').value), follow: $('team-loop-follow').value});
+      if (s.textarea.value.trim() === $('team-loop-prompt').value.trim()) s.textarea.value = '';
+      $('team-loop-prompt').value = '';
+      $('team-loop').close(); select(s.info.id, false); s.loopStop?.focus();
+      announce(`Loop started in ${s.info.account}.`);
+    } catch (error) { $('team-loop-error').textContent = clean(error); $('team-loop-error').hidden = false; }
+  });
+  function renderLoop(s, e) {
+    if (!s.loopBar) {
+      s.loopText = el('span', {class: 'loop-text'});
+      s.loopStop = button('Stop loop', 'subtle', () => attempt(() => hub.stopLoop(s.info.id)), {'aria-label': 'Stop the loop'});
+      s.loopBar = el('div', {class: 'loop-bar', role: 'status'}, el('span', {class: 'pulse', 'aria-hidden': 'true'}), s.loopText, s.loopStop);
+      s.approvalsBox.before(s.loopBar);
+    }
+    s.loopBar.hidden = !e.active;
+    s.loopText.textContent = `Looping · turn ${e.iteration} of ${e.max} · stops when the reply says “${e.until}”`;
+  }
 
   // ------------------------------------------------------------- hand-off --
   let handoffBack = null;
@@ -1731,6 +1768,7 @@
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
+    if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');

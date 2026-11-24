@@ -210,6 +210,24 @@
     </form>
     <div id="team-compare-results" class="compare-results" aria-live="polite"></div>
   </dialog>
+  <dialog id="team-loop" class="wide-dialog" aria-labelledby="team-loop-title" aria-describedby="team-loop-help">
+    <form id="team-loop-form">
+      <h2 id="team-loop-title">Loop until done</h2>
+      <p id="team-loop-help" class="dialog-help">Sends the task, then a follow-up after each answer, until the reply contains the stop word, the turn limit is reached, a turn fails, or you stop it. Sending your own message also stops it.</p>
+      <div class="schedule-grid">
+        <label for="team-loop-prompt">Task</label>
+        <textarea id="team-loop-prompt" rows="4" maxlength="32000" required placeholder="e.g. Make every test in npm test pass. Fix the code, not the tests."></textarea>
+        <label for="team-loop-until">Stop word</label>
+        <input id="team-loop-until" type="text" maxlength="60" value="ALL DONE">
+        <label for="team-loop-max">Turn limit</label>
+        <input id="team-loop-max" type="number" min="1" max="50" value="10">
+        <label for="team-loop-follow">Follow-up</label>
+        <textarea id="team-loop-follow" rows="2" maxlength="4000" placeholder="Keep going with the task. When it is completely finished and checked, end your reply with the stop word."></textarea>
+      </div>
+      <p id="team-loop-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-loop-cancel" type="button">Cancel</button><button type="submit" class="accent">Start loop</button></div>
+    </form>
+  </dialog>
   <dialog id="team-handoff" class="handoff-dialog" aria-labelledby="team-handoff-title">
     <h2 id="team-handoff-title">Send this answer to…</h2>
     <p class="dialog-help">It is quoted into that session’s message box, so you can add what you want done with it before sending.</p>

@@ -536,3 +536,27 @@ test('"always allow" adds a session rule that approves matching requests, and ca
   const cx = await waitFor(sessionEvent('approval', e => e.session === codex.id), 'codex approval');
   assert.deepEqual(cx.event.rule, {key: 'cmd:npm test', label: 'commands starting with “npm test”'});
 });
+
+test('a loop keeps sending follow-ups until the stop word, the cap, or a stop', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await assert.rejects(hub.startLoop({session: s.id, prompt: ' '}), /Write the task/);
+  const started = await hub.startLoop({session: s.id, prompt: 'loop task: build it', until: 'ALL DONE', max: 10});
+  assert.deepEqual([started.active, started.iteration], [true, 1]);
+  await waitFor(sessionEvent('info', e => e.session === s.id && /Loop ended after 3 turns: the agent said ALL DONE/.test(e.text)), 'loop end');
+  const sent = events.filter(sessionEvent('message', e => e.session === s.id)).map(e => e.event.text);
+  assert.equal(sent.length, 3);
+  assert.match(sent[1], /^Keep going with the task/);
+  assert.equal(hub.loopState(s.id).active, false);
+  // Cap: the fake says ALL DONE from step 3 on, so a cap of 1 ends first.
+  const capped = await hub.startSession({name: 'lead', workspace});
+  await hub.startLoop({session: capped.id, prompt: 'loop task again', max: 1, until: 'NEVER SAID'});
+  await waitFor(sessionEvent('info', e => e.session === capped.id && /reached the limit of 1 turn/.test(e.text)), 'cap');
+  // A message of your own stops it.
+  const third = await hub.startSession({name: 'lead', workspace});
+  await hub.startLoop({session: third.id, prompt: 'loop task three', until: 'NEVER SAID', max: 50});
+  await hub.send({session: third.id, text: 'hello'});
+  await waitFor(sessionEvent('info', e => e.session === third.id && /Loop ended .*: (you queued a message|you sent your own message)/.test(e.text)), 'manual stop');
+  assert.deepEqual(hub.stopLoop(third.id), {stopped: false});
+});
