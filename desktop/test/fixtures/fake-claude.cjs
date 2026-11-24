@@ -45,7 +45,12 @@ if (args.includes('--input-format')) {
         pendingTool = null;
       }
       if (m.type === 'user') {
-        const text = m.message.content;
+        const content = m.message.content;
+        if (Array.isArray(content)) {
+          const t = JSON.stringify(content.map(part => part.type === 'image' ? {type: 'image', media_type: part.source.media_type, bytes: Buffer.from(part.source.data, 'base64').length} : part));
+          out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue;
+        }
+        const text = content;
         if (/settings/.test(text)) { const t = JSON.stringify(settingsSeen); out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue; }
         if (/edit/.test(text)) { pendingTool = true; out({type: 'control_request', request_id: 'perm-1', request: {subtype: 'can_use_tool', tool_name: 'Write', input: {file_path: 'a.txt'}}}); continue; }
         for (const part of ['Hel', 'lo']) out({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: part}}});

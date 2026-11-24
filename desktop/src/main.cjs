@@ -12,6 +12,7 @@ const {SettingsStore} = require('./settings.cjs');
 const {StopMarker,haltOwnedWork}=require('./stop-marker.cjs');
 const {validate: coordinationInput, methods: coordinationMethods} = require('./coordination.cjs');
 const {profileDirectory} = require('./profile.cjs');
+const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 try {
@@ -21,7 +22,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub;
+let hub, browserPane, attachmentsDir;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -62,7 +63,10 @@ function makeWindow() {
     callback({cancel: !isBundledURL(details.url)});
   });
   window.loadFile(documentPath);
+  browserPane = new BrowserPane({window, captureDir: attachmentsDir, emit: value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:browser-event', value); }});
+  window.on('closed', () => { browserPane = null; });
 }
+const pane = () => { if (!browserPane) throw new Error('The browser is not available.'); return browserPane; };
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
@@ -74,7 +78,9 @@ else {
     try{stopLatched=await stopMarker.read();if(stopLatched)backendError='All agents in this app remain stopped. Explicitly reconnect in Provider settings; queued requests may resume.';}catch(error){stopLatched=true;backendError='Could not validate the saved stop marker. Automatic startup is blocked; explicitly reconnect in Provider settings. '+error.message;}
     const resources = app.isPackaged ? process.resourcesPath : process.env.OVERKILL_DESKTOP_RESOURCES || path.resolve(__dirname, '../../.cache/desktop-resources');
     backend = new Backend({executable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), postgresBin: path.join(resources, 'postgres/bin'), home: path.join(home, 'backend'), onExit: () => { backendError = 'The backend stopped. Open settings and reconnect to restart it.'; emit({type: 'backend_exit', message: backendError}); }});
-    hub = new AgentHub({version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
+    attachmentsDir = path.join(home, 'attachments');
+    void pruneCaptures(attachmentsDir);
+    hub = new AgentHub({attachmentsDir, version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
     hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
     const hubCalls = {
       roles: () => hub.roles(), accounts: () => hub.accounts(), status: name => hub.status(name),
@@ -88,6 +94,11 @@ else {
       workspace: () => workspace,
     };
     for (const [name, fn] of Object.entries(hubCalls)) register(`desktop:hub:${name}`, fn);
+    const browserCalls = {
+      bounds: input => pane().setBounds(input), navigate: url => pane().navigate(url),
+      go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),
+    };
+    for (const [name, fn] of Object.entries(browserCalls)) register(`desktop:browser:${name}`, fn);
     register('desktop:state', state);
     register('desktop:settings', async input => {
       if (quitting) throw new Error('The application is closing.');

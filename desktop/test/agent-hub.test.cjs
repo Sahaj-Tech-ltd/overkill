@@ -147,6 +147,33 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('images from the attachments folder reach both CLIs; other paths are refused', async t => {
+  const attachmentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-att-'));
+  t.after(() => fs.rmSync(attachmentsDir, {recursive: true, force: true}));
+  const {hub, workspace, waitFor} = setup(t, {attachmentsDir});
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const shot = path.join(attachmentsDir, 'browser-1.png'); fs.writeFileSync(shot, png);
+  const outside = path.join(workspace, 'secret.png'); fs.writeFileSync(outside, png);
+  const notImage = path.join(attachmentsDir, 'notes.txt'); fs.writeFileSync(notImage, 'x');
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [outside]}), /captured or pasted in this app/);
+  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [notImage]}), /captured or pasted in this app/);
+  assert.throws(() => hub.send({session: claude.id, text: 'look', images: [path.join(attachmentsDir, '..', path.basename(attachmentsDir), '..', 'x.png')]}), /missing/);
+  await hub.send({session: claude.id, text: 'look', images: [shot]});
+  const end = await waitFor(sessionEvent('turn_end', e => e.session === claude.id), 'claude image turn');
+  assert.deepEqual(JSON.parse(end.event.text), [{type: 'text', text: 'look'}, {type: 'image', media_type: 'image/png', bytes: png.length}]);
+  const codex = await hub.startSession({name: 'op', workspace});
+  await hub.send({session: codex.id, text: 'look', images: [shot]});
+  const done = await waitFor(sessionEvent('turn_end', e => e.session === codex.id), 'codex image turn');
+  assert.deepEqual(JSON.parse(done.event.text), [{type: 'text', text: 'look'}, {type: 'localImage', path: fs.realpathSync(shot)}]);
+  const plain = setup(t);
+  await plain.hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await plain.hub.startSession({name: 'lead', workspace: plain.workspace});
+  assert.throws(() => plain.hub.send({session: s.id, text: 'look', images: [shot]}), /not available/);
+});
+
 test('codex review fails over to another reviewer when one hits its limit', async t => {
   const {hub, workspace, waitFor, root} = setup(t);
   await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});

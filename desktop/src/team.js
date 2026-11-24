@@ -20,6 +20,8 @@
     more: 'M6 12h.01M12 12h.01M18 12h.01',
     send: 'M12 19V5M5.5 11.5L12 5l6.5 6.5',
     tool: 'M4 5.5h16v13H4zM8 10l3 2.2L8 14.4M13 15h3',
+    close: 'M6 6l12 12M18 6L6 18',
+    image: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
     folder: 'M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z',
   };
   const icon = name => {
@@ -421,7 +423,10 @@
     s.menu = el('ul', {class: 'command-menu', id: `team-commands-${id}`, role: 'listbox', 'aria-label': 'Slash commands', hidden: true});
     textarea.setAttribute('aria-autocomplete', 'list');
     textarea.setAttribute('aria-controls', s.menu.id);
+    s.attachments = [];
+    s.attachRow = el('ul', {class: 'attachments', 'aria-label': 'Attachments', hidden: true});
     const form = el('form', {class: 'team-composer'},
+      s.attachRow,
       el('label', {for: textarea.id, class: 'sr-only', text: `Message to ${s.info.account}`}), textarea,
       el('div', {class: 'composer-actions'},
         el('div', {class: 'composer-controls'}, s.pickMode),
@@ -435,10 +440,16 @@
     textarea.addEventListener('blur', () => setTimeout(() => closeMenu(s), 150));
     form.addEventListener('submit', event => {
       event.preventDefault();
-      const text = textarea.value;
+      let text = textarea.value;
       if (!text.trim()) return;
       closeMenu(s);
-      attempt(async () => { await hub.send({session: id, text}); textarea.value = ''; });
+      const sent = s.attachments.slice();
+      const pages = sent.filter(a => a.url).map(a => `- ${a.title ? `${a.title} — ` : ''}${a.url}`);
+      if (pages.length) text += `\n\nAttached ${pages.length === 1 ? 'a screenshot' : 'screenshots'} of:\n${pages.join('\n')}`;
+      attempt(async () => {
+        await hub.send({session: id, text, images: sent.map(a => a.path)});
+        textarea.value = ''; s.attachments = s.attachments.filter(a => !sent.includes(a)); renderAttachments(s);
+      });
     });
     s.textarea = textarea; s.send = send;
     const chips = el('div', {class: 'context-chips'},
@@ -451,6 +462,21 @@
         actions),
       s.log,
       el('div', {class: 'dock'}, s.approvalsBox, s.working, chips, s.menu, form));
+  }
+
+  function renderAttachments(s) {
+    s.attachRow.replaceChildren(...s.attachments.map((a, i) => {
+      const label = a.title || a.url || 'Image';
+      const remove = button('', 'icon-btn attach-remove', () => {
+        s.attachments.splice(i, 1); renderAttachments(s); s.textarea.focus(); announce(`Removed ${label}.`);
+      }, {'aria-label': `Remove ${label}`, title: 'Remove'});
+      remove.append(icon('close'));
+      return el('li', {class: 'attachment'},
+        a.preview ? el('img', {src: a.preview, alt: ''}) : null,
+        el('span', {class: 'attach-text'}, el('span', {class: 'attach-title', text: label}), a.url ? el('span', {class: 'attach-url', text: a.url}) : null),
+        remove);
+    }));
+    s.attachRow.hidden = s.attachments.length === 0;
   }
 
   // ------------------------------------------------ model, effort and mode --
@@ -591,10 +617,10 @@
 
   // Transcript rendering.
   const nearBottom = s => s.log.scrollHeight - s.log.scrollTop - s.log.clientHeight < 240;
-  function entry(s, cls, heading, body) {
+  function entry(s, cls, heading, body, extra) {
     const stick = nearBottom(s);
     const quiet = cls === 'user' || cls === 'assistant';
-    const article = el('article', {class: `team-entry ${cls}`}, heading ? el('h3', {class: quiet ? 'sr-only' : '', text: heading}) : null, body);
+    const article = el('article', {class: `team-entry ${cls}`}, heading ? el('h3', {class: quiet ? 'sr-only' : '', text: heading}) : null, body, extra);
     s.log.append(article);
     if (stick) s.log.scrollTop = s.log.scrollHeight;
     return article;
@@ -604,7 +630,8 @@
     if (!s) return;
     const who = s.info.account;
     switch (e.kind) {
-      case 'message': s.bubble = null; entry(s, 'user', 'You', el('pre', {text: e.text})); break;
+      case 'message': s.bubble = null; entry(s, 'user', 'You', el('pre', {text: e.text}),
+        e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null); break;
       case 'text_delta': {
         const stick = nearBottom(s);
         if (!s.bubble) { s.bubble = el('pre'); entry(s, 'assistant', who, s.bubble); }
@@ -697,4 +724,75 @@
   $('settings-use-accounts').addEventListener('click', () => { $('api-key').value = ''; $('settings').close(); openView(); });
   $('team-pick-workspace').addEventListener('click', () => attempt(async () => { await window.overkill.pickWorkspace(); const chosen = await refreshWorkspace(); if (chosen) announce(`Workspace set to ${chosen}.`); }));
   $('team-auto-review').addEventListener('change', event => attempt(async () => { await hub.autoReview(event.target.checked); announce(event.target.checked ? 'Codex will review each lead answer, up to two fix rounds.' : 'Automatic review is off.'); }));
+
+  // ------------------------------------------------------------- browser --
+  // The page itself is a native view drawn by the main process over the
+  // viewport box below; this code keeps that box's bounds in sync and hides
+  // the native view whenever a dialog is open so it never covers one.
+  const browser = window.overkill.browser;
+  const pane = $('team-browser'), viewport = $('team-browser-viewport'), address = $('team-browser-address');
+  let browserState = {open: false}, boundsFrame = 0;
+  const dialogOpen = () => !!document.querySelector('dialog[open]');
+  function syncBounds() {
+    cancelAnimationFrame(boundsFrame);
+    boundsFrame = requestAnimationFrame(() => {
+      const r = viewport.getBoundingClientRect();
+      const visible = !pane.hidden && !$('team-view').hidden && browserState.open && !dialogOpen() && !document.hidden;
+      browser.bounds({x: r.left, y: r.top, width: r.width, height: r.height, visible}).catch(() => {});
+    });
+  }
+  function setBrowserOpen(open) {
+    pane.hidden = !open;
+    $('team-browser-toggle').setAttribute('aria-pressed', String(open));
+    document.querySelector('.team-view').classList.toggle('browser-open', open);
+    syncBounds();
+    if (open) address.focus();
+  }
+  function renderBrowser(state) {
+    browserState = state;
+    $('team-browser-blank').hidden = !!state.open;
+    $('team-browser-back').disabled = !state.canGoBack;
+    $('team-browser-forward').disabled = !state.canGoForward;
+    $('team-browser-reload').disabled = !state.open;
+    $('team-browser-ask').disabled = !state.open || !state.url;
+    const reload = $('team-browser-reload');
+    reload.setAttribute('aria-label', state.loading ? 'Stop loading' : 'Reload'); reload.title = reload.getAttribute('aria-label');
+    reload.dataset.loading = String(!!state.loading);
+    if (state.url && document.activeElement !== address) address.value = state.url;
+    if (!state.open && document.activeElement !== address) address.value = '';
+    pane.dataset.loading = String(!!state.loading);
+    syncBounds();
+  }
+  let lastAnnounced = '';
+  browser.onEvent(event => {
+    if (event.type === 'state') {
+      renderBrowser(event);
+      if (event.open && !event.loading && event.url && event.url !== lastAnnounced) { lastAnnounced = event.url; $('team-browser-status').textContent = `Loaded ${event.title || event.url}`; }
+    } else if (event.type === 'error') showError(event.message);
+  });
+  $('team-browser-toggle').addEventListener('click', () => setBrowserOpen(pane.hidden));
+  $('team-browser-close').addEventListener('click', () => attempt(async () => { await browser.close(); setBrowserOpen(false); $('team-browser-toggle').focus(); }));
+  $('team-browser-bar').addEventListener('submit', event => {
+    event.preventDefault();
+    attempt(async () => { const r = await browser.navigate(address.value); address.value = r.url; address.blur(); });
+  });
+  address.addEventListener('keydown', event => { if (event.key === 'Escape' && browserState.url) { address.value = browserState.url; address.select(); } });
+  address.addEventListener('focus', () => address.select());
+  $('team-browser-back').addEventListener('click', () => browser.go('back'));
+  $('team-browser-forward').addEventListener('click', () => browser.go('forward'));
+  $('team-browser-reload').addEventListener('click', () => browser.go(browserState.loading ? 'stop' : 'reload'));
+  $('team-browser-ask').addEventListener('click', () => attempt(async () => {
+    const s = sessions.get(selected);
+    if (!s || s.info.status === 'closed') throw new Error('Start or select a session first, then ask for changes.');
+    if (s.attachments.length >= 8) throw new Error('A message can carry at most 8 images. Send or remove some first.');
+    const shot = await browser.capture();
+    s.attachments.push(shot); renderAttachments(s);
+    if (!s.textarea.value.trim()) s.textarea.value = 'Make these changes to this page: ';
+    s.textarea.focus(); s.textarea.setSelectionRange(s.textarea.value.length, s.textarea.value.length);
+    announce(`Screenshot of ${shot.title || shot.url} attached to ${s.info.account}. Describe the changes and send.`);
+  }));
+  new ResizeObserver(syncBounds).observe(viewport);
+  window.addEventListener('resize', syncBounds);
+  document.addEventListener('visibilitychange', syncBounds);
+  new MutationObserver(syncBounds).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open', 'hidden']});
 })();

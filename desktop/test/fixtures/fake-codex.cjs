@@ -36,6 +36,7 @@ process.stdin.on('data', d => {
       case 'turn/start': {
         turn++; reply({turn: {id: `u${turn}`}});
         const text = m.params.input[0].text;
+        if (m.params.input.length > 1) { setTimeout(() => finish('t1', true, JSON.stringify(m.params.input)), 5); break; }
         if (/settings/.test(text)) { const {model, effort, approvalPolicy, sandboxPolicy} = m.params; setTimeout(() => finish('t1', true, JSON.stringify({model, effort, approvalPolicy, sandbox: sandboxPolicy?.type})), 5); break; }
         if (/run/.test(text)) { pendingApproval = 't1'; out({jsonrpc: '2.0', id: 900 + turn, method: 'item/commandExecution/requestApproval', params: {command: 'npm test', itemId: 'c', threadId: 't1', turnId: `u${turn}`}}); }
         else setTimeout(() => finish('t1', !limited, 'codex says hi'), 5);

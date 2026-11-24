@@ -269,3 +269,45 @@ body.team-open #workspace, body.team-open #workspace-path { display: none; }
   .switch input { appearance: auto; -webkit-appearance: auto; width: auto; height: auto; }
   .switch input::after { display: none; }
 }
+
+/* Built-in browser pane. The page is a native view drawn over .browser-viewport. */
+.team-browser { flex: 0 0 auto; width: clamp(360px, 46%, 900px); display: flex; flex-direction: column; border-left: 1px solid var(--t-line); background: var(--t-side); min-width: 0; }
+.team-browser[hidden] { display: none; }
+.team-view.browser-open .team-side { width: 220px; }
+.browser-bar { display: flex; align-items: center; gap: 2px; padding: 8px 8px; border-bottom: 1px solid var(--t-line); min-height: 50px; margin: 0; }
+.team-view .browser-bar .icon-btn:disabled { opacity: .4; }
+.team-view .browser-address { flex: 1; min-width: 80px; margin: 0 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--t-line-2); background: var(--t-raised); color: var(--t-text); font-size: 12.5px; }
+.team-view .browser-address:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 1px; }
+.team-view .browser-address::placeholder { color: #8a8a8a; }
+.team-view .browser-bar button.accent { padding: 4px 12px; font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
+.team-browser[data-loading=true] .browser-bar { background: linear-gradient(90deg, #8fb2e8 0, #8fb2e8 30%, transparent 30%) bottom / 100% 2px no-repeat; animation: browser-load 1.2s linear infinite; }
+@keyframes browser-load { from { background-position: -40% 100%; } to { background-position: 140% 100%; } }
+@media (prefers-reduced-motion: reduce) { .team-browser[data-loading=true] .browser-bar { animation: none; } }
+.browser-viewport { flex: 1; min-height: 0; position: relative; background: #fff; }
+.browser-blank { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 6px; padding: 24px; background: var(--t-bg); color: var(--t-soft); }
+.browser-blank[hidden] { display: none; }
+.browser-blank h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--t-text); }
+.browser-blank p { margin: 0; max-width: 320px; font-size: 12.5px; line-height: 1.5; }
+
+/* Composer attachments */
+.attachments { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.attachments[hidden] { display: none; }
+.attachment { display: flex; align-items: center; gap: 8px; max-width: 280px; padding: 4px 4px 4px 4px; border: 1px solid var(--t-line-2); border-radius: 12px; background: #1d1d1d; }
+.attachment img { width: 56px; height: 38px; object-fit: cover; object-position: top; border-radius: 8px; flex: 0 0 auto; background: #fff; }
+.attach-text { display: flex; flex-direction: column; min-width: 0; }
+.attach-title, .attach-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-title { font-size: 12.5px; color: var(--t-text); }
+.attach-url { font-size: 11.5px; color: var(--t-muted); }
+.team-view .attach-remove { width: 24px; height: 24px; flex: 0 0 auto; }
+.sent-images { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 12px; color: var(--t-muted); justify-content: flex-end; }
+.sent-images .icon { width: 14px; height: 14px; }
+
+/* Narrow conversation column (browser open, small window): drop the hint, let pickers wrap. */
+.team-main { container-type: inline-size; }
+@container (max-width: 620px) {
+  .team-composer .composer-hint { display: none; }
+  .team-composer .composer-actions { flex-wrap: wrap; row-gap: 4px; }
+  .team-view select.pick { max-width: 150px; }
+  .dock { width: calc(100% - 28px); }
+  .team-log { padding-left: 14px; padding-right: 14px; }
+}

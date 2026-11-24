@@ -118,6 +118,26 @@ function accountEnv(account, base = process.env) {
 }
 
 function isFile(file) { try { return fs.statSync(file).isFile(); } catch { return false; } }
+// Images attached to a message must be files this app wrote into its own
+// attachments folder (browser screenshots, pasted images), never arbitrary paths.
+const IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp'};
+const MAX_IMAGES = 8, MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+function validImages(list, root) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_IMAGES) throw new Error(`Attach at most ${MAX_IMAGES} images.`);
+  if (list.length && !root) throw new Error('Attachments are not available.');
+  const base = list.length ? fs.realpathSync(root) : '';
+  return list.map(item => {
+    if (typeof item !== 'string') throw new Error('Invalid attachment.');
+    let real;
+    try { real = fs.realpathSync(item); } catch { throw new Error('An attached image is missing. Attach it again.'); }
+    const type = IMAGE_TYPES[path.extname(real).toLowerCase()];
+    if (path.dirname(real) !== base || !type) throw new Error('Only images captured or pasted in this app can be attached.');
+    const size = fs.statSync(real).size;
+    if (!size || size > MAX_IMAGE_BYTES) throw new Error('Attached images must be under 10 MB.');
+    return {path: real, type};
+  });
+}
 function onPath(names, env = process.env) {
   for (const dir of String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean)) {
     for (const name of names) { const candidate = path.join(dir, name); if (isFile(candidate)) return candidate; }
@@ -321,13 +341,16 @@ class ClaudeSession extends Session {
     return this;
   }
   write(obj) { if (this.child && this.child.stdin.writable) this.child.stdin.write(JSON.stringify(obj) + '\n'); }
-  send(text) {
+  send(text, images = []) {
     validText(text);
     if (this.status === 'closed') throw new Error('This session has ended. Start a new one.');
     if (this.status === 'running') throw new Error('Wait for the current answer, or stop it first.');
+    const content = images.length
+      ? [{type: 'text', text}, ...images.map(image => ({type: 'image', source: {type: 'base64', media_type: image.type, data: fs.readFileSync(image.path).toString('base64')}}))]
+      : text;
     this.turnText = ''; this.setStatus('running');
-    this.out({kind: 'message', role: 'user', text});
-    this.write({type: 'user', message: {role: 'user', content: text}});
+    this.out({kind: 'message', role: 'user', text, images: images.length});
+    this.write({type: 'user', message: {role: 'user', content}});
   }
   interrupt() { if (this.status === 'running') this.write({type: 'control_request', request_id: `int-${Date.now()}`, request: {subtype: 'interrupt'}}); }
   decide(requestId, allow) {
@@ -466,11 +489,12 @@ class CodexSession extends Session {
     if (this.status === 'running') throw new Error('Wait for the current answer, or stop it first.');
     if (!this.threadId) throw new Error('Codex is still starting.');
   }
-  async send(text) {
+  async send(text, images = []) {
     validText(text); this.ready();
     this.turnText = ''; this.setStatus('running');
-    this.out({kind: 'message', role: 'user', text});
-    try { const r = await this.call('turn/start', {threadId: this.threadId, input: [{type: 'text', text}], ...this.turnSettings()}); this.turnId = r?.turn?.id; }
+    this.out({kind: 'message', role: 'user', text, images: images.length});
+    const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
+    try { const r = await this.call('turn/start', {threadId: this.threadId, input, ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
   async review(target, label) {
@@ -552,8 +576,9 @@ function limitHit(text) { return /usage limit|rate limit|hit your limit|limit re
 
 // -------------------------------------------------------------------- hub --
 class AgentHub extends EventEmitter {
-  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000} = {}) {
+  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = ''} = {}) {
     super();
+    this.attachmentsDir = attachmentsDir;
     this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
   }
@@ -709,7 +734,12 @@ class AgentHub extends EventEmitter {
     }
     return options;
   }
-  send(input) { const s = this.session(input?.session); if (s.role === 'main') this.reviewRounds = 0; return Promise.resolve(s.send(validText(input?.text))).then(() => ({sent: true})); }
+  send(input) {
+    const s = this.session(input?.session);
+    const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
+    if (s.role === 'main') this.reviewRounds = 0;
+    return Promise.resolve(s.send(text, images)).then(() => ({sent: true}));
+  }
   interrupt(id) { this.session(id).interrupt(); return {interrupting: true}; }
   sessionOptions(id) { return this.session(id).options(); }
   configure(input) {
