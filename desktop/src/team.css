@@ -675,3 +675,20 @@ dialog.palette::backdrop { background: rgba(0,0,0,.35); }
 .find-count { font-size: 12px; color: var(--t-muted); min-width: 70px; padding: 0 6px; }
 ::highlight(ok-find) { background-color: rgba(240, 182, 96, .35); color: inherit; }
 ::highlight(ok-find-current) { background-color: #f0b660; color: #1a1200; }
+
+/* Usage and cost */
+.team-view button.chip-stats { cursor: pointer; font-weight: 400; font-variant-numeric: tabular-nums; }
+.team-view button.chip-stats[hidden] { display: none; }
+.team-view button.chip-stats:hover { color: var(--t-text); background: var(--t-hover); }
+.usage-h { margin: 12px 0 6px; font-size: 13.5px; font-weight: 500; }
+.usage-days-head { display: flex; align-items: center; gap: 10px; }
+.usage-days-head select { margin-left: auto; background: #141414; border: 1px solid #383838; border-radius: 8px; color: #ececec; padding: 4px 8px; }
+table.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 6px; }
+.usage-table th, .usage-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #2a2a2a; font-weight: 400; }
+.usage-table thead th { color: #9a9a9a; font-size: 12px; }
+.usage-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-table thead th:nth-child(n+3), .usage-table thead th:nth-child(2) { text-align: right; }
+#team-usage-days-table thead th:nth-child(2) { text-align: left; }
+.usage-table tfoot th, .usage-table tfoot td { font-weight: 600; border-bottom: 0; }
+.usage-table td.empty { color: #8a8a8a; text-align: left; }
+#team-usage { max-height: 88vh; overflow: auto; }

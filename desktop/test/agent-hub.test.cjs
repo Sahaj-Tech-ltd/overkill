@@ -450,3 +450,31 @@ test('one-shot answers come from a signed-in Claude Code account', async t => {
   assert.deepEqual(r, {text: 'Update src/app.js', account: 'lead'});
   await assert.rejects(hub.oneShot({prompt: ''}), /Nothing to ask/);
 });
+
+test('turn stats: per-turn cost from cumulative Claude totals, Codex token growth, daily ledger', async t => {
+  const {hub, root, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  for (const n of [1, 2]) {
+    await hub.send({session: claude.id, text: 'cost please'});
+    await waitFor(e => events.filter(sessionEvent('turn_end', x => x.session === claude.id)).length >= n, `claude turn ${n}`);
+  }
+  const ends = events.filter(sessionEvent('turn_end', e => e.session === claude.id)).map(e => e.event);
+  assert.deepEqual(ends.map(e => e.costUsd), [0.25, 0.25], 'each turn shows its own cost, not the running total');
+  assert.equal(ends[1].totalCostUsd, 0.5);
+  const stats = hub.sessionOptions(claude.id).stats;
+  assert.deepEqual([stats.turns, stats.costUsd, stats.input, stats.output, stats.cacheRead, stats.cacheWrite], [2, 0.5, 20, 60, 1000, 120]);
+  const codex = await hub.startSession({name: 'op', workspace});
+  for (const n of [1, 2]) {
+    await hub.send({session: codex.id, text: 'tokens please'});
+    await waitFor(e => events.filter(sessionEvent('turn_end', x => x.session === codex.id)).length >= n, `codex turn ${n}`);
+  }
+  const cx = hub.sessionOptions(codex.id).stats;
+  assert.deepEqual([cx.turns, cx.input, cx.output, cx.cacheRead, cx.costUsd], [2, 1200, 200, 800, 0]);
+  const ledger = await hub.usageLedger({days: 7});
+  const today = new Date().toISOString().slice(0, 10);
+  assert.deepEqual(ledger.rows.map(r => [r.day, r.account, r.turns, r.costUsd, r.output]).sort(), [[today, 'lead', 2, 0.5, 60], [today, 'op', 2, 0, 200]]);
+  assert.equal(ledger.live.length, 2);
+  assert.ok(fs.existsSync(path.join(root, 'usage-ledger.json')));
+});

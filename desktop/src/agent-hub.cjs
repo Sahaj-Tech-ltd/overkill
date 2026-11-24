@@ -228,11 +228,19 @@ class Session extends EventEmitter {
     this.status = 'starting'; this.lastAnswer = ''; this.pending = new Map();
     this.settings = {model: '', effort: '', mode: ''};
     this.choices = {models: [], modes: [], commands: []};
+    this.stats = {turns: 0, costUsd: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, durationMs: 0};
+  }
+  // One finished turn's tokens and cost (cost only from Claude Code, which reports it).
+  recordTurn(turn) {
+    const t = {costUsd: Math.max(0, Number(turn.costUsd) || 0), input: Number(turn.input) || 0, output: Number(turn.output) || 0, cacheRead: Number(turn.cacheRead) || 0, cacheWrite: Number(turn.cacheWrite) || 0, durationMs: Number(turn.durationMs) || 0};
+    this.stats.turns += 1;
+    for (const key of Object.keys(t)) this.stats[key] += t[key];
+    this.out({kind: 'stats', stats: {...this.stats}, turn: t});
   }
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
-  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}}; }
   setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
   setContext(context) { this.context = context; this.out({kind: 'context', ...context}); }
   setMcp(servers) {
@@ -447,7 +455,11 @@ class ClaudeSession extends Session {
       const used = this.lastCall ? this.lastCall.input + this.lastCall.output : (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0);
       if (used && !m.is_error) this.setContext({used, window: usage[0]?.[1]?.contextWindow || 0});
       this.lastCall = null;
-      this.out({kind: 'turn_end', ok: !m.is_error, text: this.lastAnswer, error: m.is_error ? (m.result || m.subtype) : '', limit: !!m.is_error && limitHit(m.result), costUsd: m.total_cost_usd, durationMs: m.duration_ms, model: usage[0]?.[0] || '', modelUsage: usage.map(([name, u]) => `${name}:${u?.outputTokens || 0}`).join(' ')});
+      // total_cost_usd and modelUsage add up over the whole CLI process; usage is this turn's.
+      const total = Number(m.total_cost_usd) || 0, cost = Math.max(0, total - (this.costSeen || 0));
+      this.costSeen = Math.max(this.costSeen || 0, total);
+      this.recordTurn({costUsd: cost, input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, durationMs: m.duration_ms});
+      this.out({kind: 'turn_end', ok: !m.is_error, text: this.lastAnswer, error: m.is_error ? (m.result || m.subtype) : '', limit: !!m.is_error && limitHit(m.result), costUsd: cost, totalCostUsd: this.stats.costUsd, durationMs: m.duration_ms, model: usage[0]?.[0] || '', modelUsage: usage.map(([name, u]) => `${name}:${u?.outputTokens || 0}`).join(' ')});
       if (this.status !== 'closed') this.setStatus('idle');
     }
   }
@@ -542,6 +554,7 @@ class CodexSession extends Session {
     this.turnText = ''; this.setStatus('running');
     this.out({kind: 'message', role: 'user', text, images: images.length});
     const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
+    this.turnStarted = Date.now();
     try { const r = await this.call('turn/start', {threadId: this.threadId, input, ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
@@ -585,6 +598,7 @@ class CodexSession extends Session {
     this.ready();
     this.turnText = ''; this.setStatus('running');
     this.out({kind: 'message', role: 'user', text: label});
+    this.turnStarted = Date.now();
     try { const r = await this.call('review/start', {threadId: this.threadId, target, delivery: 'inline'}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
@@ -627,12 +641,23 @@ class CodexSession extends Session {
       case 'thread/tokenUsage/updated': {
         const last = p.tokenUsage?.last;
         if (last) this.setContext({used: (last.inputTokens || 0) + (last.outputTokens || 0), window: p.tokenUsage.modelContextWindow || 0});
+        const total = p.tokenUsage?.total;
+        if (total && !this.tokensSeen) {
+          // A resumed thread's totals include its history: start counting from before this call.
+          const l = last || {};
+          this.tokensSeen = this.resumeId ? {input: Math.max(0, (total.inputTokens || 0) - (total.cachedInputTokens || 0) - ((l.inputTokens || 0) - (l.cachedInputTokens || 0))), output: Math.max(0, (total.outputTokens || 0) - (l.outputTokens || 0)), cacheRead: Math.max(0, (total.cachedInputTokens || 0) - (l.cachedInputTokens || 0))} : {input: 0, output: 0, cacheRead: 0};
+        }
+        if (total) this.turnTokens = {input: Math.max(0, (total.inputTokens || 0) - (total.cachedInputTokens || 0)), output: total.outputTokens || 0, cacheRead: total.cachedInputTokens || 0};
         break;
       }
       case 'thread/compacted': this.out({kind: 'info', text: 'Context compacted. Earlier turns are now summarised.'}); break;
       case 'turn/completed': {
         const turn = p.turn || {}, ok = turn.status === 'completed';
         this.lastAnswer = this.turnText;
+        // Codex reports running totals; record the growth since the last turn.
+        const now = this.turnTokens || {input: 0, output: 0, cacheRead: 0}, seen = this.tokensSeen || {input: 0, output: 0, cacheRead: 0};
+        this.recordTurn({input: Math.max(0, now.input - seen.input), output: Math.max(0, now.output - seen.output), cacheRead: Math.max(0, now.cacheRead - seen.cacheRead), durationMs: this.turnStarted ? Date.now() - this.turnStarted : 0});
+        this.tokensSeen = {...now};
         this.out({kind: 'turn_end', ok, text: this.lastAnswer, error: ok ? '' : (turn.error?.message || this.lastError || turn.status), limit: !ok && (this.limit || limitHit(turn.error?.message))});
         this.limit = false; this.lastError = '';
         if (this.status !== 'closed') this.setStatus('idle');
@@ -1165,6 +1190,42 @@ class AgentHub extends EventEmitter {
     return this.session(input?.session).configure(pick);
   }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true); return {decided: true}; }
+  // ------------------------------------------------------------- ledger --
+  // Daily totals per account, kept in the accounts folder.
+  ledgerFile() { return path.join(this.store.root, 'usage-ledger.json'); }
+  async readLedger() { try { const d = JSON.parse(await fsp.readFile(this.ledgerFile(), 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } }
+  addToLedger(session, turn) {
+    const day = new Date().toISOString().slice(0, 10), key = `${day}|${session.account.name}`;
+    this.ledgerPending ||= new Map();
+    const row = this.ledgerPending.get(key) || {day, account: session.account.name, provider: session.account.provider, turns: 0, costUsd: 0, input: 0, output: 0, cacheRead: 0};
+    row.turns += 1; row.costUsd += turn.costUsd; row.input += turn.input + (turn.cacheWrite || 0); row.output += turn.output; row.cacheRead += turn.cacheRead;
+    this.ledgerPending.set(key, row);
+    clearTimeout(this.ledgerTimer);
+    this.ledgerTimer = setTimeout(() => { this.flushLedger().catch(() => {}); }, 1500);
+  }
+  async flushLedger() {
+    if (!this.ledgerPending?.size) return;
+    const pending = this.ledgerPending; this.ledgerPending = new Map();
+    const data = await this.readLedger();
+    for (const [key, row] of pending) {
+      const old = data[key] || {day: row.day, account: row.account, provider: row.provider, turns: 0, costUsd: 0, input: 0, output: 0, cacheRead: 0};
+      for (const f of ['turns', 'costUsd', 'input', 'output', 'cacheRead']) old[f] += row[f];
+      data[key] = old;
+    }
+    const cutoff = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+    for (const key of Object.keys(data)) if (key.slice(0, 10) < cutoff) delete data[key];
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    const temp = `${this.ledgerFile()}.${process.pid}.tmp`;
+    await fsp.writeFile(temp, JSON.stringify(data), {mode: 0o600});
+    await fsp.rename(temp, this.ledgerFile());
+  }
+  async usageLedger(input) {
+    await this.flushLedger();
+    const days = Math.min(120, Math.max(1, Number(input?.days) || 30));
+    const cutoff = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+    const rows = Object.values(await this.readLedger()).filter(r => r.day >= cutoff).sort((a, b) => b.day.localeCompare(a.day) || a.account.localeCompare(b.account));
+    return {days, rows, live: [...this.sessions.values()].filter(s => s.status !== 'closed').map(s => ({session: s.id, account: s.account.name, provider: s.account.provider, ...s.stats}))};
+  }
   // ---------------------------------------------------------- worktrees --
   worktreeOf(id) { const s = this.session(id); if (!s.worktree || !this.worktrees) throw new Error('This session is not in a worktree.'); return {s, wt: s.worktree}; }
   async worktreeStatus(id) { const {wt} = this.worktreeOf(id); return this.worktrees.status(wt); }
@@ -1189,6 +1250,7 @@ class AgentHub extends EventEmitter {
   }
   async closeSession(id) { const s = this.session(id); this.sessions.delete(id); await s.close(); return {closed: true}; }
   closeAll() {
+    clearTimeout(this.ledgerTimer); this.flushLedger().catch(() => {});
     const closing = [...this.sessions.values()].map(s => s.close());
     this.sessions.clear();
     for (const l of this.logins.values()) { l.cancelled = true; l.cancel(); }
@@ -1229,6 +1291,7 @@ class AgentHub extends EventEmitter {
     return Promise.resolve(this.sendTo(lead, `Findings from the ${reviewer.account.provider === 'codex' ? 'Codex' : 'Claude'} reviewer (${reviewer.account.name}). Verify each one; fix the real problems and explain any you reject as false positives:\n\n${tail(reviewer.lastAnswer, 20000)}`)).then(() => ({sent: true}));
   }
   onSessionEvent(session, event) {
+    if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});
     if (event.kind === 'status' && event.status === 'idle' && session.queue?.length) this.drainQueue(session);

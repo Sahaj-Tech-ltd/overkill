@@ -2,6 +2,7 @@
 // Fake Codex CLI speaking `login status` and the app-server JSON-RPC protocol.
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2);
+const fakeTotals = {input: 0, cached: 0, output: 0};
 const home = process.env.CODEX_HOME || '';
 const out = obj => process.stdout.write(JSON.stringify(obj) + '\n');
 if (args[0] === 'login' && args[1] === 'status') {
@@ -47,6 +48,10 @@ process.stdin.on('data', d => {
       case 'turn/start': {
         turn++; reply({turn: {id: `u${turn}`}});
         const text = m.params.input[0].text;
+        if (/tokens please/.test(text)) {
+          fakeTotals.input += 1000; fakeTotals.cached += 400; fakeTotals.output += 100;
+          out({jsonrpc: '2.0', method: 'thread/tokenUsage/updated', params: {threadId: 't1', turnId: `u${turn}`, tokenUsage: {last: {inputTokens: 1000, cachedInputTokens: 400, outputTokens: 100}, total: {inputTokens: fakeTotals.input, cachedInputTokens: fakeTotals.cached, outputTokens: fakeTotals.output}, modelContextWindow: 272000}}});
+        }
         if (/slow/.test(text)) { const t = turn; setTimeout(() => finish('t1', true, `slow done${steered.length ? ` with ${steered.join(', ')}` : ''} (turn ${t})`), 300); break; }
         if (/make a plan/.test(text)) {
           out({jsonrpc: '2.0', method: 'item/reasoning/summaryTextDelta', params: {threadId: 't1', turnId: `u${turn}`, itemId: 'r1', summaryIndex: 0, delta: 'Thinking it over.'}});

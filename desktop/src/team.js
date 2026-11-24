@@ -652,7 +652,8 @@
       if (ok) { await hub.compact(s.info.id); announce('Compacting the conversation.'); }
     }), {hidden: true});
     s.mcpChip = button('', 'chip chip-mcp', () => showMcp(s), {hidden: true});
-    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.mcpChip,
+    s.statsChip = button('', 'chip chip-stats', () => openUsage(), {hidden: true, title: 'Usage and cost'});
+    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.statsChip, s.mcpChip,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       s.info.worktree
         ? button('', 'chip chip-folder chip-worktree', () => showWorktree(s), {title: s.info.worktree.path, 'aria-label': `Worktree on branch ${s.info.worktree.branch}. Show worktree actions.`})
@@ -757,6 +758,7 @@
     if (options.usage) renderUsage(s, options.usage);
     if (options.context) renderContext(s, options.context);
     if (options.mcp?.length) renderMcp(s, options.mcp);
+    if (options.stats?.turns) renderStats(s, options.stats);
     if (options.queue) renderQueue(s, options.queue);
     updatePanel(s);
   }
@@ -1322,7 +1324,7 @@
         s.bubble = null; endThinking(s); s.planCard = null;
         if (!e.ok && (e.error || '') !== s.lastError) entry(s, 'error', 'Problem', el('p', {text: e.error || 'The answer did not finish.'}));
         s.lastError = '';
-        const cost = typeof e.costUsd === 'number' ? ` · $${e.costUsd.toFixed(2)} equivalent` : '';
+        const cost = typeof e.costUsd === 'number' ? ` · $${e.costUsd.toFixed(e.costUsd && e.costUsd < 0.1 ? 3 : 2)} equivalent` : '';
         entry(s, 'note', null, el('p', {text: `${e.ok ? 'Finished' : 'Stopped'}${e.durationMs ? ` in ${(e.durationMs / 1000).toFixed(1)}s` : ''}${e.model ? ` · ${e.model}` : ''}${cost}`}));
         scheduleHistory();
         announce(e.ok ? `${who} finished. ${String(e.text || '').slice(0, 180)}` : `${who} stopped: ${e.error || 'no answer'}`);
@@ -1336,7 +1338,8 @@
       case 'queue': renderQueue(s, e.items); break;
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
-      case 'mcp': renderMcp(s, e.servers); break;      case 'status': {
+      case 'mcp': renderMcp(s, e.servers); break;
+      case 'stats': renderStats(s, e.stats); break;      case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
         break;
@@ -1415,6 +1418,38 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ------------------------------------------------------- usage and cost --
+  const fmtTokens = n => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(Math.round(n || 0));
+  const fmtCost = (n, provider) => provider === 'codex' && !n ? '—' : `$${(n || 0).toFixed(n && n < 0.1 ? 3 : 2)}`;
+  function renderStats(s, stats) {
+    if (!s.statsChip || !stats) return;
+    s.stats = stats;
+    const tokens = stats.input + stats.output + stats.cacheRead + (stats.cacheWrite || 0);
+    s.statsChip.hidden = !stats.turns;
+    s.statsChip.textContent = s.info.provider === 'claude' ? `${fmtCost(stats.costUsd)} · ${fmtTokens(tokens)} tokens` : `${fmtTokens(tokens)} tokens`;
+    s.statsChip.setAttribute('aria-label', `${stats.turns} turn${stats.turns === 1 ? '' : 's'}, ${fmtTokens(tokens)} tokens${s.info.provider === 'claude' ? `, ${fmtCost(stats.costUsd)} equivalent` : ''}. Show usage and cost.`);
+  }
+  let usageBack = null;
+  async function paintUsage() {
+    const r = await hub.usage({days: Number($('team-usage-days').value)});
+    const cell = (text, num) => el('td', {text, class: num ? 'num' : ''});
+    $('team-usage-live').tBodies[0].replaceChildren(...(r.live.length ? r.live.map(x => el('tr', {}, el('th', {scope: 'row', text: `${x.account} · ${PROVIDER[x.provider]}`}), cell(String(x.turns), 1), cell(fmtTokens(x.input + (x.cacheWrite || 0)), 1), cell(fmtTokens(x.output), 1), cell(fmtTokens(x.cacheRead), 1), cell(fmtCost(x.costUsd, x.provider), 1)))
+      : [el('tr', {}, el('td', {colSpan: 6, class: 'empty', text: 'No open sessions.'}))]));
+    $('team-usage-days-table').tBodies[0].replaceChildren(...(r.rows.length ? r.rows.map(x => el('tr', {}, el('th', {scope: 'row', text: x.day}), cell(x.account), cell(String(x.turns), 1), cell(fmtTokens(x.input), 1), cell(fmtTokens(x.output), 1), cell(fmtCost(x.costUsd, x.provider), 1)))
+      : [el('tr', {}, el('td', {colSpan: 6, class: 'empty', text: 'Nothing recorded in this period yet.'}))]));
+    const sum = f => r.rows.reduce((n, x) => n + (x[f] || 0), 0);
+    $('team-usage-days-table').tFoot.replaceChildren(...(r.rows.length ? [el('tr', {}, el('th', {scope: 'row', text: 'Total'}), cell(''), cell(String(sum('turns')), 1), cell(fmtTokens(sum('input')), 1), cell(fmtTokens(sum('output')), 1), cell(fmtCost(sum('costUsd')), 1))] : []));
+  }
+  async function openUsage() {
+    usageBack = document.activeElement;
+    try { await paintUsage(); } catch (error) { showError(error); return; }
+    $('team-usage').showModal(); $('team-usage-close').focus();
+  }
+  const closeUsage = () => { $('team-usage').close(); (usageBack?.isConnected ? usageBack : $('team-panels')).focus(); };
+  $('team-usage-close').addEventListener('click', closeUsage);
+  $('team-usage').addEventListener('cancel', event => { event.preventDefault(); closeUsage(); });
+  $('team-usage-days').addEventListener('change', () => paintUsage().catch(showError));
 
   // -------------------------------------------------------- saved prompts --
   const promptApi = window.overkill.prompts;
@@ -1504,6 +1539,7 @@
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
     add('Panels', 'Saved prompts', () => openPrompts());
+    add('Panels', 'Usage and cost', () => openUsage());
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');
     add('Panels', 'Search history', () => $('team-history-search').focus());

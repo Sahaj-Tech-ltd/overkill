@@ -197,6 +197,19 @@
       </div>
     </form>
   </dialog>
+  <dialog id="team-usage" class="wide-dialog" aria-labelledby="team-usage-title" aria-describedby="team-usage-help">
+    <h2 id="team-usage-title">Usage and cost</h2>
+    <p id="team-usage-help" class="dialog-help">Tokens and cost as the CLIs report them. Claude Code reports a cost; on a subscription it is what the same use would cost through the API, not a charge. Codex reports tokens only.</p>
+    <h3 class="usage-h">Open sessions</h3>
+    <table class="usage-table" id="team-usage-live"><thead><tr><th scope="col">Session</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cache read</th><th scope="col">Cost</th></tr></thead><tbody></tbody></table>
+    <div class="usage-days-head">
+      <h3 class="usage-h">By day</h3>
+      <label for="team-usage-days" class="sr-only">Period</label>
+      <select id="team-usage-days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+    </div>
+    <table class="usage-table" id="team-usage-days-table"><thead><tr><th scope="col">Day</th><th scope="col">Account</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cost</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-usage-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-palette" class="palette" aria-label="Command palette">
     <label for="team-palette-input" class="sr-only">Type a command</label>
     <input id="team-palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="team-palette-list" aria-autocomplete="list" placeholder="Type a command or a session…">
