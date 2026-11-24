@@ -16,6 +16,7 @@ const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
 const {Snapshots} = require('./snapshots.cjs');
 const {saveImage} = require('./attachments.cjs');
 const {searchFiles} = require('./file-search.cjs');
+const {Terminals} = require('./terminal.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -26,7 +27,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir;
+let hub, browserPane, attachmentsDir, terminals;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -131,6 +132,15 @@ else {
       go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),
     };
     for (const [name, fn] of Object.entries(browserCalls)) register(`desktop:browser:${name}`, fn);
+    terminals = new Terminals();
+    terminals.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:terminal-event', value); });
+    const termId = id => { if (typeof id !== 'string' || !/^t\d{1,6}$/.test(id)) throw new Error('Unknown terminal.'); return id; };
+    const terminalCalls = {
+      run: command => terminals.run({cwd: workspace, command}), list: () => terminals.list(),
+      output: id => terminals.output(termId(id)), input: input => terminals.input({id: termId(input?.id), text: input?.text}),
+      kill: id => terminals.kill(termId(id)), remove: id => terminals.remove(termId(id)),
+    };
+    for (const [name, fn] of Object.entries(terminalCalls)) register(`desktop:terminal:${name}`, fn);
     // The workspace's agent rules files. Only these names, only the workspace root, never through a link.
     const RULES = ['CLAUDE.md', 'AGENTS.md'];
     const rulesPath = async name => {
@@ -296,6 +306,6 @@ else {
     if (quitting) return;
     quitting = true;
     cancelCanvasSnapshots();
-    Promise.all([Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

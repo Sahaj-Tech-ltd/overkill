@@ -1325,6 +1325,134 @@
     $('team-info-close').focus();
   }
 
+  // ------------------------------------------------------------ terminal --
+  // Commands run in the workspace through the main process (PowerShell on
+  // Windows, $SHELL elsewhere). Each run is a tab; Enter in the input sends
+  // stdin to a running command, or starts a new one when none is selected.
+  const term = window.overkill.terminal;
+  const termPane = $('team-terminal'), termOut = $('team-terminal-output'), termInput = $('team-terminal-input');
+  const runs = new Map(), termHistory = [];
+  let termSelected = null, termHistoryAt = -1;
+  const LOCAL_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d{2,5})?(?:\/[^\s'"<>)]*)?/gi;
+  const shortCommand = text => text.length > 28 ? `${text.slice(0, 27)}…` : text;
+  function setTerminalOpen(open) {
+    termPane.hidden = !open;
+    $('team-terminal-toggle').setAttribute('aria-pressed', String(open));
+    if (open) termInput.focus();
+  }
+  function lastLocalUrl(run) {
+    const found = (run?.output || '').match(LOCAL_URL);
+    return found ? found[found.length - 1].replace('0.0.0.0', 'localhost').replace(/[.,;:]+$/, '') : '';
+  }
+  function renderTerminalTabs() {
+    $('team-terminal-tabs').replaceChildren(...[...runs.values()].map(run => {
+      const state = run.running ? 'running' : run.code === 0 ? 'ok' : run.stopped ? 'stopped' : 'failed';
+      const tab = el('button', {type: 'button', role: 'tab', class: 'terminal-tab', 'data-state': state, 'aria-selected': String(run.id === termSelected), tabIndex: run.id === termSelected ? 0 : -1, title: run.command,
+        'aria-label': `${run.command}, ${run.running ? 'running' : run.code === 0 ? 'finished' : run.stopped ? 'stopped' : `exited with ${run.code}`}`},
+        el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: shortCommand(run.command)}));
+      tab.addEventListener('click', () => selectRun(run.id));
+      return tab;
+    }));
+    const run = runs.get(termSelected);
+    $('team-terminal-stop').disabled = !run?.running;
+    $('team-terminal-remove').disabled = !run;
+    $('team-terminal-send').disabled = !run?.output;
+    const url = lastLocalUrl(run);
+    $('team-terminal-open-url').hidden = !url;
+    $('team-terminal-open-url').textContent = url ? `Open ${url.replace(/^https?:\/\//, '')}` : '';
+    $('team-terminal-open-url').dataset.url = url;
+    termInput.placeholder = run?.running ? `Send input to “${shortCommand(run.command)}” — or press + for a new command` : 'Run a command in the workspace, e.g. npm test';
+    $('team-terminal-run').textContent = run?.running ? 'Send' : 'Run';
+    document.querySelector('.terminal-prompt').textContent = run?.running ? 'stdin >' : '>';
+    $('team-terminal-input').setAttribute('aria-label', run?.running ? `Input for ${run.command}` : 'Command');
+  }
+  function paintRun() {
+    const run = runs.get(termSelected);
+    termOut.textContent = run ? `> ${run.command}\n${run.output}${run.running ? '' : `\n[${run.error || (run.code === 0 ? 'done' : run.stopped ? 'stopped' : `exit ${run.code}`)}${run.ms != null ? ` · ${(run.ms / 1000).toFixed(1)}s` : ''}]`}` : '';
+    termOut.scrollTop = termOut.scrollHeight;
+  }
+  function selectRun(id) { termSelected = id; renderTerminalTabs(); paintRun(); }
+  term.onEvent(event => {
+    if (event.type === 'start') {
+      runs.set(event.id, {...event, output: ''});
+      selectRun(event.id);
+      return;
+    }
+    const run = runs.get(event.id);
+    if (!run) return;
+    if (event.type === 'data') {
+      run.output = (run.output + event.text).slice(-262144);
+      if (event.id === termSelected) {
+        const stick = termOut.scrollHeight - termOut.scrollTop - termOut.clientHeight < 40;
+        termOut.append(event.text);
+        if (stick) termOut.scrollTop = termOut.scrollHeight;
+      }
+      if (!run.urlSeen && lastLocalUrl(run)) { run.urlSeen = true; renderTerminalTabs(); }
+      if (!run.hadOutput) { run.hadOutput = true; renderTerminalTabs(); }
+    } else if (event.type === 'exit') {
+      Object.assign(run, {running: false, code: event.code, ms: event.ms, error: event.error});
+      renderTerminalTabs();
+      if (event.id === termSelected) paintRun();
+      $('team-terminal-status').textContent = event.error || `${shortCommand(run.command)} ${event.code === 0 ? 'finished' : run.stopped ? 'stopped' : `exited with code ${event.code}`}`;
+    }
+  });
+  $('team-terminal-toggle').addEventListener('click', () => setTerminalOpen(termPane.hidden));
+  $('team-terminal-close').addEventListener('click', () => { setTerminalOpen(false); $('team-terminal-toggle').focus(); });
+  $('team-terminal-new').addEventListener('click', () => { termSelected = null; renderTerminalTabs(); paintRun(); termInput.focus(); });
+  const stopRun = id => attempt(() => { const run = runs.get(id); if (run) run.stopped = true; return term.kill(id); });
+  $('team-terminal-stop').addEventListener('click', () => stopRun(termSelected));
+  $('team-terminal-remove').addEventListener('click', () => attempt(async () => {
+    await term.remove(termSelected); runs.delete(termSelected);
+    const ids = [...runs.keys()]; selectRun(ids[ids.length - 1] || null); termInput.focus();
+  }));
+  $('team-terminal-open-url').addEventListener('click', event => openInBrowser(event.currentTarget.dataset.url));
+  $('team-terminal-send').addEventListener('click', () => attempt(async () => {
+    const run = runs.get(termSelected), s = sessions.get(selected);
+    if (!run) return;
+    if (!s || s.info.status === 'closed') throw new Error('Start or select a session first, then send the output to it.');
+    const tail = run.output.length > 12000 ? `…\n${run.output.slice(-12000)}` : run.output;
+    const block = `Output of \`${run.command}\`${run.running ? ' (still running)' : run.code === 0 ? '' : ` (exit ${run.code})`}:\n\n\`\`\`\n${tail.trimEnd()}\n\`\`\`\n`;
+    s.textarea.value = s.textarea.value.trim() ? `${s.textarea.value.trimEnd()}\n\n${block}` : `${block}\n`;
+    s.textarea.dispatchEvent(new Event('input'));
+    s.textarea.focus(); s.textarea.setSelectionRange(s.textarea.value.length, s.textarea.value.length);
+    announce(`Output added to the message for ${s.info.account}.`);
+  }));
+  $('team-terminal-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const text = termInput.value, run = runs.get(termSelected);
+    if (!text.trim() && !run?.running) return;
+    attempt(async () => {
+      if (run?.running) { await term.input({id: run.id, text}); run.output += `${text}\n`; if (run.id === termSelected) termOut.append(`${text}\n`); }
+      else {
+        if (!folder) throw new Error('Choose a workspace first.');
+        await term.run(text);
+        if (termHistory[termHistory.length - 1] !== text) termHistory.push(text);
+      }
+      termInput.value = ''; termHistoryAt = -1;
+    });
+  });
+  termInput.addEventListener('keydown', event => {
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && termHistory.length && !runs.get(termSelected)?.running) {
+      event.preventDefault();
+      termHistoryAt = event.key === 'ArrowUp' ? (termHistoryAt < 0 ? termHistory.length - 1 : Math.max(0, termHistoryAt - 1)) : (termHistoryAt < 0 ? -1 : termHistoryAt + 1);
+      if (termHistoryAt >= termHistory.length) termHistoryAt = -1;
+      termInput.value = termHistoryAt < 0 ? '' : termHistory[termHistoryAt];
+    } else if (event.key === 'c' && event.ctrlKey && !termInput.selectionStart && !termInput.value && runs.get(termSelected)?.running) {
+      event.preventDefault(); stopRun(termSelected);
+    } else if (event.key === 'Escape') { event.preventDefault(); setTerminalOpen(false); $('team-terminal-toggle').focus(); }
+  });
+  $('team-terminal-tabs').addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const ids = [...runs.keys()], at = ids.indexOf(termSelected);
+    const next = ids[(at + (event.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
+    if (next) { event.preventDefault(); selectRun(next); $('team-terminal-tabs').querySelector('[aria-selected=true]')?.focus(); }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === '`' && event.ctrlKey && !$('team-view').hidden && !dialogOpenNow()) { event.preventDefault(); setTerminalOpen(termPane.hidden); }
+  });
+  const dialogOpenNow = () => !!document.querySelector('dialog[open]');
+  term.list().then(list => { for (const run of list) runs.set(run.id, {...run, output: ''}); renderTerminalTabs(); }).catch(() => {});
+
   // ------------------------------------------------------------- browser --
   // The page itself is a native view drawn by the main process over the
   // viewport box below; this code keeps that box's bounds in sync and hides

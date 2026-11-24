@@ -52,6 +52,12 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:browser-event', listener);
       return () => ipcRenderer.removeListener('desktop:browser-event', listener);
     }]]))),
+  terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']
+    .map(name => [name, input => ipcRenderer.invoke(`desktop:terminal:${name}`, input)]).concat([['onEvent', callback => {
+      const listener = (_event, value) => callback(value);
+      ipcRenderer.on('desktop:terminal-event', listener);
+      return () => ipcRenderer.removeListener('desktop:terminal-event', listener);
+    }]]))),
   onEvent: callback => {
     const listener = (_event, value) => callback(value);
     ipcRenderer.on('desktop:event', listener);
