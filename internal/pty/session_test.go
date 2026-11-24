@@ -1,3 +1,8 @@
+// creack/pty has no Windows (ConPTY) backend: Session.Start returns
+// "unsupported" there, so these tests need a Unix pty.
+
+//go:build !windows
+
 package pty
 
 import (

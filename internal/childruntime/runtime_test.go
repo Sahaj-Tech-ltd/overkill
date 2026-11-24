@@ -55,6 +55,12 @@ func TestChildActuallyReadsAndPatchesWithReceipts(t *testing.T) {
 	if err := os.WriteFile(path, []byte("before\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	// Windows has no Unix permission bits (files read back as 0o666 or
+	// 0o444), so compare against what the file had before the patch.
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	provider := &scriptedProvider{complete: func(_ context.Context, req providers.Request, step int) (providers.Response, error) {
 		if len(req.Tools) != 2 {
 			t.Fatalf("expected exact child capabilities: %+v", req.Tools)
@@ -98,7 +104,7 @@ func TestChildActuallyReadsAndPatchesWithReceipts(t *testing.T) {
 		t.Fatalf("no actual patch: %q %v", data, err)
 	}
 	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o640 {
+	if info.Mode().Perm() != before.Mode().Perm() {
 		t.Fatal("child patch changed permissions")
 	}
 	if result.Status != "completed" || result.TokensIn != 9 || result.TokensOut != 6 || math.Abs(result.CostUSD-0.000021) > 1e-12 {
@@ -150,9 +156,7 @@ func TestChildDeniedWorkspaceAccessCannotClaimCompletion(t *testing.T) {
 			if err := os.WriteFile(target, []byte("outside-original\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink(outside, filepath.Join(dir, "escape")); err != nil {
-				t.Fatal(err)
-			}
+			linkDirOrSkip(t, outside, filepath.Join(dir, "escape"))
 			provider := &scriptedProvider{complete: func(_ context.Context, req providers.Request, step int) (providers.Response, error) {
 				for _, message := range req.Messages {
 					if strings.Contains(message.Content, "outside-original") {

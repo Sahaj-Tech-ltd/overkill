@@ -56,6 +56,7 @@ func TestCanvasSharedRendererBrowser(t *testing.T) {
 	cmd.Env = append(os.Environ(), "OVERKILL_WEB_TEST_URL="+server.URL, "OVERKILL_WEB_TEST_TOKEN="+token)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		skipIfPlaywrightBrowserMissing(t, output)
 		t.Fatalf("canvas browser: %v\n%s", err, output)
 	}
 	if !strings.Contains(string(output), "stale sessions and reconnect passed") {

@@ -729,7 +729,7 @@ func TestGetCwd(t *testing.T) {
 	cwd := getCwd()
 	require.NotEmpty(t, cwd)
 	// Should be a real directory path.
-	assert.True(t, strings.HasPrefix(cwd, "/") || cwd == ".", "expected absolute path or '.'")
+	assert.True(t, filepath.IsAbs(cwd) || cwd == ".", "expected absolute path or '.'")
 }
 
 // ============================================================================
@@ -767,8 +767,8 @@ func TestNewSecureStoreInvalidKeySize(t *testing.T) {
 }
 
 func TestMasterKeyPath(t *testing.T) {
-	path := MasterKeyPath("/home/user/.config")
-	assert.Equal(t, "/home/user/.config/.master.key", path)
+	path := MasterKeyPath(filepath.FromSlash("/home/user/.config"))
+	assert.Equal(t, filepath.FromSlash("/home/user/.config/.master.key"), path)
 }
 
 func TestEncryptDecryptRoundTrip(t *testing.T) {

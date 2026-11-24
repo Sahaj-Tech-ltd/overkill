@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -20,7 +21,15 @@ import (
 func TestCanonicalSessionResolvesWorkspaceAndCopiesMetadata(t *testing.T) {
 	workspace := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "alias")
-	require.NoError(t, os.Symlink(workspace, alias))
+	if err := os.Symlink(workspace, alias); err != nil {
+		// Windows refuses symlinks without Developer Mode or elevation. A
+		// junction is no substitute here: filepath.EvalSymlinks has not
+		// followed mount points since Go 1.23. Keep checking the metadata
+		// copy and ID validation against the plain workspace path.
+		require.Equal(t, "windows", runtime.GOOS, "symlink: %v", err)
+		t.Logf("no symlink privilege, alias resolution not exercised: %v", err)
+		alias = workspace
+	}
 	original := session.NewSession(alias)
 	original.Metadata["fixture"] = "original"
 	canonical, err := CanonicalSession(original)

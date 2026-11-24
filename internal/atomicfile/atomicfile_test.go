@@ -3,6 +3,7 @@ package atomicfile
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -62,6 +63,14 @@ func TestWriteFile_Permissions(t *testing.T) {
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no Unix permission bits; Go only maps owner-write to
+		// the read-only attribute, so a writable file always reports 0666.
+		if info.Mode().Perm()&0200 == 0 {
+			t.Fatalf("perms: got %04o, want owner-writable", info.Mode().Perm())
+		}
+		return
 	}
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("perms: got %04o, want 0600", info.Mode().Perm())

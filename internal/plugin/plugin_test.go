@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -934,6 +935,9 @@ func TestIsExecutable(t *testing.T) {
 		t.Fatal("nonexistent path should not be executable")
 	}
 	exeFile := filepath.Join(dir, "exe")
+	if runtime.GOOS == "windows" {
+		exeFile += ".exe"
+	}
 	if err := os.WriteFile(exeFile, []byte("#!/bin/sh\necho ok"), 0o755); err != nil {
 		t.Fatal(err)
 	}

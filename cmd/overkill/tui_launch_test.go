@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -72,9 +73,37 @@ func TestAPIPort(t *testing.T) {
 	require.Empty(t, apiPort("invalid"))
 }
 
+// frontendHelperEnv selects what TestLaunchFrontendHelper does when the
+// test binary is re-run as a stand-in terminal frontend. Re-running the test
+// binary instead of /bin/sh keeps these tests working on Windows.
+const frontendHelperEnv = "OVERKILL_TUI_LAUNCH_TEST_HELPER"
+
+func frontendHelper(t *testing.T, mode string) *exec.Cmd {
+	t.Helper()
+	t.Setenv(frontendHelperEnv, mode) // launchFrontend passes os.Environ() on
+	return exec.Command(os.Args[0], "-test.run=^TestLaunchFrontendHelper$")
+}
+
+func TestLaunchFrontendHelper(t *testing.T) {
+	switch os.Getenv(frontendHelperEnv) {
+	case "":
+		t.Skip("helper process for the launchFrontend tests")
+	case "exit-23":
+		os.Exit(23)
+	case "check-env":
+		token := os.Getenv("OVERKILL_API_TOKEN")
+		if token == "" || token == "invalid-inherited-token" || os.Getenv("OVERKILL_API_URL") == "invalid-inherited-url" || os.Getenv("OVERKILL_API_PORT") == "invalid-inherited-port" {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	default:
+		os.Exit(2)
+	}
+}
+
 func TestLaunchFrontendPreservesExitStatus(t *testing.T) {
 	server := api.NewServer(api.ServerConfig{Config: config.Default()})
-	frontend := exec.Command("/bin/sh", "-c", "exit 23")
+	frontend := frontendHelper(t, "exit-23")
 	err := launchFrontend(context.Background(), server, frontend)
 	require.ErrorContains(t, err, "exit status 23")
 	_, httpErr := (&http.Client{Timeout: time.Second}).Get(server.Addr() + "/health")
@@ -85,7 +114,13 @@ func TestLaunchFrontendReportsExecFailure(t *testing.T) {
 	server := api.NewServer(api.ServerConfig{Config: config.Default()})
 	err := launchFrontend(context.Background(), server, exec.Command(filepath.Join(t.TempDir(), "missing")))
 	require.ErrorContains(t, err, "launch terminal frontend")
-	require.ErrorIs(t, err, os.ErrNotExist)
+	if runtime.GOOS == "windows" {
+		// Windows resolves the path through LookPath (trying .exe, .bat,
+		// ...), which reports a missing program as exec.ErrNotFound.
+		require.ErrorIs(t, err, exec.ErrNotFound)
+	} else {
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
 }
 
 func TestLaunchFrontendReplacesInheritedConnectionEnvironment(t *testing.T) {
@@ -93,6 +128,6 @@ func TestLaunchFrontendReplacesInheritedConnectionEnvironment(t *testing.T) {
 	t.Setenv("OVERKILL_API_URL", "invalid-inherited-url")
 	t.Setenv("OVERKILL_API_PORT", "invalid-inherited-port")
 	t.Setenv("OVERKILL_API_TOKEN", "invalid-inherited-token")
-	frontend := exec.Command("/bin/sh", "-c", `test -n "$OVERKILL_API_TOKEN" && test "$OVERKILL_API_TOKEN" != invalid-inherited-token && test "$OVERKILL_API_URL" != invalid-inherited-url && test "$OVERKILL_API_PORT" != invalid-inherited-port`)
+	frontend := frontendHelper(t, "check-env")
 	require.NoError(t, launchFrontend(context.Background(), server, frontend))
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -41,7 +42,9 @@ func TestStabilityReturnsWholeImageAndRejectsOversize(t *testing.T) {
 			info, err := os.Stat(result.Images[0])
 			require.NoError(t, err)
 			require.Equal(t, size, info.Size())
-			require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+			if runtime.GOOS != "windows" { // Windows reports no Unix permission bits
+				require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+			}
 		})
 	}
 }

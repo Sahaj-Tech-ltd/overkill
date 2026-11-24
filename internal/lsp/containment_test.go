@@ -10,18 +10,12 @@ import (
 
 func TestWorkspacePathSymlinkContainment(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(outside, "absent"), filepath.Join(root, "dangling")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "escape"))
+	symlinkOrSkip(t, filepath.Join(outside, "absent"), filepath.Join(root, "dangling"))
 	if err := os.Mkdir(filepath.Join(root, "real"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "inside")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, filepath.Join(root, "real"), filepath.Join(root, "inside"))
 	client := &Client{rootURI: pathToURI(root)}
 	for _, name := range []string{"escape/secret", "escape/new/absent.go", "dangling", "../outside"} {
 		if err := client.validatePath(name); err == nil {
@@ -40,9 +34,7 @@ func TestWorkspacePathSymlinkContainment(t *testing.T) {
 
 func TestWorkspaceLocationResultsRejectEscapes(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "escape"))
 	client := &Client{rootURI: pathToURI(root)}
 	for _, uri := range []string{pathToURI(filepath.Join(root, "escape", "secret")), pathToURI(filepath.Join(outside, "secret")), "https://example.test/code", "file://remote" + root + "/file", "file:///etc/passwd?query=ignored"} {
 		if err := client.validateLocations([]Location{{URI: uri}}); err == nil {
@@ -58,9 +50,7 @@ func TestLSPQueryRejectsSymlinkBeforeSending(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "escape"))
 	client, cleanup := newConnectedFakeClient(t, ctx)
 	defer cleanup()
 	client.rootURI = pathToURI(root)

@@ -25,6 +25,32 @@ func newMockProvider(responses []providers.Response, errs []error) *providers.Mo
 	})
 }
 
+// newTickingMockProvider is newMockProvider, but each call waits until the
+// monotonic clock has visibly advanced. Windows' clock ticks coarsely (up to
+// ~15.6ms), so an instant mock would otherwise measure a zero duration.
+func newTickingMockProvider(responses []providers.Response, errs []error) *providers.MockProvider {
+	callCount := 0
+	return providers.NewMockProvider("mock", nil, func(req providers.Request) (providers.Response, error) {
+		waitForClockTick()
+		idx := callCount
+		callCount++
+		if idx < len(errs) && errs[idx] != nil {
+			return providers.Response{}, errs[idx]
+		}
+		if idx < len(responses) {
+			return responses[idx], nil
+		}
+		return providers.Response{Content: "default response"}, nil
+	})
+}
+
+func waitForClockTick() {
+	start := time.Now()
+	for time.Since(start) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestExecutor_Run_AllStages(t *testing.T) {
 	responses := []providers.Response{
 		{Content: "spec output"},
@@ -32,7 +58,7 @@ func TestExecutor_Run_AllStages(t *testing.T) {
 		{Content: "code output"},
 		{Content: "refactored output"},
 	}
-	p := newMockProvider(responses, nil)
+	p := newTickingMockProvider(responses, nil)
 	exec := NewExecutor(Config{Provider: p, Model: "test-model", MaxRetries: 2})
 
 	result, err := exec.Run(context.Background(), "build a thing")
@@ -224,7 +250,7 @@ func TestPipelineResult(t *testing.T) {
 		{Content: "code"},
 		{Content: "refactored"},
 	}
-	p := newMockProvider(responses, nil)
+	p := newTickingMockProvider(responses, nil)
 	exec := NewExecutor(Config{Provider: p, Model: "test-model"})
 
 	result, err := exec.Run(context.Background(), "build a thing")

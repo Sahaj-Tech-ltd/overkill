@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -24,9 +25,7 @@ func TestSessionRecoveryRejectsSymlinkSnapshotAndRetargetedRestore(t *testing.T)
 		t.Fatal(err)
 	}
 	os.Remove(target)
-	if err := os.Symlink(secret, target); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, secret, target)
 	if _, err := m.Snapshot("s", "bad", []string{"safe"}); err == nil {
 		t.Fatal("snapshot followed symlink")
 	}
@@ -79,8 +78,14 @@ func TestSessionRecoveryPreservesModesAndRetainsUndoOfRollback(t *testing.T) {
 	if _, err := m.Restore(man.ID); err != nil {
 		t.Fatal(err)
 	}
+	wantOld, wantNew := os.FileMode(0o755), os.FileMode(0o640)
+	if runtime.GOOS == "windows" {
+		// Windows only keeps the read-only attribute; writable files
+		// always report 0666, so only contents round-trip meaningfully.
+		wantOld, wantNew = 0o666, 0o666
+	}
 	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o755 {
+	if info.Mode().Perm() != wantOld {
 		t.Fatalf("mode lost: %v", info.Mode())
 	}
 	list, _ := m.List("s")
@@ -98,7 +103,7 @@ func TestSessionRecoveryPreservesModesAndRetainsUndoOfRollback(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(path)
 	info, _ = os.Stat(path)
-	if string(raw) != "new" || info.Mode().Perm() != 0o640 {
+	if string(raw) != "new" || info.Mode().Perm() != wantNew {
 		t.Fatal("rollback recovery lost present contents/mode")
 	}
 }
@@ -180,5 +185,17 @@ func TestForgedManifestCannotEscapeWorkspaceOrReadArbitraryBlob(t *testing.T) {
 	os.WriteFile(filepath.Join(store, man.ID, "manifest.json"), raw, 0o600)
 	if _, err := m.Restore(man.ID); err == nil {
 		t.Fatal("outside path accepted")
+	}
+}
+
+// symlinkOrSkip creates a symlink, skipping the test on Windows when the
+// process lacks the symlink privilege (Developer Mode off and not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+		}
+		t.Fatal(err)
 	}
 }

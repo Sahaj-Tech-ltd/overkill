@@ -66,6 +66,19 @@ func TestBrowserCookieIssuanceRequiresBearerAndOrigin(t *testing.T) {
 	}
 }
 
+// skipIfPlaywrightBrowserMissing skips a frontend test when the Playwright
+// npm package is installed but its browser binaries were never downloaded
+// (`npx playwright install`), mirroring the skip for a missing package.
+func skipIfPlaywrightBrowserMissing(t *testing.T, output []byte) {
+	t.Helper()
+	if os.Getenv("OVERKILL_REQUIRE_FRONTEND_TEST") == "1" {
+		return
+	}
+	if strings.Contains(string(output), "browserType.launch: Executable doesn't exist") {
+		t.Skip("Playwright browser binaries not installed (run npx playwright install)")
+	}
+}
+
 func TestBrowserAuthenticatedWebSocket(t *testing.T) {
 	node, err := exec.LookPath("node")
 	script, pathErr := filepath.Abs("testdata/browser-auth.cjs")
@@ -84,6 +97,7 @@ func TestBrowserAuthenticatedWebSocket(t *testing.T) {
 	cmd.Env = append(os.Environ(), "OVERKILL_WEB_TEST_URL="+srv.URL, "OVERKILL_WEB_TEST_TOKEN=browser-auth-fixture-secret")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		skipIfPlaywrightBrowserMissing(t, output)
 		t.Fatalf("real browser auth: %v\n%s", err, output)
 	}
 	if !strings.Contains(string(output), "actual WebSocket event, reload and logout passed") {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -301,6 +302,10 @@ func TestCheckpointRollbackIgnoredFileDirectoryCollisions(t *testing.T) {
 				t.Fatal(err)
 			}
 			odd := "unrelated/[literal]* with\nnewline"
+			if runtime.GOOS == "windows" {
+				// Windows file names cannot contain '*' or a newline.
+				odd = "unrelated/[literal] with spaces & 'quotes'"
+			}
 			writeFile(t, dir, odd, "untouched")
 			before, err := os.Stat(filepath.Join(dir, odd))
 			if err != nil {

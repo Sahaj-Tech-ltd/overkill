@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -216,19 +217,19 @@ func pathInProtectedSubdir(p string) (string, bool) {
 	}
 	// Absolute path resolution. For relative paths we just clean —
 	// the agent's tools usually pass absolute paths anyway.
-	clean := filepath.Clean(p)
+	clean := foldProtectedPathCase(filepath.Clean(p))
 
 	home, err := os.UserHomeDir()
 	if err == nil {
-		root := filepath.Join(home, ".overkill")
+		root := foldProtectedPathCase(filepath.Join(home, ".overkill"))
 		for _, sub := range protectedSubdirs {
-			needle := filepath.Join(root, sub)
+			needle := filepath.Join(root, foldProtectedPathCase(sub))
 			if clean == needle || strings.HasPrefix(clean, needle+string(filepath.Separator)) {
 				return sub, true
 			}
 		}
 		for _, fname := range protectedFiles {
-			if clean == filepath.Join(root, fname) {
+			if clean == filepath.Join(root, foldProtectedPathCase(fname)) {
 				return fname, true
 			}
 		}
@@ -237,16 +238,26 @@ func pathInProtectedSubdir(p string) (string, bool) {
 	// the case where home-dir resolution fails or the path is
 	// relative-but-clearly-targeting (e.g.  ".overkill/memories/x").
 	for _, sub := range protectedSubdirs {
-		marker := ".overkill" + string(filepath.Separator) + sub
+		marker := ".overkill" + string(filepath.Separator) + foldProtectedPathCase(sub)
 		if strings.Contains(clean, marker) {
 			return sub, true
 		}
 	}
 	for _, fname := range protectedFiles {
-		marker := ".overkill" + string(filepath.Separator) + fname
+		marker := ".overkill" + string(filepath.Separator) + foldProtectedPathCase(fname)
 		if strings.HasSuffix(clean, marker) {
 			return fname, true
 		}
 	}
 	return "", false
+}
+
+// foldProtectedPathCase lower-cases p on Windows, where file names are
+// case-insensitive and "~/.Overkill/Memories/x" reaches the same file as
+// "~/.overkill/memories/x". Elsewhere p is returned unchanged.
+func foldProtectedPathCase(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(p)
+	}
+	return p
 }

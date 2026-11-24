@@ -3,9 +3,22 @@ package plugin
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// symlinkOrSkip creates a symlink, skipping on Windows hosts where the
+// process lacks the symlink privilege (no Developer Mode / not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlink creation needs Developer Mode or SeCreateSymbolicLinkPrivilege on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+}
 
 func TestDiscover_RejectsSymlinkBypass(t *testing.T) {
 	// #55: A symlink in the plugins directory that points outside
@@ -28,10 +41,8 @@ entry = "./run.sh"
 	// Create a symlink inside the plugins root that points to /tmp.
 	// This should be rejected — it escapes the plugins sandbox.
 	symlinkPath := filepath.Join(root, "escape")
-	target := "/tmp"
-	if err := os.Symlink(target, symlinkPath); err != nil {
-		t.Fatal(err)
-	}
+	target := t.TempDir()
+	symlinkOrSkip(t, target, symlinkPath)
 
 	// Now try to discover plugins.
 	discovered, err := Discover(root)
@@ -83,11 +94,13 @@ func TestDiscover_EntrySymlinkEscapesSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// runner.sh is a symlink to /bin/sh — which is outside root.
-	runnerPath := filepath.Join(pluginDir, "runner.sh")
-	if err := os.Symlink("/bin/sh", runnerPath); err != nil {
+	// runner.sh is a symlink to a file outside root.
+	outside := filepath.Join(t.TempDir(), "sh")
+	if err := os.WriteFile(outside, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	runnerPath := filepath.Join(pluginDir, "runner.sh")
+	symlinkOrSkip(t, outside, runnerPath)
 
 	discovered, err := Discover(root)
 	if err != nil {

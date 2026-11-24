@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -116,7 +117,7 @@ func TestConfiguredMemoryRejectsSymlinkedMemoryDirectory(t *testing.T) {
 	p := &memoryProvider{response: `{"facts":[{"category":"user","content":"User prefers compact diffs."}]}`}
 	e := configuredFixture(t, p)
 	outside := t.TempDir()
-	require.NoError(t, os.Symlink(outside, filepath.Join(e.configHome, "memory")))
+	symlinkOrSkip(t, outside, filepath.Join(e.configHome, "memory"))
 	require.Error(t, e.Extract(t.Context(), "hello"))
 	entries, err := os.ReadDir(outside)
 	require.NoError(t, err)
@@ -151,4 +152,16 @@ func TestConfiguredMemoryUsageAccountedBeforePublishing(t *testing.T) {
 	require.Error(t, e.Extract(t.Context(), "I prefer compact diffs."))
 	require.True(t, observed)
 	require.Empty(t, e.Prompt())
+}
+
+// symlinkOrSkip creates a symlink, skipping the test on Windows when the
+// process lacks the symlink privilege (Developer Mode off and not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+		}
+		t.Fatal(err)
+	}
 }

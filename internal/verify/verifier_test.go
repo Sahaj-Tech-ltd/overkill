@@ -268,7 +268,7 @@ func TestSyntaxVerifier_MissingFileSkipped(t *testing.T) {
 func TestExtractWritePaths_FromTopLevelKey(t *testing.T) {
 	in := json.RawMessage(`{"path": "internal/foo.go", "content": "..."}`)
 	got := ExtractWritePaths("fs_write", in)
-	if len(got) != 1 || got[0] != "internal/foo.go" {
+	if len(got) != 1 || got[0] != filepath.FromSlash("internal/foo.go") {
 		t.Errorf("want [internal/foo.go], got %v", got)
 	}
 }

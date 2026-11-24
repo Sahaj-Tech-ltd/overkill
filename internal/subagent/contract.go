@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -232,7 +234,7 @@ func (c *Contract) CheckScope(path string) (allowed bool, reason string) {
 	if c == nil {
 		return true, ""
 	}
-	clean := filepath.Clean(path)
+	clean := normalizeScopePath(path)
 
 	// Out-of-scope wins.
 	for _, pat := range c.OutOfScope {
@@ -253,25 +255,43 @@ func (c *Contract) CheckScope(path string) (allowed bool, reason string) {
 	return false, fmt.Sprintf("path %q is outside contract scope", clean)
 }
 
+// normalizeScopePath cleans p and puts it in the slash-separated form that
+// contract patterns are written in. On Windows it also folds case, because
+// "Internal\Foo\x.go" and "internal/foo/x.go" name the same file there;
+// without this an out_of_scope entry could be dodged by changing separators
+// or case. On other systems it is a plain filepath.Clean.
+func normalizeScopePath(p string) string {
+	clean := filepath.ToSlash(filepath.Clean(p))
+	if runtime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	return clean
+}
+
 // matchPathOrGlob accepts both a literal directory prefix ("internal/foo")
-// and a filepath.Match-style glob ("internal/foo/**", "*.go"). For directory
-// prefixes we also accept any descendant.
-func matchPathOrGlob(pattern, path string) bool {
+// and a path.Match-style glob ("internal/foo/**", "*.go"). For directory
+// prefixes we also accept any descendant. target must already be normalized
+// with normalizeScopePath; the pattern is normalized the same way here.
+func matchPathOrGlob(pattern, target string) bool {
 	if pattern == "" {
 		return false
 	}
-	if matched, err := filepath.Match(pattern, path); err == nil && matched {
+	pattern = filepath.ToSlash(pattern)
+	if runtime.GOOS == "windows" {
+		pattern = strings.ToLower(pattern)
+	}
+	if matched, err := path.Match(pattern, target); err == nil && matched {
 		return true
 	}
 	// Recursive glob support: "foo/**" matches "foo/anything".
 	if strings.HasSuffix(pattern, "/**") {
 		base := strings.TrimSuffix(pattern, "/**")
-		if path == base || strings.HasPrefix(path, base+string(filepath.Separator)) {
+		if target == base || strings.HasPrefix(target, base+"/") {
 			return true
 		}
 	}
 	// Plain prefix match (treat scope entry as a directory prefix).
-	if path == pattern || strings.HasPrefix(path, pattern+string(filepath.Separator)) {
+	if target == pattern || strings.HasPrefix(target, pattern+"/") {
 		return true
 	}
 	return false

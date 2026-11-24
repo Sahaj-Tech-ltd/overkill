@@ -29,9 +29,9 @@ func TestDefaultRegistryVisionWorkspaceBoundary(t *testing.T) {
 	pixels := []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0}
 	require.NoError(t, os.WriteFile(inside, pixels, 0600))
 	require.NoError(t, os.WriteFile(outside, []byte("external harmless marker"), 0600))
-	require.NoError(t, os.Symlink(outside, filepath.Join(workspace, "escape.png")))
-	require.NoError(t, os.Symlink(external, filepath.Join(workspace, "escape-dir")))
-	require.NoError(t, os.Symlink("inside.png", filepath.Join(workspace, "contained.png")))
+	linked := trySymlink(t, outside, filepath.Join(workspace, "escape.png")) &&
+		trySymlink(t, external, filepath.Join(workspace, "escape-dir")) &&
+		trySymlink(t, "inside.png", filepath.Join(workspace, "contained.png"))
 	large, err := os.Create(filepath.Join(workspace, "large.png"))
 	require.NoError(t, err)
 	require.NoError(t, large.Truncate(maxVisionImageBytes+1))
@@ -39,12 +39,16 @@ func TestDefaultRegistryVisionWorkspaceBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
 		allow      bool
+		symlink    bool
 	}{
-		{"relative", "inside.png", true}, {"absolute", inside, true}, {"contained symlink", "contained.png", true},
-		{"external absolute", outside, false}, {"leaf escape", "escape.png", false}, {"directory escape", "escape-dir/outside.png", false},
-		{"parent traversal", "../outside.png", false}, {"oversized", "large.png", false}, {"directory", ".", false},
+		{"relative", "inside.png", true, false}, {"absolute", inside, true, false}, {"contained symlink", "contained.png", true, true},
+		{"external absolute", outside, false, false}, {"leaf escape", "escape.png", false, true}, {"directory escape", "escape-dir/outside.png", false, true},
+		{"parent traversal", "../outside.png", false, false}, {"oversized", "large.png", false, false}, {"directory", ".", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.symlink && !linked {
+				t.Skip("symlink creation needs Developer Mode or SeCreateSymbolicLinkPrivilege on Windows")
+			}
 			d := &boundaryVisionDescriber{}
 			registry := NewDefaultRegistry(FactoryDeps{CWD: workspace, VisionDescriber: d})
 			tool, err := registry.Get("vision_describe")

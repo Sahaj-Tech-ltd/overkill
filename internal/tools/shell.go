@@ -422,7 +422,11 @@ func resolveShellWorkingDir(base, requested string) (string, error) {
 	// Reject lexical escapes even when the workspace is unavailable.
 	if requested != "" {
 		candidate := requested
-		if !filepath.IsAbs(candidate) {
+		if windowsRootedPath(candidate) {
+			if candidate, err = filepath.Abs(candidate); err != nil {
+				return "", fmt.Errorf("shell: resolve working_dir: %w", err)
+			}
+		} else if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(root, candidate)
 		}
 		rel, e := filepath.Rel(root, candidate)
@@ -437,6 +441,10 @@ func resolveShellWorkingDir(base, requested string) (string, error) {
 	dir := requested
 	if dir == "" {
 		dir = root
+	} else if windowsRootedPath(dir) {
+		if dir, err = filepath.Abs(dir); err != nil {
+			return "", fmt.Errorf("shell: resolve working_dir: %w", err)
+		}
 	} else if !filepath.IsAbs(dir) {
 		dir = filepath.Join(root, dir)
 	}

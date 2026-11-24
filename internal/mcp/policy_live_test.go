@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,21 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/mcp/testfixture"
 	"github.com/stretchr/testify/require"
 )
+
+// trySymlink creates a symlink and reports whether it exists. Windows hosts
+// without Developer Mode or SeCreateSymbolicLinkPrivilege cannot create
+// one; there the symlink-specific assertions are skipped and the rest of
+// the test still runs.
+func trySymlink(t *testing.T, oldname, newname string) bool {
+	t.Helper()
+	err := os.Symlink(oldname, newname)
+	if err != nil && runtime.GOOS == "windows" {
+		t.Logf("skipping symlink assertions: %v", err)
+		return false
+	}
+	require.NoError(t, err)
+	return true
+}
 
 func TestControlledMCPFixture(t *testing.T) {
 	if testfixture.Run() {
@@ -67,7 +83,7 @@ func TestConfiguredMCPPathsCanonicalizeAndGateLiveArguments(t *testing.T) {
 	root := filepath.Join(workspace, "allowed")
 	outside := t.TempDir()
 	require.NoError(t, os.Mkdir(root, 0700))
-	require.NoError(t, os.Symlink(outside, filepath.Join(root, "escape")))
+	linked := trySymlink(t, outside, filepath.Join(root, "escape"))
 	manager, effects := policyFixture(t, func(server *config.MCPServer) {
 		server.PathWorkspace = workspace
 		server.AllowedPathPrefixes = []string{root}
@@ -78,10 +94,18 @@ func TestConfiguredMCPPathsCanonicalizeAndGateLiveArguments(t *testing.T) {
 	require.NoError(t, err)
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	require.NoError(t, err)
-	require.Contains(t, result.Text, filepath.Join(canonicalRoot, "new", "file.txt"))
+	// The fixture echoes JSON arguments, so compare against the JSON-encoded
+	// path (Windows separators are escaped there).
+	wantPath, err := json.Marshal(filepath.Join(canonicalRoot, "new", "file.txt"))
+	require.NoError(t, err)
+	require.Contains(t, result.Text, string(wantPath))
 	before, err := os.ReadFile(effects)
 	require.NoError(t, err)
-	for _, path := range []string{filepath.Join(outside, "file"), "allowed/escape/new/file", "allowed/../../outside", ""} {
+	escapes := []string{filepath.Join(outside, "file"), "allowed/../../outside", ""}
+	if linked {
+		escapes = append(escapes, "allowed/escape/new/file")
+	}
+	for _, path := range escapes {
 		arguments := map[string]any{"path": path, "paths": []string{"allowed/one"}, "nested": map[string]any{"a/b": "allowed/nested"}}
 		encoded, err := json.Marshal(arguments)
 		require.NoError(t, err)
@@ -132,11 +156,12 @@ func TestMCPStopCancelsDelayedInitializationAndCannotRestart(t *testing.T) {
 }
 func TestPathBindingsRejectUnknownSchemaAndDanglingSymlinks(t *testing.T) {
 	workspace := t.TempDir()
-	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(workspace, "dangling")))
-	_, err := canonicalLocalPath(filepath.Join(workspace, "dangling", "new"))
-	require.Error(t, err)
+	if trySymlink(t, filepath.Join(t.TempDir(), "missing"), filepath.Join(workspace, "dangling")) {
+		_, err := canonicalLocalPath(filepath.Join(workspace, "dangling", "new"))
+		require.Error(t, err)
+	}
 	declaration := config.MCPServer{PathWorkspace: workspace, PathArgumentBindings: map[string][]string{"read": {"/path"}}}
-	_, _, err = bindCallPaths(declaration, Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"oneOf":[{"type":"string"},{"type":"array"}]}}}`)}, json.RawMessage(`{"path":"file"}`))
+	_, _, err := bindCallPaths(declaration, Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"oneOf":[{"type":"string"},{"type":"array"}]}}}`)}, json.RawMessage(`{"path":"file"}`))
 	require.ErrorContains(t, err, "schema")
 	for _, pointer := range []string{"path", "/bad~escape", "/bad~2", ""} {
 		_, err := pointerParts(pointer)
@@ -149,6 +174,11 @@ func TestWorkspaceRelativeMCPCommandAndImmutableConfigSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	workspace := t.TempDir()
 	localBinary := filepath.Join(workspace, "controlled-server")
+	if runtime.GOOS == "windows" {
+		// Windows only runs files with an executable extension; the
+		// configured "./controlled-server" resolves through PATHEXT.
+		localBinary += ".exe"
+	}
 	data, err := os.ReadFile(executable)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(localBinary, data, 0700))
@@ -246,7 +276,13 @@ func TestMCPIntegerPrecisionThroughLegacyAndBoundPathCalls(t *testing.T) {
 	}
 }
 func TestMCPExpandedPathArrayDeniedWithinCumulativeBudgetBeforeRemoteEffect(t *testing.T) {
-	workspace := filepath.Join(t.TempDir(), strings.Repeat("w", 180))
+	base, width := t.TempDir(), 180
+	if runtime.GOOS == "windows" {
+		// The workspace becomes the server's current directory, which
+		// CreateProcess limits to MAX_PATH even with long-path support.
+		width = min(width, 240-len(base)-1)
+	}
+	workspace := filepath.Join(base, strings.Repeat("w", width))
 	require.NoError(t, os.Mkdir(workspace, 0700))
 	manager, effects := policyFixture(t, func(server *config.MCPServer) {
 		server.PathWorkspace = workspace

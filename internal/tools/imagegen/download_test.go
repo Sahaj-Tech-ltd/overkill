@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -118,7 +119,9 @@ func TestImageDownloadBoundsPrivateFilesAndCleansFailures(t *testing.T) {
 				require.NoError(t, err)
 				info, err := os.Stat(path)
 				require.NoError(t, err)
-				require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+				if runtime.GOOS != "windows" { // Windows reports no Unix permission bits
+					require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+				}
 				require.NoError(t, os.Remove(path))
 			}
 			files, err := os.ReadDir(dir)

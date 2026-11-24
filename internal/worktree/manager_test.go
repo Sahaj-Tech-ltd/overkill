@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -186,9 +187,7 @@ var _ = filepath.Join
 func TestManager_ReclaimThroughSymlinkedRepo(t *testing.T) {
 	repo := initRepo(t)
 	alias := filepath.Join(t.TempDir(), "repo-alias")
-	if err := os.Symlink(repo, alias); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, repo, alias)
 	owner := NewManager(alias, "")
 	tree, err := owner.Acquire("recover", AcquireOptions{})
 	if err != nil {
@@ -215,5 +214,17 @@ func TestManager_ReclaimThroughSymlinkedRepo(t *testing.T) {
 	}
 	if len(restored.List()) != 1 {
 		t.Fatal("reclaim is not idempotent")
+	}
+}
+
+// symlinkOrSkip creates a symlink, skipping the test on Windows when the
+// process lacks the symlink privilege (Developer Mode off and not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+		}
+		t.Fatal(err)
 	}
 }

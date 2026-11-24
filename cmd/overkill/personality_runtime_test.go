@@ -87,8 +87,6 @@ func TestConfiguredPersonalityPropagatesToActualChildProvider(t *testing.T) {
 	}
 }
 func TestStandaloneCLIPersonalityLevelsAndFlagReachActualProvider(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
 	binary := filepath.Join(t.TempDir(), "overkill")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
@@ -99,6 +97,8 @@ func TestStandaloneCLIPersonalityLevelsAndFlagReachActualProvider(t *testing.T) 
 	build := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "CLI build: %s", output)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
 	for _, level := range []string{"none", "off", "subtle", "witty", "full", "flag-disabled"} {
 		t.Run(level, func(t *testing.T) {
 			provider, prompts := personaFixture(t)

@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -98,10 +100,29 @@ func TestCheckProtectedPaths_BlocksHomeRelativeWrite(t *testing.T) {
 func TestCheckProtectedPaths_BlocksAbsoluteWrite(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	p := filepath.Join(home, ".overkill", "memories", "fingerprint.json")
-	args := `{"file_path": "` + p + `"}`
-	blocked, _ := checkProtectedPaths("Edit", args)
+	// Marshal so Windows backslashes become valid JSON escapes.
+	raw, err := json.Marshal(map[string]string{"file_path": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked, _ := checkProtectedPaths("Edit", string(raw))
 	if !blocked {
 		t.Errorf("absolute %s should block", p)
+	}
+}
+
+func TestCheckProtectedPaths_WindowsIgnoresCase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("file names are case-sensitive here, so other casings are different files")
+	}
+	home, _ := os.UserHomeDir()
+	p := filepath.Join(strings.ToUpper(home), ".Overkill", "MEMORIES", "fingerprint.json")
+	raw, err := json.Marshal(map[string]string{"file_path": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocked, _ := checkProtectedPaths("Edit", string(raw)); !blocked {
+		t.Errorf("%s names a protected file on Windows and should block", p)
 	}
 }
 

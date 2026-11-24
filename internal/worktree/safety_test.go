@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -25,9 +26,7 @@ func TestManagedRootAndTaskContainment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "keep"), []byte("safe"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, m.root()); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, target, m.root())
 	if _, err := m.Acquire("task", AcquireOptions{ForceFresh: true}); err == nil {
 		t.Fatal("accepted symlink root")
 	}
@@ -252,13 +251,16 @@ func TestAllocationSymlinkAndUnownedDirectoryPreserved(t *testing.T) {
 	}
 	path := filepath.Join(m.root(), allocationName("target"))
 	target := t.TempDir()
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.Acquire("target", AcquireOptions{ForceFresh: true}); err == nil {
-		t.Fatal("accepted symlink allocation")
-	}
-	if err := os.Remove(path); err != nil {
+	if err := os.Symlink(target, path); err == nil {
+		if _, err := m.Acquire("target", AcquireOptions{ForceFresh: true}); err == nil {
+			t.Fatal("accepted symlink allocation")
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	} else if runtime.GOOS == "windows" {
+		t.Logf("symlink case not exercised: creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+	} else {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(path, 0700); err != nil {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -31,9 +32,20 @@ func sequentialFiles(t *testing.T) string {
 	}
 	outside := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "auth.ts"), []byte("ESCAPED_WORKSPACE_BYTES"), 0600))
-	require.NoError(t, os.Symlink(filepath.Join(outside, "auth.ts"), filepath.Join(root, "symlink_auth.ts")))
+	if err := os.Symlink(filepath.Join(outside, "auth.ts"), filepath.Join(root, "symlink_auth.ts")); err != nil {
+		// Windows refuses symlinks without Developer Mode or elevation.
+		// Escape through a directory junction instead, which any user can
+		// create; symlinkEscapeDescriptions covers both shapes.
+		require.Equal(t, "windows", runtime.GOOS, "symlink: %v", err)
+		require.NoError(t, makeDirJunction(t, outside, filepath.Join(root, "symlink_dir")))
+	}
 	return root
 }
+
+// symlinkEscapeDescriptions names the workspace-escaping link from
+// sequentialFiles: the file symlink, or the Windows junction fallback.
+var symlinkEscapeDescriptions = []string{"Inspect symlink_auth.ts contents", "Inspect symlink_dir/auth.ts contents"}
+
 func sendSequentialFixture(w http.ResponseWriter, stream bool, content string, toolCall map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	finish := "stop"
@@ -150,7 +162,7 @@ func TestSequentialAutoReadsRefuseSecretsAndDependencies(t *testing.T) {
 	workspace, err := openSequentialWorkspace(t.Context(), root)
 	require.NoError(t, err)
 	defer workspace.Close()
-	for _, description := range []string{"Inspect credentials.ts contents", "Inspect node_modules/auth.ts contents", "Inspect .env contents", "Inspect symlink_auth.ts contents"} {
+	for _, description := range append([]string{"Inspect credentials.ts contents", "Inspect node_modules/auth.ts contents", "Inspect .env contents"}, symlinkEscapeDescriptions...) {
 		prompt, err := workspace.ItemPrompt(t.Context(), WorkItem{Index: 1, Description: description}, 2)
 		require.NoError(t, err)
 		require.NotContains(t, prompt.Source, "AKIAIOSFODNN7EXAMPLE")
