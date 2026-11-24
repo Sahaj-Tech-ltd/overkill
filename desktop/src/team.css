@@ -703,3 +703,16 @@ table.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; m
 .team-view button.chip-rules[hidden] { display: none; }
 .info-list button.info-remove { margin-left: auto; background: transparent; border: 1px solid #383838; color: #d0d0d0; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
 .info-list button.info-remove:hover { background: #2b2b2b; color: #fff; }
+
+/* Side by side */
+#team-panels.split { flex-direction: row; }
+#team-panels.split > .team-panel:not([hidden]) { flex: 1 1 0; min-width: 0; }
+#team-panels.split > .team-panel + .team-panel:not([hidden]), #team-panels.split > .team-panel:not([hidden]) ~ .team-panel:not([hidden]) { border-left: 1px solid var(--t-line); }
+#team-panels.split > .team-panel[data-focus=true] .panel-top { box-shadow: inset 0 -2px 0 var(--t-codex); }
+#team-panels.split .session-actions { flex-wrap: wrap; }
+#team-tabs [role=tab].split-partner { box-shadow: inset 2px 0 0 var(--t-codex); }
+.context-chips .chip { white-space: nowrap; flex-shrink: 0; }
+#team-panels.split .context-chips { overflow-x: auto; scrollbar-width: none; }
+#team-panels.split .context-chips .chip-folder:not(.chip-worktree) { display: none; }
+#team-panels.split .composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#team-panels.split .pick { max-width: 9.5em; }

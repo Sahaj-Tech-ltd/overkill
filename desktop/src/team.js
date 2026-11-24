@@ -559,6 +559,8 @@
         announce(`Forked into a new session as ${info.account}. The original is unchanged.`);
       }), {title: 'Start a new session from a copy of this conversation', 'aria-label': 'Fork this conversation'}),
       button('Export', 'subtle', () => exportTranscript(s), {title: 'Save this conversation as Markdown', 'aria-label': 'Export transcript'}));
+    s.splitButton = button('Side by side', 'subtle', () => toggleSplit(s), {title: 'Show another session beside this one', 'aria-pressed': 'false'});
+    actions.append(s.splitButton);
     s.stop = button('Stop', 'danger', () => attempt(() => hub.interrupt(id)), {'aria-label': 'Stop answer'});
     actions.append(s.stop, button('End', 'subtle', () => attempt(async () => {
       await hub.close(id); s.panel.remove(); sessions.delete(id); if (selected === id) selected = null; renderTabs(); scheduleHistory(300);
@@ -668,6 +670,7 @@
         actions),
       s.log,
       el('div', {class: 'dock'}, s.approvalsBox, s.working, s.queueList, chips, s.menu, form));
+    panel.addEventListener('focusin', () => { if (splitWith && selected !== id && (splitWith === id)) select(id, false); });
     // Drop images or files anywhere on the session.
     let depth = 0;
     const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
@@ -955,6 +958,8 @@
     $('team-empty').hidden = list.length > 0;
     $('team-no-sessions').hidden = list.length > 0;
     if (!selected || !sessions.has(selected)) selected = list[0]?.info.id || null;
+    if (splitWith && (!sessions.has(splitWith) || splitWith === selected)) splitWith = null;
+    $('team-panels').classList.toggle('split', !!splitWith);
     for (const s of list) {
       const active = s.info.id === selected, waiting = s.approvals.size;
       const tab = el('button', {type: 'button', role: 'tab', id: `team-tab-${s.info.id}`, 'aria-controls': `team-panel-${s.info.id}`, 'aria-selected': String(active), tabIndex: active ? 0 : -1, 'data-state': waiting ? 'waiting' : s.info.status, 'data-provider': s.info.provider},
@@ -963,8 +968,11 @@
         waiting ? el('span', {class: 'count', text: String(waiting)}) : null,
         el('span', {class: 'sr-only', text: waiting ? `, ${waiting} waiting for approval` : s.info.status === 'running' ? ', working' : ''}));
       tab.addEventListener('click', () => select(s.info.id, false));
+      if (s.info.id === splitWith) { tab.classList.add('split-partner'); tab.title = 'Shown side by side'; }
       tabs.append(tab);
-      s.panel.hidden = !active;
+      s.panel.hidden = !active && s.info.id !== splitWith;
+      s.panel.dataset.focus = String(active && !!splitWith);
+      if (s.splitButton) { s.splitButton.setAttribute('aria-pressed', String(!!splitWith && (active || s.info.id === splitWith))); s.splitButton.textContent = splitWith && (active || s.info.id === splitWith) ? 'Single view' : 'Side by side'; }
     }
     if (focusedTab) $(focusedTab)?.focus();
   }
@@ -979,9 +987,27 @@
     select(tab.id.replace('team-tab-', ''), false);
     $(tab.id).focus();
   });
+  // Side by side: the selected session plus one partner. Selecting the
+  // partner (or working in it) swaps which of the two is selected.
+  let splitWith = null, lastSelected = null;
   function select(id, focusInput) {
+    if (id !== selected) { if (splitWith === id) splitWith = selected; lastSelected = selected; }
     selected = id; renderTabs();
     if (focusInput) sessions.get(id)?.textarea.focus();
+  }
+  function setSplit(partner) {
+    splitWith = partner && partner !== selected && sessions.has(partner) ? partner : null;
+    renderTabs();
+    const p = splitWith && sessions.get(splitWith);
+    announce(p ? `${p.info.account} is shown beside ${sessions.get(selected)?.info.account}.` : 'Showing one session.');
+  }
+  function toggleSplit(s) {
+    if (splitWith) { setSplit(null); return; }
+    const others = [...sessions.values()].filter(x => x.info.id !== s.info.id && x.info.status !== 'closed');
+    const partner = others.find(x => x.info.id === lastSelected) || others[others.length - 1];
+    if (!partner) { showError('Start or open another session first, then show them side by side.'); return; }
+    if (selected !== s.info.id) select(s.info.id, false);
+    setSplit(partner.info.id);
   }
   async function runReview(leadId, mode) {
     await attempt(async () => {
@@ -1591,6 +1617,8 @@
       if (s.info.role === 'main') { add('This session', 'Check with Codex', () => runReview(s.info.id, 'check')); add('This session', 'Red-team with Codex', () => runReview(s.info.id, 'redteam')); }
       if (s.info.worktree) add('This session', 'Worktree actions', () => showWorktree(s), s.info.worktree.branch);
     }
+    if (live) for (const x of sessions.values()) if (x.info.id !== s.info.id && x.info.status !== 'closed' && x.info.id !== splitWith) add('Side by side', `Show ${x.info.account} beside this session`, () => setSplit(x.info.id), roleLabel(x.info));
+    if (splitWith) add('Side by side', 'Back to a single session', () => setSplit(null));
     add('Panels', pane.hidden ? 'Open browser' : 'Hide browser', () => setBrowserOpen(pane.hidden));
     add('Panels', termPane.hidden ? 'Open terminal' : 'Hide terminal', () => setTerminalOpen(termPane.hidden), 'Ctrl+`');
     add('Panels', 'Source control', () => $('team-git-open').click());
