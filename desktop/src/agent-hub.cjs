@@ -206,9 +206,36 @@ class Session extends EventEmitter {
     this.id = `s${Date.now().toString(36)}${(++counter).toString(36)}`;
     this.account = account; this.workspace = workspace; this.role = role || account.role;
     this.status = 'starting'; this.lastAnswer = ''; this.pending = new Map();
+    this.settings = {model: '', effort: '', mode: ''};
+    this.choices = {models: [], modes: [], commands: []};
   }
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
+  // Model, effort and permission mode, with the choices the CLI itself reports.
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode}; }
+  emitOptions() { this.out({kind: 'options', ...this.options()}); }
+  checkSetting(input) {
+    const change = {};
+    if (input.model !== undefined) {
+      const model = String(input.model);
+      if (!this.choices.models.some(m => m.value === model)) throw new Error('That model is not available for this account.');
+      change.model = model;
+    }
+    if (input.effort !== undefined) {
+      const effort = String(input.effort);
+      const model = this.choices.models.find(m => m.value === (change.model ?? this.settings.model));
+      if (effort && model?.efforts?.length && !model.efforts.includes(effort)) throw new Error('That model does not offer this effort level.');
+      change.effort = effort;
+    }
+    if (input.mode !== undefined) {
+      const mode = String(input.mode);
+      if (this.lockedMode && mode !== this.settings.mode) throw new Error('Reviewers stay read-only.');
+      if (!this.choices.modes.some(m => m.value === mode)) throw new Error('Unknown permission mode.');
+      change.mode = mode;
+    }
+    if (this.status === 'closed') throw new Error('This session has ended. Start a new one.');
+    return change;
+  }
   setStatus(status) { if (this.status === status) return; this.status = status; this.out({kind: 'status', status}); }
   fail(message) { this.out({kind: 'error', message}); }
   // Ends the process, waiting for it to exit (bounded) so its folders unlock.
@@ -226,12 +253,50 @@ class Session extends EventEmitter {
   }
 }
 
+const CLAUDE_MODES = [
+  {value: 'default', label: 'Ask before tools', description: 'Every tool use waits for your approval.'},
+  {value: 'acceptEdits', label: 'Accept edits', description: 'File edits go ahead; commands still ask.'},
+  {value: 'plan', label: 'Plan only', description: 'Reads and plans, changes nothing. Claude Code may use its own planning model here.'},
+  {value: 'auto', label: 'Auto', description: 'Claude Code decides which actions need approval.'},
+  {value: 'bypassPermissions', label: 'Full access', description: 'No approvals at all. Use only in a workspace you trust.'},
+];
+const CODEX_MODES = [
+  {value: 'read-only', label: 'Read only', description: 'Reads files; asks before running anything else.'},
+  {value: 'auto', label: 'Ask before tools', description: 'Edits inside the workspace; asks for anything beyond it.'},
+  {value: 'full', label: 'Full access', description: 'No sandbox and no approvals. Use only in a workspace you trust.'},
+];
+const CODEX_POLICY = {
+  'read-only': {approvalPolicy: 'on-request', sandboxPolicy: {type: 'readOnly'}},
+  auto: {approvalPolicy: 'on-request', sandboxPolicy: {type: 'workspaceWrite'}},
+  full: {approvalPolicy: 'never', sandboxPolicy: {type: 'dangerFullAccess'}},
+};
+
 class ClaudeSession extends Session {
   constructor(account, options) {
     super(account, options);
     this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt;
     this.permissionMode = options.permissionMode || account.permission_mode || 'default';
-    this.turnText = ''; this.tools = new Map();
+    this.turnText = ''; this.tools = new Map(); this.controlId = 0;
+    this.settings = {model: account.model || 'default', effort: '', mode: this.permissionMode === 'manual' ? 'default' : this.permissionMode};
+    this.choices = {models: [], modes: CLAUDE_MODES, commands: []};
+  }
+  control(subtype, extra) { const id = `cfg-${++this.controlId}`; this.write({type: 'control_request', request_id: id, request: {subtype, ...extra}}); return id; }
+  configure(input) {
+    const change = this.checkSetting(input || {});
+    if (!this.choices.models.length && change.model !== undefined) throw new Error('Claude Code is still connecting.');
+    if (change.model !== undefined && change.model !== this.settings.model) this.control('set_model', {model: change.model === 'default' ? null : change.model});
+    if (change.mode !== undefined && change.mode !== this.settings.mode) this.control('set_permission_mode', {mode: change.mode});
+    if (change.effort !== undefined && change.effort !== this.settings.effort) this.control('apply_flag_settings', {settings: {effortLevel: change.effort || null}});
+    Object.assign(this.settings, change);
+    this.emitOptions();
+    return this.options();
+  }
+  onInitialized(resp) {
+    this.choices.models = (resp.models || []).map(m => ({value: String(m.value), label: m.displayName || String(m.value), description: m.description || '', efforts: Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.map(String) : []}));
+    if (this.settings.model && !this.choices.models.some(m => m.value === this.settings.model)) this.choices.models.unshift({value: this.settings.model, label: this.settings.model, description: '', efforts: []});
+    this.choices.commands = (resp.commands || []).map(c => ({name: String(c.name || ''), description: clip(String(c.description || '').replace(/\s+/g, ' '), 160), hint: String(c.argumentHint || '').slice(0, 80)})).filter(c => c.name).slice(0, 400);
+    if (resp.current_permission_mode) this.settings.mode = resp.current_permission_mode === 'manual' ? 'default' : resp.current_permission_mode;
+    this.emitOptions();
   }
   start() {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', this.permissionMode];
@@ -274,6 +339,12 @@ class ClaudeSession extends Session {
     this.out({kind: 'approval_resolved', requestId, decision: allow ? 'allowed' : 'denied'});
   }
   handle(m) {
+    if (m.type === 'control_response') {
+      const r = m.response || {};
+      if (r.request_id === 'init' && r.subtype === 'success') this.onInitialized(r.response || {});
+      else if (String(r.request_id || '').startsWith('cfg-') && r.subtype === 'error') this.fail(`Claude Code did not accept that setting: ${r.error || 'unknown error'}`);
+      return;
+    }
     if (m.type === 'control_request') {
       const req = m.request || {};
       if (req.subtype === 'can_use_tool') {
@@ -282,7 +353,14 @@ class ClaudeSession extends Session {
       } else this.write({type: 'control_response', response: {subtype: 'error', request_id: m.request_id, error: `Unsupported request: ${req.subtype}`}});
       return;
     }
-    if (m.type === 'system' && m.subtype === 'init') { this.sessionId = m.session_id; this.out({kind: 'info', text: `Connected · ${m.model}${m.mcp_servers?.length ? ` · ${m.mcp_servers.length} MCP server(s)` : ''}`}); return; }
+    if (m.type === 'system' && m.subtype === 'init') {
+      // Claude Code repeats init on every turn; say "Connected" once, then only model changes.
+      this.sessionId = m.session_id;
+      if (!this.connectedModel) this.out({kind: 'info', text: `Connected · ${m.model}${m.mcp_servers?.length ? ` · ${m.mcp_servers.length} MCP server(s)` : ''}`});
+      else if (m.model && m.model !== this.connectedModel) this.out({kind: 'info', text: `Now using ${m.model}`});
+      this.connectedModel = m.model || this.connectedModel || '?';
+      return;
+    }
     if (m.type === 'stream_event') {
       const e = m.event || {};
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { this.turnText += e.delta.text; this.out({kind: 'text_delta', text: e.delta.text}); }
@@ -303,7 +381,9 @@ class ClaudeSession extends Session {
     }
     if (m.type === 'result') {
       this.lastAnswer = typeof m.result === 'string' ? m.result : this.turnText;
-      this.out({kind: 'turn_end', ok: !m.is_error, text: this.lastAnswer, error: m.is_error ? (m.result || m.subtype) : '', limit: !!m.is_error && limitHit(m.result), costUsd: m.total_cost_usd, durationMs: m.duration_ms});
+      // The answering model is the one that wrote the most; helpers (titles, summaries) write little.
+      const usage = Object.entries(m.modelUsage || {}).sort((a, b) => (b[1]?.outputTokens || 0) - (a[1]?.outputTokens || 0));
+      this.out({kind: 'turn_end', ok: !m.is_error, text: this.lastAnswer, error: m.is_error ? (m.result || m.subtype) : '', limit: !!m.is_error && limitHit(m.result), costUsd: m.total_cost_usd, durationMs: m.duration_ms, model: usage[0]?.[0] || '', modelUsage: usage.map(([name, u]) => `${name}:${u?.outputTokens || 0}`).join(' ')});
       if (this.status !== 'closed') this.setStatus('idle');
     }
   }
@@ -314,6 +394,37 @@ class CodexSession extends Session {
     super(account, options);
     this.binary = options.binary; this.version = options.version || '0.0.0';
     this.sandbox = options.sandbox || 'workspace-write'; this.nextId = 0; this.calls = new Map(); this.turnText = '';
+    this.lockedMode = this.sandbox === 'read-only';
+    this.settings = {model: account.model || '', effort: '', mode: this.lockedMode ? 'read-only' : 'auto'};
+    this.choices = {models: [], modes: CODEX_MODES, commands: []};
+  }
+  configure(input) {
+    const change = this.checkSetting(input || {});
+    if (change.model !== undefined && change.effort === undefined) {
+      // A new model may not offer the current effort; fall back to its default.
+      const model = this.choices.models.find(m => m.value === change.model);
+      if (this.settings.effort && model?.efforts?.length && !model.efforts.includes(this.settings.effort)) change.effort = model.defaultEffort || '';
+    }
+    Object.assign(this.settings, change);
+    this.emitOptions();
+    return this.options();
+  }
+  async loadModels(started) {
+    this.settings.model = started.model || this.settings.model;
+    this.settings.effort = started.reasoningEffort || '';
+    try {
+      const list = await this.call('model/list', {}, 20000);
+      this.choices.models = (list?.data || []).filter(m => !m.hidden).map(m => ({value: String(m.model || m.id), label: m.displayName || String(m.model || m.id), description: m.description || '', efforts: (m.supportedReasoningEfforts || []).map(e => String(e.reasoningEffort || e)), defaultEffort: m.defaultReasoningEffort || ''}));
+    } catch { this.choices.models = []; }
+    if (this.settings.model && !this.choices.models.some(m => m.value === this.settings.model)) this.choices.models.unshift({value: this.settings.model, label: this.settings.model, description: '', efforts: []});
+    this.emitOptions();
+  }
+  turnSettings() {
+    const policy = CODEX_POLICY[this.settings.mode] || CODEX_POLICY.auto;
+    const extra = {...policy};
+    if (this.settings.model) extra.model = this.settings.model;
+    if (this.settings.effort) extra.effort = this.settings.effort;
+    return extra;
   }
   async start() {
     this.child = launch(this.binary, ['app-server'], {cwd: this.workspace, env: accountEnv(this.account)});
@@ -335,6 +446,7 @@ class CodexSession extends Session {
       const started = await this.call('thread/start', {cwd: this.workspace, approvalPolicy: 'on-request', sandbox: this.sandbox});
       this.threadId = started.thread.id;
       this.out({kind: 'info', text: `Connected · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
+      await this.loadModels(started);
       this.setStatus('idle');
     } catch (error) { this.fail(`Codex did not start: ${error.message}`); this.close(); throw error; }
     return this;
@@ -358,7 +470,7 @@ class CodexSession extends Session {
     validText(text); this.ready();
     this.turnText = ''; this.setStatus('running');
     this.out({kind: 'message', role: 'user', text});
-    try { const r = await this.call('turn/start', {threadId: this.threadId, input: [{type: 'text', text}]}); this.turnId = r?.turn?.id; }
+    try { const r = await this.call('turn/start', {threadId: this.threadId, input: [{type: 'text', text}], ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
   async review(target, label) {
@@ -435,13 +547,14 @@ function flatten(content) {
   if (Array.isArray(content)) return content.map(c => (typeof c === 'string' ? c : c.text || '')).join('\n');
   return summarize(content);
 }
+function clip(text, max) { return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text; }
 function limitHit(text) { return /usage limit|rate limit|hit your limit|limit reached|429/i.test(String(text || '')); }
 
 // -------------------------------------------------------------------- hub --
 class AgentHub extends EventEmitter {
-  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0'} = {}) {
+  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000} = {}) {
     super();
-    this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version;
+    this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
   }
   event(value) { this.emit('event', value); }
@@ -477,6 +590,7 @@ class AgentHub extends EventEmitter {
       const child = launch(binary, ['auth', 'login'], {env: accountEnv(account)});
       const login = {child, submit: code => { if (child.stdin.writable) child.stdin.write(code + '\n'); }, cancel: () => killTree(child)};
       this.logins.set(name, login);
+      this.expireLogin(name, login);
       let output = '';
       const scan = chunk => {
         output = tail(output + chunk, 4000);
@@ -486,7 +600,9 @@ class AgentHub extends EventEmitter {
       child.stdout.on('data', scan); child.stderr.on('data', scan);
       child.on('error', error => { this.logins.delete(name); emit({state: 'failed', message: error.message}); });
       child.on('close', async code => {
-        this.logins.delete(name);
+        clearTimeout(login.timer);
+        if (this.logins.get(name) === login) this.logins.delete(name);
+        if (login.timedOut) return emit({state: 'failed', message: 'Sign-in timed out. Start it again when you are ready.'});
         if (login.cancelled) return emit({state: 'cancelled'});
         const status = await this.status(name);
         emit(code === 0 && status.signedIn ? {state: 'done', detail: status.detail} : {state: 'failed', message: tail(output.replace(/https:\/\/\S+/g, '[link]'), 300) || `Sign-in ended (${code}).`});
@@ -500,8 +616,11 @@ class AgentHub extends EventEmitter {
     lines(session.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } if (m.method === 'account/login/completed') finish(m.params); else session.handle(m); });
     const login = {cancel: () => { if (login.loginId) session.call('account/login/cancel', {loginId: login.loginId}).catch(() => {}); setTimeout(() => killTree(session.child), 500); }};
     this.logins.set(name, login);
+    this.expireLogin(name, login, () => emit({state: 'failed', message: 'Sign-in timed out. Start it again when you are ready.'}));
     const finish = async params => {
-      this.logins.delete(name); killTree(session.child);
+      clearTimeout(login.timer);
+      if (this.logins.get(name) === login) this.logins.delete(name);
+      killTree(session.child);
       if (login.cancelled) return emit({state: 'cancelled'});
       const status = params?.success ? await this.status(name) : null;
       emit(params?.success ? {state: 'done', detail: status?.detail || 'Signed in'} : {state: 'failed', message: params?.error || 'Sign-in did not complete.'});
@@ -522,7 +641,18 @@ class AgentHub extends EventEmitter {
         await this.openExternal?.(url);
       }
       return {started: true};
-    } catch (error) { this.logins.delete(name); killTree(session.child); throw error; }
+    } catch (error) { clearTimeout(login.timer); this.logins.delete(name); killTree(session.child); throw error; }
+  }
+  // A sign-in left open keeps the CLI's local callback listening; give up after a while.
+  expireLogin(name, login, onExpired) {
+    login.timer = setTimeout(() => {
+      if (this.logins.get(name) !== login) return;
+      login.timedOut = true; login.cancelled = true;
+      this.logins.delete(name);
+      login.cancel();
+      onExpired?.();
+    }, this.loginTimeoutMs);
+    login.timer.unref?.();
   }
   submitLoginCode(input) {
     const login = this.logins.get(validName(input?.name));
@@ -581,6 +711,12 @@ class AgentHub extends EventEmitter {
   }
   send(input) { const s = this.session(input?.session); if (s.role === 'main') this.reviewRounds = 0; return Promise.resolve(s.send(validText(input?.text))).then(() => ({sent: true})); }
   interrupt(id) { this.session(id).interrupt(); return {interrupting: true}; }
+  sessionOptions(id) { return this.session(id).options(); }
+  configure(input) {
+    const pick = {};
+    for (const key of ['model', 'effort', 'mode']) if (input?.[key] !== undefined) pick[key] = String(input[key]).slice(0, 200);
+    return this.session(input?.session).configure(pick);
+  }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true); return {decided: true}; }
   async closeSession(id) { const s = this.session(id); this.sessions.delete(id); await s.close(); return {closed: true}; }
   closeAll() {

@@ -16,6 +16,18 @@
     for (const child of children) if (child) node.append(child);
     return node;
   };
+  const ICONS = {
+    more: 'M6 12h.01M12 12h.01M18 12h.01',
+    send: 'M12 19V5M5.5 11.5L12 5l6.5 6.5',
+    tool: 'M4 5.5h16v13H4zM8 10l3 2.2L8 14.4M13 15h3',
+    folder: 'M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z',
+  };
+  const icon = name => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', `icon icon-${name}`);
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', ICONS[name]);
+    svg.append(path); return svg;
+  };
   const clean = message => String(message?.message || message || '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   const PROVIDER = {claude: 'Claude Code', codex: 'Codex'};
   const STATUS = {starting: 'Starting', idle: 'Ready', running: 'Working', closed: 'Ended'};
@@ -28,6 +40,7 @@
   let meta = {roles: {}, labels: {}}, accounts = [], sessions = new Map(), statuses = new Map(), folder = '';
   let selected = null, loginName = null, lastFocus = null, previousView = null;
   const openPanels = new Set();
+  const signIns = new Map(); // name -> {provider, mode, url, userCode, status}
 
   function announce(text) { const region = $('team-announce'); region.textContent = ''; setTimeout(() => { region.textContent = text; }, 30); }
   function showError(message) { $('team-error').textContent = clean(message); $('team-error').hidden = !message; if (message) announce(clean(message)); }
@@ -39,14 +52,14 @@
   // ----------------------------------------------------------- view toggle --
   function openView() {
     previousView = document.activeElement;
-    $('team-view').hidden = false;
+    $('team-view').hidden = false; document.body.classList.add('team-open');
     document.querySelector('main').hidden = true; $('agents-panel').hidden = true;
     $('team-button').setAttribute('aria-pressed', 'true');
     $('team-heading').focus();
     refreshAll();
   }
   function closeView() {
-    $('team-view').hidden = true;
+    $('team-view').hidden = true; document.body.classList.remove('team-open');
     document.querySelector('main').hidden = false; $('agents-panel').hidden = $('agents-toggle').getAttribute('aria-expanded') === 'false';
     $('team-button').setAttribute('aria-pressed', 'false');
     (previousView && previousView.isConnected ? previousView : $('team-button')).focus();
@@ -122,7 +135,7 @@
       for (const role of meta.roles[account.provider] || []) roleSelect.append(el('option', {value: role, text: meta.labels[role], selected: role === account.role}));
       roleSelect.addEventListener('change', () => attempt(async () => { await hub.setRole({name: account.name, role: roleSelect.value}); announce(`${account.name} is now ${meta.labels[roleSelect.value]}.`); await reloadAccounts(); }).then(r => { if (r === undefined) roleSelect.value = account.role; }));
       const known = statuses.get(account.name), panelId = `acct-panel-${account.name}`;
-      const more = el('button', {type: 'button', id: `more-${account.name}`, class: 'icon-btn acct-more', text: '⋯', 'aria-expanded': String(openPanels.has(account.name)), 'aria-controls': panelId, 'aria-label': `Options for ${account.name}`, title: 'Options'});
+      const more = el('button', {type: 'button', id: `more-${account.name}`, class: 'icon-btn acct-more','aria-expanded': String(openPanels.has(account.name)), 'aria-controls': panelId, 'aria-label': `Options for ${account.name}`, title: 'Options'}, icon('more'));
       const panel = el('div', {class: 'acct-panel', id: panelId, hidden: !openPanels.has(account.name)},
         el('p', {class: 'account-status', id: `status-${account.name}`, 'data-signed-in': known ? String(known.signedIn) : 'unknown', text: known ? statusText(known) : 'Checking sign-in…'}),
         el('p', {class: 'acct-detail', text: `${PROVIDER[account.provider]} · ${account.existingLogin ? 'this computer’s login' : 'separate profile'}`}),
@@ -136,16 +149,22 @@
       list.append(el('li', {class: 'acct', 'data-provider': account.provider},
         el('div', {class: 'acct-row'}, avatar(account.name, account.provider),
           el('div', {class: 'acct-text'}, el('h3', {text: account.name}),
-            el('p', {class: 'acct-sub', id: `sub-${account.name}`, 'data-signed-in': known ? String(known.signedIn) : 'unknown', text: shortStatus(account, known)})),
+            el('p', {class: 'acct-sub', id: `sub-${account.name}`})),
           el('span', {class: 'acct-primary', id: `primary-${account.name}`}), more),
         panel));
+      setRowStatus(account, known);
       renderAccountActions(account);
     }
     renderSteps();
   }
-  function shortStatus(account, known) {
-    const role = meta.labels[account.role] || account.role;
-    return known ? `${role} · ${known.signedIn ? 'signed in' : 'signed out'}` : role;
+  // The visible line is the role; the avatar dot and hidden text carry the sign-in state.
+  function shortStatus(account) { return meta.labels[account.role] || account.role; }
+  function setRowStatus(account, known) {
+    const sub = $(`sub-${account.name}`);
+    if (!sub) return;
+    const pending = signIns.has(account.name);
+    sub.replaceChildren(document.createTextNode(shortStatus(account)), el('span', {class: 'sr-only', text: pending ? ', signing in' : known ? (known.signedIn ? ', signed in' : ', signed out') : ', checking sign-in'}));
+    sub.closest('.acct').dataset.signedIn = pending ? 'pending' : known ? String(known.signedIn) : 'unknown';
   }
   function statusText(result) { return result.signedIn ? `Signed in · ${result.detail}` : `Not signed in${result.detail && result.detail !== 'Not signed in' ? ` · ${result.detail}` : ''}`; }
   function renderAccountActions(account) {
@@ -154,7 +173,10 @@
     const status = statuses.get(account.name), signedIn = status?.signedIn, live = liveSession(account.name);
     const focused = (box.contains(document.activeElement) || primaryBox.contains(document.activeElement)) ? document.activeElement.getAttribute('aria-label') : null;
     let primary = null;
-    if (signedIn === false) {
+    if (signIns.has(account.name)) {
+      primary = el('button', {type: 'button', class: 'pill', text: 'Finish', 'aria-label': `Finish signing in ${account.name}`, title: 'Return to sign-in'});
+      primary.addEventListener('click', () => showLoginDialog(account.name));
+    } else if (signedIn === false) {
       primary = el('button', {type: 'button', id: `signin-${account.name}`, class: 'pill', text: 'Sign in', 'aria-label': `Sign in ${account.name}`});
       primary.addEventListener('click', () => openLogin(account));
     } else if (signedIn) {
@@ -170,7 +192,7 @@
     }
     const remove = el('button', {type: 'button', class: 'subtle', text: 'Remove', 'aria-label': `Remove ${account.name}`});
     remove.addEventListener('click', () => attempt(async () => {
-      if (!confirm(`Remove ${account.name} from Overkill? Its login stays on this computer and can be added again.`)) return;
+      if (!(await confirmDialog({title: `Remove ${account.name}?`, body: 'It leaves this list. Its login stays on this computer, so you can add it again later.', ok: 'Remove'}))) return;
       await hub.remove(account.name); statuses.delete(account.name); openPanels.delete(account.name); announce(`${account.name} removed.`); await reloadAccounts(); $('team-add-open').focus();
     }));
     buttons.push(remove);
@@ -183,13 +205,15 @@
     const account = accounts.find(a => a.name === name);
     const status = $(`status-${name}`), sub = $(`sub-${name}`);
     if (status) { status.textContent = statusText(result); status.dataset.signedIn = String(result.signedIn); }
-    if (sub && account) { sub.textContent = shortStatus(account, result); sub.dataset.signedIn = String(result.signedIn); }
+    if (sub && account) setRowStatus(account, result);
     if (account) renderAccountActions(account);
     renderSteps();
   }
   async function signOut(account) {
-    const warning = account.existingLogin ? `\n\nThis is the login ${PROVIDER[account.provider]} itself uses on this computer, so it will be signed out there too.` : '';
-    if (!confirm(`Sign out ${account.name}?${warning}`)) return;
+    const body = account.existingLogin
+      ? `This is the login ${PROVIDER[account.provider]} itself uses on this computer, so ${PROVIDER[account.provider]} will be signed out there too.`
+      : `Its separate profile stays on this computer. You can sign in again at any time.`;
+    if (!(await confirmDialog({title: `Sign out ${account.name}?`, body, ok: 'Sign out'}))) return;
     await attempt(async () => { const r = await hub.logout(account.name); announce(r.signedOut ? `${account.name} signed out.` : `Sign-out did not finish: ${r.detail}`); loadStatus(account.name); });
   }
 
@@ -210,56 +234,133 @@
   });
 
   // ---------------------------------------------------------------- sign-in --
-  function openLogin(account) {
-    loginName = account.name; lastFocus = document.activeElement;
-    $('team-login-title').textContent = `Sign in ${account.name} (${PROVIDER[account.provider]})`;
-    $('team-login-steps').textContent = account.provider === 'claude'
-      ? 'Claude Code opens its sign-in page. Sign in with the Claude account you want for this profile. If the page shows a code, paste it below.'
-      : 'Codex opens the ChatGPT sign-in page in your browser. Sign in with the ChatGPT account you want for this profile; this window updates when it finishes.';
-    $('team-login-status').textContent = 'Starting sign-in…';
-    $('team-login-open').hidden = true; $('team-login-code-form').hidden = true; $('team-login-device').hidden = true;
-    $('team-login-device-option').hidden = account.provider !== 'codex';
-    $('team-login').showModal();
-    $('team-login-close').focus();
-    hub.login({name: account.name}).catch(error => { $('team-login-status').textContent = clean(error); });
+  function loginSteps(provider, mode) {
+    const claude = provider === 'claude', device = mode === 'device';
+    $('login-step-open-help').textContent = claude ? 'It opens on claude.com in your browser.' : device ? 'It opens on auth.openai.com in your browser.' : 'It opens on auth.openai.com. If no tab appeared, open it here.';
+    $('login-step-signin-title').textContent = claude ? 'Sign in with the Claude account for this profile' : 'Sign in with the ChatGPT account for this profile';
+    $('login-step-signin-help').textContent = existingHint;
+    $('login-step-signin-help').hidden = !existingHint;
+    $('login-step-device').hidden = !device;
+    $('login-step-code').hidden = !claude;
+    $('login-step-wait-help').textContent = claude
+      ? 'When the page says you are signed in, this window finishes by itself. You can close it meanwhile; the sign-in keeps waiting.'
+      : 'This window finishes by itself. You can close it meanwhile; the sign-in keeps waiting.';
+    $('team-login-device-option').hidden = claude || device;
   }
-  function closeLogin() {
-    if (loginName) hub.loginCancel(loginName).catch(() => {});
+  let existingHint = '';
+  // Sign-ins keep running when the dialog closes, so the browser's return to
+  // the CLI's local callback still lands. Only "Stop sign-in" cancels one.
+  function renderLoginDialog(name) {
+    const account = accounts.find(a => a.name === name), entry = signIns.get(name);
+    if (!account || !entry) return;
+    $('team-login-title').textContent = `Sign in ${account.name}`;
+    $('team-login-sub').textContent = PROVIDER[account.provider];
+    const mark = $('team-login-avatar'); mark.textContent = account.name.slice(0, 1).toUpperCase(); mark.dataset.provider = account.provider;
+    existingHint = account.existingLogin ? `This is the login ${PROVIDER[account.provider]} itself uses on this computer.` : '';
+    loginSteps(account.provider, entry.mode);
+    const open = $('team-login-open'); open.dataset.url = entry.url || ''; open.disabled = !entry.url;
+    const display = $('team-login-code-display');
+    display.textContent = entry.userCode || '';
+    if (entry.userCode) display.setAttribute('aria-label', `Code: ${entry.userCode.split('').join(' ')}`); else display.removeAttribute('aria-label');
+    $('team-login-status').textContent = entry.status;
+  }
+  function showLoginDialog(name) {
+    loginName = name;
+    if (!$('team-login').open) { lastFocus = document.activeElement; $('team-login').showModal(); }
+    renderLoginDialog(name);
+    ($('team-login-open').disabled ? $('team-login-close') : $('team-login-open')).focus();
+  }
+  function startLogin(name, mode) {
+    const account = accounts.find(a => a.name === name);
+    signIns.set(name, {provider: account?.provider, mode, url: '', userCode: '', status: mode === 'device' ? 'Getting a device code…' : 'Getting the sign-in page…'});
+    refreshSignInRow(name);
+    hub.login({name, method: mode === 'device' ? 'device' : undefined}).catch(error => updateSignIn(name, {status: clean(error)}));
+  }
+  function openLogin(account) {
+    if (!signIns.has(account.name)) startLogin(account.name, 'browser');
+    showLoginDialog(account.name);
+  }
+  function updateSignIn(name, change) {
+    const entry = signIns.get(name);
+    if (!entry) return;
+    Object.assign(entry, change);
+    if (loginName === name && $('team-login').open) renderLoginDialog(name);
+  }
+  function refreshSignInRow(name) { const account = accounts.find(a => a.name === name); if (account) { renderAccountActions(account); setRowStatus(account, statuses.get(name)); } }
+  function hideLogin() {
     const name = loginName; loginName = null;
     if ($('team-login').open) $('team-login').close();
-    if (name) loadStatus(name);
+    if (name && signIns.has(name)) announce(`Sign-in for ${name} keeps waiting in the background. Choose Finish sign-in to return to it.`);
     (lastFocus && lastFocus.isConnected ? lastFocus : $('team-button')).focus();
   }
-  $('team-login-close').addEventListener('click', closeLogin);
-  $('team-login').addEventListener('cancel', event => { event.preventDefault(); closeLogin(); });
+  function stopLogin() {
+    const name = loginName;
+    if (name) { signIns.delete(name); hub.loginCancel(name).catch(() => {}); }
+    hideLogin();
+    if (name) { refreshSignInRow(name); loadStatus(name); announce(`Stopped signing in ${name}.`); }
+  }
+  $('team-login-close').addEventListener('click', hideLogin);
+  $('team-login-stop').addEventListener('click', stopLogin);
+  $('team-login').addEventListener('cancel', event => { event.preventDefault(); hideLogin(); });
   $('team-login-open').addEventListener('click', () => attempt(() => hub.openSignIn($('team-login-open').dataset.url)));
   $('team-login-device-option').addEventListener('click', () => {
     if (!loginName) return;
     const name = loginName;
-    hub.loginCancel(name).then(() => new Promise(r => setTimeout(r, 400))).then(() => hub.login({name, method: 'device'})).catch(error => { $('team-login-status').textContent = clean(error); });
-    $('team-login-status').textContent = 'Getting a device code…';
+    hub.loginCancel(name).catch(() => {}).then(() => new Promise(r => setTimeout(r, 400))).then(() => {
+      startLogin(name, 'device');
+      if (loginName === name) renderLoginDialog(name);
+    });
+    updateSignIn(name, {mode: 'device', url: '', status: 'Getting a device code…'});
+    $('team-login-close').focus();
   });
   $('team-login-code-form').addEventListener('submit', event => {
     event.preventDefault();
-    hub.loginCode({name: loginName, code: $('team-login-code').value}).then(() => { $('team-login-status').textContent = 'Code sent. Finishing sign-in…'; $('team-login-code').value = ''; }).catch(error => { $('team-login-status').textContent = clean(error); });
+    const name = loginName;
+    hub.loginCode({name, code: $('team-login-code').value}).then(() => { updateSignIn(name, {status: 'Code sent. Finishing sign-in…'}); $('team-login-code').value = ''; }).catch(error => updateSignIn(name, {status: clean(error)}));
   });
   function onLogin(event) {
-    if (event.name !== loginName) return;
-    const status = $('team-login-status');
+    const name = event.name;
+    if (!signIns.has(name)) return;
     if (event.state === 'url') {
-      const open = $('team-login-open'); open.dataset.url = event.url; open.hidden = false;
-      status.textContent = event.needsCode ? 'Sign-in page ready. If it did not open, choose Open sign-in page. Paste the code it shows below.' : 'Your browser should show the sign-in page. If it did not, choose Open sign-in page.';
-      if (event.needsCode) { $('team-login-code-form').hidden = false; $('team-login-code').focus(); } else open.focus();
+      updateSignIn(name, {url: event.url, status: event.needsCode ? 'Waiting for you to sign in. This finishes by itself.' : 'Waiting for you to finish signing in.'});
+      if (loginName === name && $('team-login').open && !$('team-login').contains(document.activeElement)) $('team-login-open').focus();
     } else if (event.state === 'device') {
-      const open = $('team-login-open'); open.dataset.url = event.url; open.hidden = false;
-      $('team-login-device').hidden = false; $('team-login-code-display').textContent = event.userCode;
-      status.textContent = `Open the sign-in page and enter the code ${event.userCode.split('').join(' ')}.`;
-      open.focus();
+      updateSignIn(name, {url: event.url, userCode: event.userCode, status: 'Waiting for you to enter the code.'});
     } else if (event.state === 'done') {
-      status.textContent = `Signed in. ${event.detail || ''}`;
-      announce(`${event.name} signed in.`);
-      const name = loginName; loginName = null; setTimeout(() => { if ($('team-login').open) $('team-login').close(); loadStatus(name); (lastFocus?.isConnected ? lastFocus : $('team-button')).focus(); }, 900);
-    } else if (event.state === 'failed') status.textContent = `Sign-in did not finish. ${event.message || ''}`;
+      updateSignIn(name, {status: `Signed in${event.detail ? ` · ${event.detail}` : ''}.`});
+      signIns.delete(name);
+      announce(`${name} signed in.`);
+      loadStatus(name);
+      if (loginName === name) setTimeout(() => { if (loginName === name) hideLogin(); }, 900);
+    } else if (event.state === 'failed' || event.state === 'cancelled') {
+      if (event.state === 'failed') { updateSignIn(name, {status: `Sign-in did not finish. ${event.message || ''}`}); announce(`Sign-in for ${name} did not finish.`); }
+      const entry = signIns.get(name);
+      // A device-code switch cancels the browser sign-in first; that cancel is expected.
+      if (event.state === 'cancelled' && entry?.mode === 'device' && !entry.userCode) return;
+      signIns.delete(name);
+      refreshSignInRow(name);
+    }
+  }
+
+  // In-app confirmation in place of the native confirm() pop-up.
+  function confirmDialog({title, body, ok}) {
+    const dialog = $('team-confirm'), back = document.activeElement;
+    $('team-confirm-title').textContent = title;
+    $('team-confirm-body').textContent = body;
+    $('team-confirm-ok').textContent = ok;
+    return new Promise(resolve => {
+      const done = value => {
+        $('team-confirm-ok').onclick = $('team-confirm-cancel').onclick = dialog.oncancel = null;
+        if (dialog.open) dialog.close();
+        (back?.isConnected ? back : $('team-button')).focus();
+        resolve(value);
+      };
+      $('team-confirm-ok').onclick = () => done(true);
+      $('team-confirm-cancel').onclick = () => done(false);
+      dialog.oncancel = event => { event.preventDefault(); done(false); };
+      dialog.showModal();
+      $('team-confirm-cancel').focus();
+    });
   }
 
   // --------------------------------------------------------------- sessions --
@@ -279,6 +380,7 @@
       s.panel = buildPanel(s);
       $('team-panels').append(s.panel);
       sessions.set(info.id, s);
+      hub.options(info.id).then(options => renderOptions(s, options)).catch(() => {});
     }
     s.info = info;
     updatePanel(s);
@@ -310,30 +412,128 @@
     s.approvalsBox = el('div', {class: 'approvals'});
     s.working = el('p', {class: 'team-working', hidden: true, 'aria-hidden': 'true'}, el('span', {class: 'pulse'}), el('span', {text: 'Working…'}));
     const textarea = el('textarea', {id: `team-input-${id}`, rows: 2, maxLength: 64000, placeholder: s.info.role === 'operator' ? 'Ask the operator to use the browser or computer' : s.info.role === 'reviewer' ? 'Ask for a review or a red-team pass' : 'Ask the team to build something', 'aria-describedby': `team-hint-${id}`});
-    const send = el('button', {type: 'submit', class: 'send-btn', 'aria-label': 'Send', title: 'Send'}, el('span', {'aria-hidden': 'true', text: '↑'}));
+    const send = el('button', {type: 'submit', class: 'send-btn', 'aria-label': 'Send', title: 'Send'}, icon('send'));
+    // Model, effort and permission mode, filled from what the CLI reports.
+    s.pickMode = el('select', {class: 'pick pick-mode', id: `team-mode-${id}`, 'aria-label': 'Permission mode', hidden: true});
+    s.pickModel = el('select', {class: 'pick', id: `team-model-${id}`, 'aria-label': 'Model', hidden: true});
+    s.pickEffort = el('select', {class: 'pick', id: `team-effort-${id}`, 'aria-label': 'Reasoning effort', hidden: true});
+    for (const [select, key] of [[s.pickMode, 'mode'], [s.pickModel, 'model'], [s.pickEffort, 'effort']]) select.addEventListener('change', () => changeSetting(s, key, select));
+    s.menu = el('ul', {class: 'command-menu', id: `team-commands-${id}`, role: 'listbox', 'aria-label': 'Slash commands', hidden: true});
+    textarea.setAttribute('aria-autocomplete', 'list');
+    textarea.setAttribute('aria-controls', s.menu.id);
     const form = el('form', {class: 'team-composer'},
       el('label', {for: textarea.id, class: 'sr-only', text: `Message to ${s.info.account}`}), textarea,
       el('div', {class: 'composer-actions'},
-        el('span', {class: 'composer-mode', text: s.info.role === 'reviewer' ? 'Read-only' : 'Asks before tools'}),
-        el('span', {class: 'composer-hint', id: `team-hint-${id}`, text: 'Enter to send · Shift+Enter for a new line'}), send));
-    textarea.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } });
+        el('div', {class: 'composer-controls'}, s.pickMode),
+        el('span', {class: 'composer-hint', id: `team-hint-${id}`, text: s.info.provider === 'claude' ? 'Type / for commands · Enter to send' : 'Enter to send · Shift+Enter for a new line'}),
+        s.pickModel, s.pickEffort, send));
+    textarea.addEventListener('keydown', event => {
+      if (menuKey(s, event)) return;
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
+    });
+    textarea.addEventListener('input', () => updateMenu(s));
+    textarea.addEventListener('blur', () => setTimeout(() => closeMenu(s), 150));
     form.addEventListener('submit', event => {
       event.preventDefault();
       const text = textarea.value;
       if (!text.trim()) return;
+      closeMenu(s);
       attempt(async () => { await hub.send({session: id, text}); textarea.value = ''; });
     });
     s.textarea = textarea; s.send = send;
     const chips = el('div', {class: 'context-chips'},
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
-      el('span', {class: 'chip chip-folder'}, el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
+      el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
     return el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
       el('div', {class: 'panel-top'},
         el('div', {class: 'panel-title'}, el('h2', {text: s.info.account}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
           el('span', {class: 'state-badge', id: `team-state-${id}`})),
         actions),
       s.log,
-      el('div', {class: 'dock'}, s.approvalsBox, s.working, chips, form));
+      el('div', {class: 'dock'}, s.approvalsBox, s.working, chips, s.menu, form));
+  }
+
+  // ------------------------------------------------ model, effort and mode --
+  const EFFORT_LABEL = {none: 'No reasoning', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max'};
+  const effortLabel = value => EFFORT_LABEL[value] || value.charAt(0).toUpperCase() + value.slice(1);
+  function fill(select, items, value) {
+    select.replaceChildren(...items.map(item => el('option', {value: item.value, text: item.label, title: item.description || '', selected: item.value === value})));
+    if (!items.some(item => item.value === value) && items.length) select.value = items[0].value;
+  }
+  function renderOptions(s, options) {
+    if (!options) return;
+    s.options = options;
+    const {settings, choices} = options;
+    fill(s.pickModel, choices.models, settings.model);
+    s.pickModel.hidden = choices.models.length === 0;
+    const model = choices.models.find(m => m.value === settings.model);
+    const efforts = model?.efforts || [];
+    // Claude Code has a "use the default" effort; Codex models name their default, so select it.
+    const effortItems = efforts.map(e => ({value: e, label: effortLabel(e)}));
+    if (s.info.provider === 'claude') fill(s.pickEffort, [{value: '', label: 'Default effort'}, ...effortItems], settings.effort);
+    else fill(s.pickEffort, effortItems, settings.effort || model?.defaultEffort || efforts[0]);
+    s.pickEffort.hidden = efforts.length === 0;
+    fill(s.pickMode, choices.modes, settings.mode);
+    s.pickMode.hidden = choices.modes.length === 0;
+    s.pickMode.disabled = !!options.lockedMode;
+    s.pickMode.title = options.lockedMode ? 'Reviewers stay read-only' : choices.modes.find(m => m.value === settings.mode)?.description || '';
+    s.pickMode.dataset.mode = settings.mode;
+  }
+  async function changeSetting(s, key, select) {
+    const value = select.value, previous = s.options?.settings?.[key] ?? '';
+    if (key === 'mode' && (value === 'bypassPermissions' || value === 'full')) {
+      const ok = await confirmDialog({title: 'Turn on full access?', body: `${s.info.account} will run commands and change files without asking you first. Use this only in a workspace you trust.`, ok: 'Turn on'});
+      if (!ok) { select.value = previous; return; }
+    }
+    const result = await attempt(() => hub.configure({session: s.info.id, [key]: value}));
+    if (result) {
+      renderOptions(s, result);
+      const label = select.selectedOptions[0]?.textContent || value;
+      announce(`${s.info.account}: ${key === 'mode' ? 'permission mode' : key === 'effort' ? 'reasoning effort' : 'model'} set to ${label}. It applies from the next message.`);
+    } else select.value = previous;
+  }
+
+  // ------------------------------------------------------- slash commands --
+  function closeMenu(s) { if (!s.menu.hidden) { s.menu.hidden = true; s.menu.replaceChildren(); s.textarea.removeAttribute('aria-activedescendant'); } s.menuItems = []; }
+  function updateMenu(s) {
+    const commands = s.options?.choices?.commands || [];
+    const match = /^\/([^\s]*)$/.exec(s.textarea.value);
+    if (!commands.length || !match) return closeMenu(s);
+    const query = match[1].toLowerCase();
+    const items = commands.filter(c => c.name.toLowerCase().startsWith(query))
+      .concat(commands.filter(c => !c.name.toLowerCase().startsWith(query) && c.name.toLowerCase().includes(query))).slice(0, 8);
+    if (!items.length) return closeMenu(s);
+    s.menuItems = items; s.menuIndex = 0;
+    s.menu.replaceChildren(...items.map((c, i) => {
+      const option = el('li', {role: 'option', id: `${s.menu.id}-${i}`, 'aria-selected': String(i === 0)},
+        el('span', {class: 'command-name', text: `/${c.name}`}), c.hint ? el('span', {class: 'command-hint', text: ` ${c.hint}`}) : null,
+        el('span', {class: 'command-desc', text: c.description}));
+      option.addEventListener('mousedown', event => { event.preventDefault(); pickCommand(s, i); });
+      return option;
+    }));
+    s.menu.hidden = false;
+    s.textarea.setAttribute('aria-activedescendant', `${s.menu.id}-0`);
+  }
+  function moveMenu(s, step) {
+    const count = s.menuItems.length;
+    s.menuIndex = (s.menuIndex + step + count) % count;
+    [...s.menu.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === s.menuIndex)));
+    s.menu.children[s.menuIndex].scrollIntoView({block: 'nearest'});
+    s.textarea.setAttribute('aria-activedescendant', `${s.menu.id}-${s.menuIndex}`);
+  }
+  function pickCommand(s, index) {
+    const command = s.menuItems[index];
+    if (!command) return;
+    s.textarea.value = `/${command.name} `;
+    closeMenu(s);
+    s.textarea.focus();
+  }
+  function menuKey(s, event) {
+    if (s.menu.hidden || !s.menuItems?.length) return false;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); moveMenu(s, event.key === 'ArrowDown' ? 1 : -1); return true; }
+    if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') { event.preventDefault(); pickCommand(s, s.menuIndex); return true; }
+    if (event.key === 'Escape') { event.preventDefault(); closeMenu(s); return true; }
+    return false;
   }
   function updatePanel(s) {
     const st = s.info.status, badge = $(`team-state-${s.info.id}`);
@@ -420,7 +620,7 @@
         let tool = s.tools.get(e.id);
         if (!tool) {
           tool = {verb: el('span', {class: 'tool-verb'}), name: el('span', {class: 'tool-name'}), state: el('span', {class: 'tool-state'}), input: el('pre', {class: 'tool-input'}), output: el('pre', {class: 'tool-output'})};
-          tool.node = el('details', {class: 'team-tool'}, el('summary', {}, el('span', {class: 'tool-icon', 'aria-hidden': 'true'}), tool.verb, tool.name, tool.state), tool.input, tool.output);
+          tool.node = el('details', {class: 'team-tool'}, el('summary', {}, icon('tool'), tool.verb, tool.name, tool.state), tool.input, tool.output);
           const stick = nearBottom(s);
           s.log.append(tool.node); s.tools.set(e.id, tool);
           if (stick) s.log.scrollTop = s.log.scrollHeight;
@@ -469,7 +669,7 @@
         if (!e.ok && (e.error || '') !== s.lastError) entry(s, 'error', 'Problem', el('p', {text: e.error || 'The answer did not finish.'}));
         s.lastError = '';
         const cost = typeof e.costUsd === 'number' ? ` · $${e.costUsd.toFixed(2)} equivalent` : '';
-        entry(s, 'note', null, el('p', {text: `${e.ok ? 'Finished' : 'Stopped'}${e.durationMs ? ` in ${(e.durationMs / 1000).toFixed(1)}s` : ''}${cost}`}));
+        entry(s, 'note', null, el('p', {text: `${e.ok ? 'Finished' : 'Stopped'}${e.durationMs ? ` in ${(e.durationMs / 1000).toFixed(1)}s` : ''}${e.model ? ` · ${e.model}` : ''}${cost}`}));
         announce(e.ok ? `${who} finished. ${String(e.text || '').slice(0, 180)}` : `${who} stopped: ${e.error || 'no answer'}`);
         break;
       }
@@ -477,6 +677,7 @@
       case 'error':
         if (e.message === s.lastError) break;
         s.lastError = e.message; entry(s, 'error', 'Problem', el('p', {text: e.message})); announce(`${who}: ${e.message}`); break;
+      case 'options': renderOptions(s, e); break;
       case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);

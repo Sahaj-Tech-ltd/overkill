@@ -8,11 +8,11 @@ const {AgentHub, AccountStore, accountEnv, safeSignInURL} = require('../src/agen
 
 const fixtures = path.join(__dirname, 'fixtures');
 const binaries = provider => ({command: process.execPath, prefix: [path.join(fixtures, provider === 'claude' ? 'fake-claude.cjs' : 'fake-codex.cjs')]});
-function setup(t) {
+function setup(t, options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-hub-'));
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-ws-'));
   const opened = [];
-  const hub = new AgentHub({store: new AccountStore(root), binaries, openExternal: url => { opened.push(url); }, overkillExecutable: process.execPath});
+  const hub = new AgentHub({store: new AccountStore(root), binaries, openExternal: url => { opened.push(url); }, overkillExecutable: process.execPath, ...options});
   const events = [];
   hub.on('event', e => events.push(e));
   t.after(async () => { await hub.closeAll(); for (const dir of [root, workspace]) fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}); });
@@ -69,6 +69,17 @@ test('claude sign-in shows the page and accepts a pasted code', async t => {
   assert.match(done.detail, /lead@example\.test/);
 });
 
+test('an abandoned sign-in times out and frees the account', async t => {
+  const {hub, waitFor} = setup(t, {loginTimeoutMs: 300});
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.login({name: 'lead'});
+  await waitFor(e => e.type === 'login' && e.state === 'url', 'login url');
+  const failed = await waitFor(e => e.type === 'login' && e.state === 'failed', 'timeout');
+  assert.match(failed.message, /timed out/);
+  await hub.login({name: 'lead'}); // a fresh sign-in can start again
+  await waitFor(e => e.type === 'login' && e.state === 'url' && e !== failed, 'second url');
+});
+
 test('codex sign-in opens the ChatGPT page and completes', async t => {
   const {hub, waitFor, opened} = setup(t);
   await hub.addAccount({name: 'cx', provider: 'codex', role: 'reviewer'});
@@ -97,6 +108,43 @@ test('claude live session streams, asks for approval in-app and keeps going', as
   assert.equal(second.event.ok, true);
   const mcp = JSON.parse(fs.readFileSync(path.join(hub.store.root, 'lead-mcp.json'), 'utf8'));
   assert.deepEqual(mcp.mcpServers['overkill-accounts'].args, ['claude', 'mcp']);
+});
+
+test('claude sessions switch model, effort and mode mid-session', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const info = await hub.startSession({name: 'lead', workspace});
+  const opts = await waitFor(sessionEvent('options', e => e.choices.models.length > 0), 'claude options');
+  assert.deepEqual(opts.event.choices.models.map(m => m.value), ['default', 'sonnet']);
+  assert.deepEqual(opts.event.choices.commands.map(c => c.name), ['compact', 'review']);
+  assert.throws(() => hub.configure({session: info.id, model: 'gpt-9'}), /not available/);
+  assert.throws(() => hub.configure({session: info.id, effort: 'max'}), /effort/);
+  const result = hub.configure({session: info.id, model: 'sonnet', effort: 'high', mode: 'plan'});
+  assert.deepEqual(result.settings, {model: 'sonnet', effort: 'high', mode: 'plan'});
+  await hub.send({session: info.id, text: 'what settings did you get'});
+  const end = await waitFor(sessionEvent('turn_end'), 'settings turn');
+  assert.deepEqual(JSON.parse(end.event.text), [{subtype: 'set_model', model: 'sonnet'}, {subtype: 'set_permission_mode', mode: 'plan'}, {subtype: 'apply_flag_settings', settings: {effortLevel: 'high'}}]);
+  hub.configure({session: info.id, mode: 'auto'});
+  await waitFor(sessionEvent('error', e => /did not accept that setting: auto mode unavailable/.test(e.message)), 'rejected setting is reported');
+});
+
+test('codex sessions list models and send model, effort and access with each turn', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  await hub.addAccount({name: 'rv', provider: 'codex', role: 'reviewer'});
+  const info = await hub.startSession({name: 'op', workspace});
+  const options = hub.sessionOptions(info.id);
+  assert.deepEqual(options.choices.models.map(m => m.value), ['fake-gpt', 'fake-mini'], 'hidden models stay hidden');
+  assert.deepEqual(options.settings, {model: 'fake-gpt', effort: 'medium', mode: 'auto'});
+  const changed = hub.configure({session: info.id, model: 'fake-mini'});
+  assert.equal(changed.settings.effort, 'low', 'effort falls back to what the new model supports');
+  hub.configure({session: info.id, mode: 'full'});
+  await hub.send({session: info.id, text: 'show settings'});
+  const end = await waitFor(sessionEvent('turn_end'), 'codex settings turn');
+  assert.deepEqual(JSON.parse(end.event.text), {model: 'fake-mini', effort: 'low', approvalPolicy: 'never', sandbox: 'dangerFullAccess'});
+  const reviewer = await hub.startSession({name: 'rv', workspace});
+  assert.equal(hub.sessionOptions(reviewer.id).lockedMode, true);
+  assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
 test('codex review fails over to another reviewer when one hits its limit', async t => {

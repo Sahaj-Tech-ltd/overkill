@@ -18,12 +18,25 @@ if (args[0] === 'auth' && args[1] === 'login') {
 }
 if (args.includes('--input-format')) {
   let buf = '', pendingTool = null;
+  const settingsSeen = [];
   process.stdin.on('data', d => {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
       const m = JSON.parse(line);
-      if (m.type === 'control_request' && m.request.subtype === 'initialize') { out({type: 'control_response', response: {subtype: 'success', request_id: m.request_id, response: {}}}); out({type: 'system', subtype: 'init', session_id: 'fake', model: 'fake-model', mcp_servers: args.includes('--mcp-config') ? [{name: 'overkill-accounts'}] : []}); }
+      if (m.type === 'control_request' && m.request.subtype === 'initialize') {
+        out({type: 'control_response', response: {subtype: 'success', request_id: m.request_id, response: {
+          current_permission_mode: 'default',
+          models: [{value: 'default', displayName: 'Default', description: 'fake', supportedEffortLevels: ['low', 'high']}, {value: 'sonnet', displayName: 'Sonnet', description: 'fake', supportedEffortLevels: ['low', 'high']}],
+          commands: [{name: 'compact', description: 'Compact the conversation', argumentHint: ''}, {name: 'review', description: 'Review a pull request', argumentHint: '[pr]'}],
+        }}});
+        out({type: 'system', subtype: 'init', session_id: 'fake', model: 'fake-model', mcp_servers: args.includes('--mcp-config') ? [{name: 'overkill-accounts'}] : []});
+      }
+      if (m.type === 'control_request' && ['set_model', 'set_permission_mode', 'apply_flag_settings'].includes(m.request.subtype)) {
+        const bad = m.request.subtype === 'set_permission_mode' && m.request.mode === 'auto';
+        out({type: 'control_response', response: bad ? {subtype: 'error', request_id: m.request_id, error: 'auto mode unavailable'} : {subtype: 'success', request_id: m.request_id, response: {}}});
+        settingsSeen.push(m.request);
+      }
       if (m.type === 'control_response' && pendingTool) {
         const allowed = m.response.response.behavior === 'allow';
         out({type: 'assistant', message: {content: [{type: 'tool_use', id: 'tu1', name: 'Write', input: {file_path: 'a.txt'}}]}});
@@ -33,6 +46,7 @@ if (args.includes('--input-format')) {
       }
       if (m.type === 'user') {
         const text = m.message.content;
+        if (/settings/.test(text)) { const t = JSON.stringify(settingsSeen); out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue; }
         if (/edit/.test(text)) { pendingTool = true; out({type: 'control_request', request_id: 'perm-1', request: {subtype: 'can_use_tool', tool_name: 'Write', input: {file_path: 'a.txt'}}}); continue; }
         for (const part of ['Hel', 'lo']) out({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: part}}});
         out({type: 'assistant', message: {content: [{type: 'text', text: 'Hello'}]}});

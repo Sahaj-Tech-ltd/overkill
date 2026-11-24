@@ -27,10 +27,16 @@ process.stdin.on('data', d => {
     const reply = result => out({jsonrpc: '2.0', id: m.id, result});
     switch (m.method) {
       case 'initialize': reply({userAgent: 'fake', codexHome: home}); break;
-      case 'thread/start': reply({thread: {id: 't1'}, model: 'fake-gpt'}); break;
+      case 'thread/start': reply({thread: {id: 't1'}, model: 'fake-gpt', reasoningEffort: 'medium'}); break;
+      case 'model/list': reply({data: [
+        {id: 'fake-gpt', model: 'fake-gpt', displayName: 'Fake GPT', description: 'default', hidden: false, isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{reasoningEffort: 'low', description: ''}, {reasoningEffort: 'medium', description: ''}, {reasoningEffort: 'high', description: ''}]},
+        {id: 'fake-mini', model: 'fake-mini', displayName: 'Fake Mini', description: 'small', hidden: false, isDefault: false, defaultReasoningEffort: 'low', supportedReasoningEfforts: [{reasoningEffort: 'low', description: ''}]},
+        {id: 'secret', model: 'secret', displayName: 'Hidden', description: '', hidden: true, isDefault: false, defaultReasoningEffort: 'low', supportedReasoningEfforts: []},
+      ], nextCursor: null}); break;
       case 'turn/start': {
         turn++; reply({turn: {id: `u${turn}`}});
         const text = m.params.input[0].text;
+        if (/settings/.test(text)) { const {model, effort, approvalPolicy, sandboxPolicy} = m.params; setTimeout(() => finish('t1', true, JSON.stringify({model, effort, approvalPolicy, sandbox: sandboxPolicy?.type})), 5); break; }
         if (/run/.test(text)) { pendingApproval = 't1'; out({jsonrpc: '2.0', id: 900 + turn, method: 'item/commandExecution/requestApproval', params: {command: 'npm test', itemId: 'c', threadId: 't1', turnId: `u${turn}`}}); }
         else setTimeout(() => finish('t1', !limited, 'codex says hi'), 5);
         break;

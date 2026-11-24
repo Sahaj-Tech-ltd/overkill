@@ -83,7 +83,7 @@ else {
       openSignIn: url => hub.openSignInPage(url), logout: name => hub.logout(name),
       sessions: () => hub.listSessions(),
       start: input => hub.startSession({name: input?.name, workspace}),
-      send: input => hub.send(input), interrupt: id => hub.interrupt(id), decide: input => hub.decide(input), close: id => hub.closeSession(id),
+      send: input => hub.send(input), interrupt: id => hub.interrupt(id), options: id => hub.sessionOptions(id), configure: input => hub.configure(input), decide: input => hub.decide(input), close: id => hub.closeSession(id),
       review: input => hub.review(input), findings: input => hub.sendFindings(input), autoReview: value => hub.setAutoReview(value),
       workspace: () => workspace,
     };

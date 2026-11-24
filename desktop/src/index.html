@@ -33,16 +33,16 @@
     <div class="team-side">
       <div class="side-top">
         <h1 id="team-heading" tabindex="-1">AI accounts &amp; team</h1>
-        <button id="team-close" type="button" class="icon-btn" aria-label="Back to chats" title="Back to chats">&#x2715;</button>
+        <button id="team-close" type="button" class="icon-btn" aria-label="Back to chats" title="Back to chats"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <button id="team-pick-workspace" type="button" class="side-item folder-item"><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
+      <button id="team-pick-workspace" type="button" class="side-item folder-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
       <section class="side-section" aria-labelledby="team-sessions-heading">
         <h2 id="team-sessions-heading" class="side-label">Sessions</h2>
         <div id="team-tabs" role="tablist" aria-orientation="vertical" aria-label="Live sessions"></div>
         <p id="team-no-sessions" class="side-empty">No live sessions yet</p>
       </section>
       <section class="side-section accounts-section" aria-labelledby="team-accounts-heading">
-        <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account">+</button></div>
+        <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
         <ul id="team-account-list" class="account-list"></ul>
       </section>
       <div class="side-bottom switch"><input type="checkbox" id="team-auto-review" role="switch" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review with Codex</label></div>
@@ -77,14 +77,23 @@
       <div class="dialog-actions"><button type="button" id="team-add-cancel" class="subtle">Cancel</button><button type="submit" class="primary">Add account</button></div>
     </form>
   </dialog>
-  <dialog id="team-login" aria-labelledby="team-login-title" aria-describedby="team-login-steps">
-    <h2 id="team-login-title">Sign in</h2>
-    <p id="team-login-steps" class="muted"></p>
-    <p id="team-login-status" role="status" aria-live="polite"></p>
-    <div id="team-login-device" hidden><p>Enter this code on the sign-in page:</p><p id="team-login-code-display" class="device-code"></p></div>
-    <button type="button" id="team-login-open" class="primary" hidden>Open sign-in page</button>
-    <form id="team-login-code-form" hidden><label for="team-login-code">Code from the sign-in page</label><input id="team-login-code" autocomplete="one-time-code" maxlength="2048" spellcheck="false"><button type="submit">Submit code</button></form>
-    <div class="dialog-actions"><button type="button" id="team-login-device-option" class="subtle" hidden>Use a device code instead</button><button type="button" id="team-login-close">Cancel</button></div>
+  <dialog id="team-login" aria-labelledby="team-login-title">
+    <div class="login-head"><span id="team-login-avatar" class="avatar" aria-hidden="true"></span><div><h2 id="team-login-title">Sign in</h2><p id="team-login-sub" class="muted"></p></div></div>
+    <ol class="login-steps">
+      <li id="login-step-open"><div class="step-body"><strong>Open the sign-in page</strong><p id="login-step-open-help" class="muted"></p></div><button type="button" id="team-login-open" disabled>Open sign-in page</button></li>
+      <li id="login-step-device" hidden><div class="step-body"><strong>Enter this code on that page</strong><p id="team-login-code-display" class="device-code" role="img"></p></div></li>
+      <li id="login-step-signin"><div class="step-body"><strong id="login-step-signin-title">Sign in</strong><p id="login-step-signin-help" class="muted"></p></div></li>
+      <li id="login-step-wait"><div class="step-body"><strong>Come back here</strong><p id="login-step-wait-help" class="muted"></p></div></li>
+      <li id="login-step-code" class="optional-step" hidden><div class="step-body"><strong>Page showed a code instead? Paste it here</strong>
+        <form id="team-login-code-form" class="code-row"><label for="team-login-code" class="sr-only">Code from the sign-in page</label><input id="team-login-code" autocomplete="one-time-code" maxlength="2048" spellcheck="false" placeholder="Paste code"><button type="submit" class="primary">Submit</button></form></div></li>
+    </ol>
+    <p id="team-login-status" class="login-status" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><button type="button" id="team-login-stop" class="subtle danger-text">Stop sign-in</button><span class="spacer"></span><button type="button" id="team-login-device-option" class="subtle" hidden>Use a device code instead</button><button type="button" id="team-login-close">Close</button></div>
+  </dialog>
+  <dialog id="team-confirm" aria-labelledby="team-confirm-title" aria-describedby="team-confirm-body">
+    <h2 id="team-confirm-title"></h2>
+    <p id="team-confirm-body"></p>
+    <div class="dialog-actions"><button type="button" id="team-confirm-cancel" class="subtle">Cancel</button><button type="button" id="team-confirm-ok" class="danger-solid"></button></div>
   </dialog>
   <main>
     <header><div><h1 id="chat-title">Your next idea starts here.</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled>Stop all agents</button></div></header>
@@ -92,9 +101,9 @@
     <p id="emergency-stop-status" role="status" hidden></p>
     <section id="flow-status" class="muted" aria-live="polite" hidden></section>
     <details id="project-skills"><summary>Project skills</summary><p class="muted">Completed turns are recorded with secrets redacted. Generate proposals using this chat’s provider and budget. Review their contents before applying; only applied skills guide this workspace. You can roll them back.</p><button id="skill-refresh" type="button">Refresh proposals</button><button id="skill-generate" type="button">Generate drafts</button><p id="skill-status" role="status"></p><div id="skill-drafts"></div></details>
-    <section id="transcript" aria-label="Conversation" aria-live="polite"><div class="empty">Choose a workspace, then start a chat.<br><span class="muted">Your conversations stay on this Mac.</span></div></section>
+    <section id="transcript" aria-label="Conversation" aria-live="polite"><div class="empty">Choose a workspace, then start a chat.<br><span class="muted">Your conversations stay on this computer.</span></div></section>
     <section id="canvas-panel" class="canvas-panel" aria-label="Canvas" hidden><div class="canvas-toolbar"><label for="canvas-surface">Surface</label><select id="canvas-surface"></select><button id="canvas-refresh" type="button">Refresh canvas</button><button id="canvas-save" type="button" disabled>Save PNG</button><span id="canvas-status" class="canvas-status" role="status"></span></div><p id="canvas-error" class="canvas-error" role="alert" hidden></p><p id="canvas-export-status" class="canvas-status" role="status" hidden></p><div id="canvas-content"></div></section>
-    <form id="composer"><label for="message" class="sr-only">Message</label><textarea id="message" placeholder="What would you like to build?" maxlength="64000" rows="3" disabled></textarea><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send ↑</button></div></form>
+    <form id="composer"><label for="message" class="sr-only">Message</label><textarea id="message" placeholder="What would you like to build?" maxlength="64000" rows="3" disabled></textarea><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send</button></div></form>
   </main>
   <section id="agents-panel" aria-label="Agents">
     <div class="agents-heading"><div><div class="section-label">WORKSPACE TEAM</div><h2>Agents</h2></div><button id="agents-refresh" type="button">Refresh</button></div>
