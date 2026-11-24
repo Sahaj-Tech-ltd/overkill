@@ -692,3 +692,7 @@ table.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; m
 .usage-table tfoot th, .usage-table tfoot td { font-weight: 600; border-bottom: 0; }
 .usage-table td.empty { color: #8a8a8a; text-align: left; }
 #team-usage { max-height: 88vh; overflow: auto; }
+/* Restore points */
+.team-entry.user .entry-actions { justify-content: flex-end; }
+.team-entry.user:hover .entry-actions, .team-entry.user:focus-within .entry-actions { opacity: 1; }
+.team-entry.note .entry-actions { opacity: 1; }

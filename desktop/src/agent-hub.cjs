@@ -1131,8 +1131,38 @@ class AgentHub extends EventEmitter {
         if (!this.snapshotWarned) { this.snapshotWarned = true; this.event({type: 'notice', text: `File changes will not be tracked: ${clip(String(error.message).split('\n')[0], 200)}`}); }
         return null;
       });
+      if (s.turnBase) s.out({kind: 'checkpoint', checkpointId: this.addCheckpoint(s.workspace, s.turnBase, s.id), at: Date.now()});
     }
     try { return await s.send(text, images); } catch (error) { s.turnBase = null; throw error; }
+  }
+  // ---------------------------------------------------------- checkpoints --
+  // The workspace as it was before a message; files can be put back to it.
+  addCheckpoint(workspace, tree, session) {
+    this.checkpoints ||= new Map();
+    const id = `k${crypto.randomBytes(8).toString('hex')}`;
+    this.checkpoints.set(id, {workspace, tree, session});
+    while (this.checkpoints.size > 500) this.checkpoints.delete(this.checkpoints.keys().next().value);
+    return id;
+  }
+  async previewRewind(input) {
+    const cp = this.checkpoints?.get(String(input?.id || ''));
+    if (!cp) throw new Error('That restore point is no longer available. They are kept until the app closes.');
+    const now = await this.snapshots.snapshot(cp.workspace);
+    return {files: (await this.snapshots.files(cp.workspace, cp.tree, now)).slice(0, 300)};
+  }
+  async rewindFiles(input) {
+    const cp = this.checkpoints?.get(String(input?.id || ''));
+    if (!cp) throw new Error('That restore point is no longer available. They are kept until the app closes.');
+    const running = [...this.sessions.values()].find(x => x.status === 'running' && path.resolve(x.workspace) === path.resolve(cp.workspace));
+    if (running) throw new Error(`Wait for ${running.account.name} to finish before restoring files.`);
+    const now = await this.snapshots.snapshot(cp.workspace);
+    const changed = await this.snapshots.files(cp.workspace, cp.tree, now);
+    if (!changed.length) return {restored: 0, undoId: ''};
+    const result = await this.snapshots.revert(cp.workspace, cp.tree, now, {force: true});
+    const undoId = this.addCheckpoint(cp.workspace, now, cp.session);
+    const s = this.sessions.get(cp.session);
+    if (s && s.status !== 'closed') s.out({kind: 'info', text: `Files restored to how they were before that message (${result.restored.length} file${result.restored.length === 1 ? '' : 's'}). The conversation itself is unchanged.`});
+    return {restored: result.restored.length, undoId};
   }
   async recordChanges(session, before) {
     const after = await this.snapshots.snapshot(session.workspace);

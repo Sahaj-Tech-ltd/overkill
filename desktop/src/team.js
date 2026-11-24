@@ -1228,7 +1228,11 @@
           ...files.map(f => el('details', {class: 'sent-file'}, el('summary', {}, icon('file'), el('span', {text: f.name}), el('span', {class: 'sent-file-size', text: ` · ${f.body.split('\n').length} lines`})), el('pre', {class: 'sent-file-body', text: f.body}))),
           e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null,
           e.steered ? el('p', {class: 'sent-images', text: 'Added to the running answer'}) : null);
-        entry(s, 'user', 'You', el('pre', {text}), extras.childNodes.length ? extras : null);
+        const sentEntry = entry(s, 'user', 'You', el('pre', {text}), extras.childNodes.length ? extras : null);
+        if (s.nextCheckpoint && !e.steered) {
+          const id = s.nextCheckpoint; s.nextCheckpoint = '';
+          sentEntry.append(el('div', {class: 'entry-actions'}, button('Restore files to here', 'entry-action', () => rewindTo(s, id), {title: 'Put the workspace files back to how they were before this message', 'aria-label': 'Restore files to how they were before this message'})));
+        }
         record(s, 'user', e.text, e.images ? `${e.images} image(s) attached` : '');
         break;
       }
@@ -1339,6 +1343,7 @@
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
       case 'mcp': renderMcp(s, e.servers); break;
+      case 'checkpoint': s.nextCheckpoint = e.checkpointId; break;
       case 'stats': renderStats(s, e.stats); break;      case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
@@ -1418,6 +1423,26 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ------------------------------------------------------- restore points --
+  async function rewindTo(s, id) {
+    const preview = await attempt(() => hub.rewindPreview(id));
+    if (!preview) return;
+    if (!preview.files.length) { announce('The files already match how they were before that message.'); return; }
+    const list = preview.files.slice(0, 12).map(f => `${f.status === 'added' ? 'remove' : f.status === 'deleted' ? 'bring back' : 'restore'} ${f.path}`).join('\n');
+    const ok = await confirmDialog({title: 'Restore files to before this message?',
+      body: `${preview.files.length} file${preview.files.length === 1 ? '' : 's'} will change, including edits made since by you or any session:\n${list}${preview.files.length > 12 ? `\n…and ${preview.files.length - 12} more` : ''}\n\nThe conversation is not changed. You can undo this afterwards.`, ok: 'Restore files'});
+    if (!ok) return;
+    const r = await attempt(() => hub.rewind(id));
+    if (!r) return;
+    const note = entry(s, 'note', '', el('p', {text: `Restored ${r.restored} file${r.restored === 1 ? '' : 's'} to before that message.`}));
+    if (r.undoId) note.append(el('div', {class: 'entry-actions'}, button('Undo restore', 'entry-action', async event => {
+      const control = event.currentTarget;
+      const back = await attempt(() => hub.rewind(r.undoId));
+      if (back) { control.disabled = true; control.textContent = 'Restore undone'; announce(`Put back ${back.restored} file${back.restored === 1 ? '' : 's'}.`); }
+    })));
+    announce(`Restored ${r.restored} file${r.restored === 1 ? '' : 's'}. Use Undo restore to put them back.`);
+  }
 
   // ------------------------------------------------------- usage and cost --
   const fmtTokens = n => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(Math.round(n || 0));

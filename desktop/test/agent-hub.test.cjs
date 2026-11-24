@@ -478,3 +478,36 @@ test('turn stats: per-turn cost from cumulative Claude totals, Codex token growt
   assert.equal(ledger.live.length, 2);
   assert.ok(fs.existsSync(path.join(root, 'usage-ledger.json')));
 });
+
+test('restore files to before any message, and undo the restore', async t => {
+  const {Snapshots} = require('../src/snapshots.cjs');
+  const snapRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-hub-snap-'));
+  t.after(() => fs.rmSync(snapRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
+  const {hub, workspace, waitFor, events} = setup(t, {snapshots: new Snapshots({root: snapRoot})});
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\n');
+  fs.writeFileSync(path.join(workspace, 'gone.txt'), 'bye\n');
+  fs.writeFileSync(path.join(workspace, '.gitignore'), 'ignored.log\n');
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'hello'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'first turn');
+  await hub.send({session: s.id, text: 'edit files please'});
+  await waitFor(sessionEvent('changes', e => e.session === s.id), 'edit turn');
+  const cps = events.filter(sessionEvent('checkpoint', e => e.session === s.id)).map(e => e.event.checkpointId);
+  assert.equal(cps.length, 2, 'one restore point per message');
+  fs.writeFileSync(path.join(workspace, 'later.txt'), 'mine\n');
+  const preview = await hub.previewRewind({id: cps[1]});
+  assert.deepEqual(preview.files.map(f => f.path).sort(), ['a.txt', 'gone.txt', 'later.txt', 'new.txt']);
+  const r = await hub.rewindFiles({id: cps[1]});
+  assert.equal(r.restored, 4);
+  assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'one\n');
+  assert.equal(fs.readFileSync(path.join(workspace, 'gone.txt'), 'utf8'), 'bye\n');
+  assert.ok(!fs.existsSync(path.join(workspace, 'new.txt')) && !fs.existsSync(path.join(workspace, 'later.txt')));
+  assert.ok(events.some(sessionEvent('info', e => /Files restored/.test(e.text))));
+  const undo = await hub.rewindFiles({id: r.undoId});
+  assert.equal(undo.restored, 4);
+  assert.equal(fs.readFileSync(path.join(workspace, 'later.txt'), 'utf8'), 'mine\n', 'the restore itself can be undone');
+  assert.ok(fs.existsSync(path.join(workspace, 'new.txt')));
+  assert.deepEqual(await hub.rewindFiles({id: r.undoId}), {restored: 0, undoId: ''}, 'nothing to do');
+  await assert.rejects(hub.rewindFiles({id: 'k00'}), /no longer available/);
+});

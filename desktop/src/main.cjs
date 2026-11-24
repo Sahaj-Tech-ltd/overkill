@@ -121,6 +121,7 @@ else {
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
       fork: id => hub.forkSession({session: id}),
       files: async query => { if (!workspace) return []; return searchFiles(workspace, typeof query === 'string' ? query : ''); },
+      rewindPreview: id => hub.previewRewind({id}), rewind: id => hub.rewindFiles({id}),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
       saveImage: input => saveImage(attachmentsDir, input, {preview: bytes => {
