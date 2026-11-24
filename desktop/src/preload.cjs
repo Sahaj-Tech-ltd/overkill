@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   updateContract: input => ipcRenderer.invoke('desktop:coordination:updateContract', input),
   verification: input => ipcRenderer.invoke('desktop:coordination:verification', input),
   evaluation: input => ipcRenderer.invoke('desktop:coordination:evaluation', input),
-  hub: Object.freeze(Object.fromEntries(['roles', 'accounts', 'status', 'add', 'setRole', 'remove', 'login', 'loginCode', 'loginCancel', 'openSignIn', 'logout', 'sessions', 'start', 'history', 'historyUpdate', 'resume', 'fork', 'files', 'compact', 'changeDiff', 'undoChanges', 'saveImage', 'send', 'unqueue', 'interrupt', 'options', 'configure', 'decide', 'close', 'review', 'findings', 'autoReview', 'workspace']
+  hub: Object.freeze(Object.fromEntries(['roles', 'accounts', 'status', 'add', 'setRole', 'remove', 'login', 'loginCode', 'loginCancel', 'openSignIn', 'logout', 'sessions', 'start', 'history', 'historyUpdate', 'resume', 'fork', 'files', 'compact', 'changeDiff', 'undoChanges', 'saveImage', 'worktreeStatus', 'worktreeMerge', 'worktreeRemove', 'reveal', 'send', 'unqueue', 'interrupt', 'options', 'configure', 'decide', 'close', 'review', 'findings', 'autoReview', 'workspace']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:hub:${name}`, input)]).concat([['onEvent', callback => {
       const listener = (_event, value) => callback(value);
       ipcRenderer.on('desktop:hub-event', listener);

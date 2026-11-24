@@ -17,6 +17,7 @@ const {Snapshots} = require('./snapshots.cjs');
 const {saveImage} = require('./attachments.cjs');
 const {searchFiles} = require('./file-search.cjs');
 const {Terminals} = require('./terminal.cjs');
+const {Worktrees} = require('./worktrees.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -85,7 +86,7 @@ else {
     backend = new Backend({executable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), postgresBin: path.join(resources, 'postgres/bin'), home: path.join(home, 'backend'), onExit: () => { backendError = 'The backend stopped. Open settings and reconnect to restart it.'; emit({type: 'backend_exit', message: backendError}); }});
     attachmentsDir = path.join(home, 'attachments');
     void pruneCaptures(attachmentsDir);
-    hub = new AgentHub({attachmentsDir, snapshots: new Snapshots({root: path.join(home, 'snapshots')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
+    hub = new AgentHub({attachmentsDir, snapshots: new Snapshots({root: path.join(home, 'snapshots')}), worktrees: new Worktrees({root: path.join(home, 'worktrees')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
     hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
     // Tell the person when an answer finishes or needs approval while the app is in the background.
     hub.on('event', value => {
@@ -108,7 +109,10 @@ else {
       login: input => hub.login(input), loginCode: input => hub.submitLoginCode(input), loginCancel: name => hub.cancelLogin(name),
       openSignIn: url => hub.openSignInPage(url), logout: name => hub.logout(name),
       sessions: () => hub.listSessions(),
-      start: input => hub.startSession({name: input?.name, workspace}),
+      start: input => hub.startSession({name: input?.name, workspace, worktree: input?.worktree === true}),
+      worktreeStatus: id => hub.worktreeStatus(id), worktreeMerge: id => hub.mergeWorktree(id),
+      worktreeRemove: input => hub.removeWorktree({session: input?.session, force: input?.force === true}),
+      reveal: async id => { const s = hub.session(id); const r = await shell.openPath(s.workspace); if (r) throw new Error(r); return {opened: true}; },
       history: input => hub.history({workspace, archived: input?.archived === true}),
       historyUpdate: input => hub.updateHistory({account: input?.account, id: input?.id, name: input?.name, archived: input?.archived}),
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
@@ -136,7 +140,7 @@ else {
     terminals.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:terminal-event', value); });
     const termId = id => { if (typeof id !== 'string' || !/^t\d{1,6}$/.test(id)) throw new Error('Unknown terminal.'); return id; };
     const terminalCalls = {
-      run: command => terminals.run({cwd: workspace, command}), list: () => terminals.list(),
+      run: input => terminals.run(typeof input === 'string' ? {cwd: workspace, command: input} : {cwd: hub.session(input?.session).workspace, command: input?.command}), list: () => terminals.list(),
       output: id => terminals.output(termId(id)), input: input => terminals.input({id: termId(input?.id), text: input?.text}),
       kill: id => terminals.kill(termId(id)), remove: id => terminals.remove(termId(id)),
     };

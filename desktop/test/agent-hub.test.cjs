@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {AgentHub, AccountStore, accountEnv, safeSignInURL} = require('../src/agent-hub.cjs');
+const {Worktrees, git} = require('../src/worktrees.cjs');
 
 const fixtures = path.join(__dirname, 'fixtures');
 const binaries = provider => ({command: process.execPath, prefix: [path.join(fixtures, provider === 'claude' ? 'fake-claude.cjs' : 'fake-codex.cjs')]});
@@ -145,6 +146,38 @@ test('codex sessions list models and send model, effort and access with each tur
   const reviewer = await hub.startSession({name: 'rv', workspace});
   assert.equal(hub.sessionOptions(reviewer.id).lockedMode, true);
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
+});
+
+test('a session can work in its own git worktree, merge back and be removed', async t => {
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-hub-wt-'));
+  t.after(() => fs.rmSync(wtRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
+  const {hub, workspace} = setup(t, {worktrees: new Worktrees({root: wtRoot})});
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'rev', provider: 'codex', role: 'reviewer'});
+  await assert.rejects(hub.startSession({name: 'lead', workspace, worktree: true}), /not a Git repository/);
+  await git(workspace, ['init', '-q', '-b', 'main']);
+  await git(workspace, ['config', 'core.autocrlf', 'false']);
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\n');
+  await git(workspace, ['add', '-A']);
+  await git(workspace, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+  await assert.rejects(hub.startSession({name: 'rev', workspace, worktree: true}), /Reviewers/);
+  const info = await hub.startSession({name: 'lead', workspace, worktree: true});
+  assert.match(info.worktree.branch, /^overkill\/lead-/);
+  assert.equal(info.workspace, info.worktree.path);
+  assert.notEqual(info.workspace, workspace);
+  fs.writeFileSync(path.join(info.workspace, 'b.txt'), 'two\n');
+  const st = await hub.worktreeStatus(info.id);
+  assert.deepEqual([st.dirty, st.ahead, st.target], [1, 0, 'main']);
+  const fork = await hub.forkSession({session: info.id}).catch(() => null);
+  if (fork) { assert.equal(fork.worktree.path, info.worktree.path, 'a fork stays in the same worktree'); await hub.closeSession(fork.id); }
+  await git(workspace, ['config', 'user.name', 't']); await git(workspace, ['config', 'user.email', 't@t']);
+  assert.deepEqual(await hub.mergeWorktree(info.id), {merged: true, into: 'main', commits: 1});
+  assert.equal(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8'), 'two\n');
+  const removed = await hub.removeWorktree({session: info.id});
+  assert.equal(removed.removed, true);
+  assert.equal(fs.existsSync(info.worktree.path), false);
+  assert.equal(hub.listSessions().some(s => s.id === info.id), false);
+  await assert.rejects(hub.worktreeStatus(info.id));
 });
 
 test('MCP servers loaded by both CLIs are reported with their status', async t => {

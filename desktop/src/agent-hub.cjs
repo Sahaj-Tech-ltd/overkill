@@ -229,7 +229,7 @@ class Session extends EventEmitter {
     this.settings = {model: '', effort: '', mode: ''};
     this.choices = {models: [], modes: [], commands: []};
   }
-  info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || ''}; }
+  info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
   options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
@@ -736,9 +736,9 @@ function limitHit(text) { return /usage limit|rate limit|hit your limit|limit re
 
 // -------------------------------------------------------------------- hub --
 class AgentHub extends EventEmitter {
-  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = '', snapshots = null} = {}) {
+  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = '', snapshots = null, worktrees = null} = {}) {
     super();
-    this.attachmentsDir = attachmentsDir; this.snapshots = snapshots; this.changes = new Map();
+    this.attachmentsDir = attachmentsDir; this.snapshots = snapshots; this.changes = new Map(); this.worktrees = worktrees;
     this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
   }
@@ -863,9 +863,16 @@ class AgentHub extends EventEmitter {
     return s;
   }
   async startSession(input) {
-    const name = validName(input?.name), workspace = input?.workspace;
+    const name = validName(input?.name);
+    let workspace = input?.workspace, worktree = input?.inheritWorktree || null;
     if (typeof workspace !== 'string' || !path.isAbsolute(workspace) || !(await fsp.stat(workspace).catch(() => null))?.isDirectory()) throw new Error('Choose a workspace folder first.');
     const account = await this.store.get(name);
+    if (input?.worktree === true && !input.resumeId) {
+      if (!this.worktrees) throw new Error('Worktrees are not available.');
+      if (account.role === 'reviewer') throw new Error('Reviewers read the main checkout; start a builder in a worktree instead.');
+      worktree = await this.worktrees.create({repo: workspace, name});
+      workspace = worktree.path;
+    }
     const binary = this.binaries(account.provider);
     let session;
     if (account.provider === 'claude') {
@@ -875,6 +882,7 @@ class AgentHub extends EventEmitter {
     } else {
       session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork});
     }
+    session.worktree = worktree;
     session.on('event', event => this.onSessionEvent(session, event));
     this.sessions.set(session.id, session);
     this.event({type: 'session', session: session.info()});
@@ -966,7 +974,7 @@ class AgentHub extends EventEmitter {
       const file = path.join(claudeProjectDir(src.account.config_dir, src.workspace), `${id}.jsonl`);
       transcript = isFile(file) ? await claudeTranscript(file) : [];
     }
-    return this.startSession({name: src.account.name, workspace: src.workspace, resumeId: id, fork: true, transcript});
+    return this.startSession({name: src.account.name, workspace: src.workspace, resumeId: id, fork: true, transcript, inheritWorktree: src.worktree});
   }
   async resumeSession(input) {
     const name = validName(input?.name), id = String(input?.id || ''), workspace = input?.workspace;
@@ -1111,6 +1119,28 @@ class AgentHub extends EventEmitter {
     return this.session(input?.session).configure(pick);
   }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true); return {decided: true}; }
+  // ---------------------------------------------------------- worktrees --
+  worktreeOf(id) { const s = this.session(id); if (!s.worktree || !this.worktrees) throw new Error('This session is not in a worktree.'); return {s, wt: s.worktree}; }
+  async worktreeStatus(id) { const {wt} = this.worktreeOf(id); return this.worktrees.status(wt); }
+  async mergeWorktree(id) {
+    const {s, wt} = this.worktreeOf(id);
+    if (s.status === 'running') throw new Error('Wait for the answer to finish (or stop it) before merging.');
+    const r = await this.worktrees.merge(wt, {commitMessage: `Changes from ${s.account.name} (${wt.branch})`});
+    s.out({kind: 'info', text: `Merged ${wt.branch} into ${r.into}.`});
+    return r;
+  }
+  async removeWorktree(input) {
+    const {s, wt} = this.worktreeOf(input?.session);
+    const others = [...this.sessions.values()].filter(x => x !== s && x.worktree?.path === wt.path);
+    if (others.length) throw new Error(`Another session (${others[0].account.name}) still works in this worktree. End it first.`);
+    const state = await this.worktrees.status(wt);
+    if (state.exists && state.dirty && input?.force !== true) { const error = new Error(`${wt.branch} has ${state.dirty} uncommitted change${state.dirty === 1 ? '' : 's'}.`); error.code = 'dirty'; throw error; }
+    // The CLI's process works inside the folder, so end it before removing.
+    this.sessions.delete(s.id); await s.close().catch(() => {});
+    this.event({type: 'session', session: {...s.info(), status: 'closed'}});
+    await new Promise(resolve => setTimeout(resolve, process.platform === 'win32' ? 400 : 0));
+    return this.worktrees.remove(wt, {force: input?.force === true});
+  }
   async closeSession(id) { const s = this.session(id); this.sessions.delete(id); await s.close(); return {closed: true}; }
   closeAll() {
     const closing = [...this.sessions.values()].map(s => s.close());

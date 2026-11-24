@@ -300,6 +300,11 @@
     }
     primaryBox.replaceChildren(...(primary ? [primary] : []));
     const buttons = [];
+    if (signedIn && account.role !== 'reviewer') {
+      const wt = el('button', {type: 'button', class: 'subtle', text: 'New in worktree', 'aria-label': `Start a session as ${account.name} in a new Git worktree`, title: 'Work on a new branch in a separate folder, in parallel with the main checkout'});
+      wt.addEventListener('click', () => startSession(account.name, wt, {worktree: true}));
+      buttons.push(wt);
+    }
     if (signedIn) {
       const out = el('button', {type: 'button', id: `signin-${account.name}`, class: 'subtle', text: 'Sign out', 'aria-label': `Sign out ${account.name}`});
       out.addEventListener('click', () => signOut(account));
@@ -479,13 +484,17 @@
   }
 
   // --------------------------------------------------------------- sessions --
-  async function startSession(name, button) {
+  async function startSession(name, button, {worktree = false} = {}) {
     if (!(await refreshWorkspace())) {
       showError('Choose a workspace folder first.');
       $('team-pick-workspace').focus(); return;
     }
     if (button) button.disabled = true;
-    await attempt(async () => { const info = await hub.start({name}); ensureSession(info); select(info.id, true); announce(`Started a session as ${name}.`); });
+    await attempt(async () => {
+      const info = await hub.start({name, worktree});
+      ensureSession(info); select(info.id, true);
+      announce(info.worktree ? `Started ${name} in a worktree on branch ${info.worktree.branch}.` : `Started a session as ${name}.`);
+    });
     if (button?.isConnected) button.disabled = false;
   }
   function ensureSession(info) {
@@ -618,7 +627,10 @@
     s.mcpChip = button('', 'chip chip-mcp', () => showMcp(s), {hidden: true});
     const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.mcpChip,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
-      el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
+      s.info.worktree
+        ? button('', 'chip chip-folder chip-worktree', () => showWorktree(s), {title: s.info.worktree.path, 'aria-label': `Worktree on branch ${s.info.worktree.branch}. Show worktree actions.`})
+        : el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
+    if (s.info.worktree) chips.lastChild.append(el('span', {class: 'branch-mark', 'aria-hidden': 'true', text: '⑂'}), el('span', {text: s.info.worktree.branch}));
     const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
       el('div', {class: 'panel-top'},
         el('div', {class: 'panel-title'}, el('h2', {text: s.info.account}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
@@ -747,10 +759,12 @@
     {name: 'check', description: 'Ask a Codex reviewer to check the changes in this workspace', run: s => runReview(s.info.id, 'check'), lead: true},
     {name: 'redteam', description: 'Ask a Codex reviewer to try to break the changes', run: s => runReview(s.info.id, 'redteam'), lead: true},
     {name: 'browser', description: 'Open the built-in browser', run: () => { if (pane.hidden) setBrowserOpen(true); else address.focus(); }},
+    {name: 'worktree', description: 'Start a parallel session on a new branch in its own Git worktree', run: s => startSession(s.info.account, null, {worktree: true}), builder: true},
+    {name: 'terminal', description: 'Open the terminal drawer', run: () => setTerminalOpen(true)},
   ];
   function appCommands(s) {
     const cli = new Set((s.options?.choices?.commands || []).map(c => c.name));
-    return APP_COMMANDS.filter(c => (!c.lead || s.info.role === 'main') && (c.override || !cli.has(c.name)));
+    return APP_COMMANDS.filter(c => (!c.lead || s.info.role === 'main') && (!c.builder || s.info.role !== 'reviewer') && (c.override || !cli.has(c.name)));
   }
   function allCommands(s) {
     const app = appCommands(s).map(c => ({name: c.name, description: c.description, hint: '', app: true}));
@@ -1301,6 +1315,60 @@
     } catch (error) { rulesError(error); }
   });
 
+  // ------------------------------------------------------------ worktrees --
+  async function showWorktree(s) {
+    const back = document.activeElement, dialog = $('team-worktree');
+    const paint = async () => {
+      const st = await hub.worktreeStatus(s.info.id);
+      $('team-worktree-title').textContent = `Worktree · ${s.info.account}`;
+      $('team-worktree-facts').replaceChildren(...[
+        ['Branch', st.branch], ['Started from', st.from], ['Folder', st.path],
+        ['Uncommitted', st.exists ? `${st.dirty} file${st.dirty === 1 ? '' : 's'}` : 'folder is gone'],
+        ['Commits', `${st.ahead} ahead of where it started`],
+      ].flatMap(([k, v]) => [el('dt', {text: k}), el('dd', {text: v})]));
+      const upToDate = !st.dirty && (!st.ahead || st.merged);
+      $('team-worktree-merge').textContent = upToDate && st.merged ? `Merged into ${st.target}` : `Merge into ${st.target || 'main checkout'}`;
+      $('team-worktree-merge').disabled = !st.exists || upToDate;
+      $('team-worktree-help').textContent = st.dirty
+        ? 'Merging commits the uncommitted files on this branch first, then merges it into the main checkout. Nothing is pushed.'
+        : 'Merging brings this branch into the branch checked out in the main workspace. Nothing is pushed.';
+      return st;
+    };
+    try { await paint(); } catch (error) { showError(error); return; }
+    const finish = () => { dialog.close(); (back?.isConnected ? back : $('team-panels')).focus(); };
+    $('team-worktree-close').onclick = finish;
+    dialog.oncancel = event => { event.preventDefault(); finish(); };
+    $('team-worktree-open').onclick = () => attempt(() => hub.reveal(s.info.id));
+    $('team-worktree-copy').onclick = () => attempt(async () => { await window.overkill.copyText(s.info.worktree.branch); announce('Branch name copied.'); });
+    $('team-worktree-merge').onclick = async () => {
+      const mergeButton = $('team-worktree-merge');
+      mergeButton.disabled = true; mergeButton.textContent = 'Merging…'; mergeButton.dataset.busy = 'true';
+      try {
+        if (s.info.status === 'running') throw new Error('Wait for the answer to finish (or stop it) before merging.');
+        const r = await hub.worktreeMerge(s.info.id);
+        $('team-worktree-error').hidden = true;
+        announce(`Merged ${s.info.worktree.branch} into ${r.into}.`); await paint();
+      } catch (error) { $('team-worktree-error').textContent = clean(error); $('team-worktree-error').hidden = false; await paint().catch(() => {}); }
+      delete mergeButton.dataset.busy;
+    };
+    $('team-worktree-remove').onclick = async () => {
+      const st = await hub.worktreeStatus(s.info.id).catch(() => null);
+      const lose = st?.dirty ? ` Its ${st.dirty} uncommitted file${st.dirty === 1 ? '' : 's'} will be lost.` : '';
+      const keep = st?.ahead ? ' The branch stays if it has commits that are not merged.' : '';
+      dialog.close();
+      if (!(await confirmDialog({title: 'Remove this worktree?', body: `This ends the session and deletes the folder ${st?.path || ''}.${lose}${keep}`, ok: 'Remove'}))) { dialog.showModal(); return; }
+      await attempt(async () => {
+        const r = await hub.worktreeRemove({session: s.info.id, force: !!st?.dirty});
+        s.panel.remove(); sessions.delete(s.info.id); if (selected === s.info.id) selected = null; renderTabs();
+        const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
+        announce(r.keptBranch ? `Worktree removed. Branch ${r.keptBranch} is kept.` : 'Worktree and its branch removed.');
+      });
+    };
+    $('team-worktree-error').hidden = true;
+    dialog.showModal();
+    $('team-worktree-close').focus();
+  }
+
   // ---------------------------------------------------------- MCP servers --
   const MCP_GOOD = /^(connected|ready|running|starting|pending|configured)$/i;
   function renderMcp(s, servers) {
@@ -1425,7 +1493,8 @@
       if (run?.running) { await term.input({id: run.id, text}); run.output += `${text}\n`; if (run.id === termSelected) termOut.append(`${text}\n`); }
       else {
         if (!folder) throw new Error('Choose a workspace first.');
-        await term.run(text);
+        const s = sessions.get(selected);
+        await term.run(s?.info.worktree && s.info.status !== 'closed' ? {command: text, session: s.info.id} : text);
         if (termHistory[termHistory.length - 1] !== text) termHistory.push(text);
       }
       termInput.value = ''; termHistoryAt = -1;
