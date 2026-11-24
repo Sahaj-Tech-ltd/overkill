@@ -1342,6 +1342,7 @@
     else if (event.type === 'session') ensureSession(event.session);
     else if (event.type === 'session_event') onSessionEvent(event.event);
     else if (event.type === 'notice') announce(event.text);
+    else if (event.type === 'schedules') renderSchedules(event.items);
     else if (event.type === 'focus_session' && sessions.has(event.session)) { if ($('team-view').hidden) openView(); select(event.session, true); }
   });
 
@@ -1408,6 +1409,74 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ------------------------------------------------------------ schedules --
+  const schedules = window.overkill.schedules;
+  let scheduleItems = [];
+  function whenText(ms) { return ms ? new Date(ms).toLocaleString(undefined, {weekday: 'short', hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric'}) : ''; }
+  function renderSchedules(items) {
+    scheduleItems = items || [];
+    const active = scheduleItems.filter(i => i.enabled).length;
+    $('team-schedules-count').hidden = !active; $('team-schedules-count').textContent = String(active);
+    $('team-schedules-open').setAttribute('aria-label', active ? `Schedules, ${active} active` : 'Schedules');
+    const list = $('team-schedules-list');
+    const focusId = list.contains(document.activeElement) ? document.activeElement.closest('[data-id]')?.dataset.id : null;
+    const focusLabel = focusId ? document.activeElement.textContent : '';
+    list.replaceChildren(...scheduleItems.map(item => {
+      const status = item.running ? 'Running now' : !item.enabled ? (item.repeat === 'once' && item.lastRun ? 'Done' : 'Paused') : `Next: ${whenText(item.next)}`;
+      const result = item.lastResult ? `Last run ${whenText(item.lastRun)} · ${item.lastResult.replace(/^ok: /, '').replace(/^error: /, 'failed: ')}` : 'Not run yet';
+      const toggle = button(item.enabled ? 'Pause' : 'Resume', 'subtle', () => attempt(async () => renderSchedules((await schedules.enable({id: item.id, enabled: !item.enabled})) && await schedules.list())), {'aria-label': `${item.enabled ? 'Pause' : 'Resume'} schedule: ${item.prompt.slice(0, 60)}`});
+      const run = button('Run now', 'subtle', () => attempt(async () => { await schedules.run(item.id); announce(`Sent the scheduled prompt to ${item.account}.`); }), {'aria-label': `Run now: ${item.prompt.slice(0, 60)}`});
+      const del = button('Delete', 'subtle', () => attempt(async () => {
+        if (!(await confirmDialog({title: 'Delete this schedule?', body: item.prompt.slice(0, 300), ok: 'Delete'}))) return;
+        await schedules.remove(item.id); announce('Schedule deleted.'); $('team-schedule-prompt').focus();
+      }), {'aria-label': `Delete schedule: ${item.prompt.slice(0, 60)}`});
+      return el('li', {'data-id': item.id, 'data-enabled': String(item.enabled), 'data-error': String(/^error/.test(item.lastResult))},
+        el('div', {class: 'schedule-main'},
+          el('p', {class: 'schedule-prompt', text: item.prompt}),
+          el('p', {class: 'schedule-meta', text: `${item.account} · ${item.when} · ${status}`}),
+          el('p', {class: 'schedule-result', text: result})),
+        el('div', {class: 'schedule-actions'}, run, toggle, del));
+    }));
+    $('team-schedules-empty').hidden = scheduleItems.length > 0;
+    if (focusId) ([...list.querySelectorAll(`[data-id="${focusId}"] button`)].find(b => b.textContent === focusLabel) || list.querySelector(`[data-id="${focusId}"] button`))?.focus();
+  }
+  function syncRepeat() {
+    const r = $('team-schedule-repeat').value;
+    $('team-schedule-time').hidden = r !== 'daily';
+    $('team-schedule-minutes').hidden = $('team-schedule-minutes-unit').hidden = r !== 'interval';
+    $('team-schedule-at').hidden = r !== 'once';
+  }
+  $('team-schedule-repeat').addEventListener('change', syncRepeat);
+  $('team-schedules-open').addEventListener('click', async () => {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    const pick = $('team-schedule-account');
+    const builders = accounts.filter(a => statuses.get(a.name)?.signedIn !== false);
+    pick.replaceChildren(...builders.map(a => el('option', {value: a.name, text: `${a.name} · ${meta.labels[a.role] || a.role}`})));
+    const at = new Date(Date.now() + 60 * 60000); at.setSeconds(0, 0);
+    $('team-schedule-at').value = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    $('team-schedules-error').hidden = true;
+    syncRepeat();
+    renderSchedules(await schedules.list().catch(() => []));
+    $('team-schedules').dataset.back = '';
+    $('team-schedules').showModal();
+    (builders.length ? $('team-schedule-prompt') : $('team-schedules-close')).focus();
+    if (!builders.length) { $('team-schedules-error').textContent = 'Add a signed-in account first.'; $('team-schedules-error').hidden = false; }
+  });
+  $('team-schedules-close').addEventListener('click', () => { $('team-schedules').close(); $('team-schedules-open').focus(); });
+  $('team-schedules').addEventListener('cancel', event => { event.preventDefault(); $('team-schedules').close(); $('team-schedules-open').focus(); });
+  $('team-schedules-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const repeat = $('team-schedule-repeat').value;
+    try {
+      await schedules.add({account: $('team-schedule-account').value, prompt: $('team-schedule-prompt').value, repeat,
+        time: $('team-schedule-time').value, minutes: Number($('team-schedule-minutes').value), at: new Date($('team-schedule-at').value).getTime()});
+      $('team-schedule-prompt').value = ''; $('team-schedules-error').hidden = true;
+      announce('Schedule added.');
+      $('team-schedule-prompt').focus();
+    } catch (error) { $('team-schedules-error').textContent = clean(error); $('team-schedules-error').hidden = false; }
+  });
+  schedules.list().then(renderSchedules).catch(() => {});
 
   // ------------------------------------------------------------ worktrees --
   async function showWorktree(s) {

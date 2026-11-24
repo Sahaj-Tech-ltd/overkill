@@ -18,6 +18,7 @@ const {saveImage} = require('./attachments.cjs');
 const {searchFiles} = require('./file-search.cjs');
 const {Terminals} = require('./terminal.cjs');
 const {Worktrees} = require('./worktrees.cjs');
+const {Scheduler} = require('./scheduler.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -28,7 +29,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals;
+let hub, browserPane, attachmentsDir, terminals, scheduler;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -146,6 +147,33 @@ else {
       kill: id => terminals.kill(termId(id)), remove: id => terminals.remove(termId(id)),
     };
     for (const [name, fn] of Object.entries(terminalCalls)) register(`desktop:terminal:${name}`, fn);
+    // Scheduled prompts go to the account's open session in that workspace, or a new one.
+    scheduler = new Scheduler({file: path.join(home, 'schedules.json')});
+    scheduler.on('change', items => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'schedules', items}); });
+    scheduler.on('fire', async item => {
+      if (!(await fs.stat(item.workspace).catch(() => null))?.isDirectory()) throw new Error('The workspace folder is gone.');
+      const same = s => s.account.name === item.account && s.status !== 'closed' && !s.worktree && path.resolve(s.workspace) === path.resolve(item.workspace);
+      let id = [...hub.sessions.values()].find(same)?.id;
+      if (!id) id = (await hub.startSession({name: item.account, workspace: item.workspace})).id;
+      const r = await hub.send({session: id, text: item.prompt});
+      if (Notification.isSupported() && window && !window.isDestroyed() && !window.isFocused()) {
+        const note = new Notification({title: `Scheduled prompt sent to ${item.account}`, body: item.prompt.replace(/\s+/g, ' ').slice(0, 160), silent: true});
+        note.on('click', () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); window.webContents.send('desktop:hub-event', {type: 'focus_session', session: id}); } });
+        note.show();
+      }
+      return {text: r.queued ? 'queued behind the current answer' : 'sent'};
+    });
+    await scheduler.load();
+    scheduler.start();
+    const scheduleId = id => { if (typeof id !== 'string' || !/^s[0-9a-f]{12}$/.test(id)) throw new Error('Unknown schedule.'); return id; };
+    const scheduleCalls = {
+      list: () => scheduler.list(),
+      add: input => scheduler.add({account: input?.account, prompt: input?.prompt, repeat: input?.repeat, at: input?.at, minutes: input?.minutes, time: input?.time, workspace}),
+      remove: id => scheduler.remove(scheduleId(id)),
+      enable: input => scheduler.setEnabled(scheduleId(input?.id), input?.enabled === true),
+      run: id => scheduler.runNow(scheduleId(id)),
+    };
+    for (const [name, fn] of Object.entries(scheduleCalls)) register(`desktop:schedule:${name}`, fn);
     // The workspace's agent rules files. Only these names, only the workspace root, never through a link.
     const RULES = ['CLAUDE.md', 'AGENTS.md'];
     const rulesPath = async name => {
@@ -311,6 +339,7 @@ else {
     if (quitting) return;
     quitting = true;
     cancelCanvasSnapshots();
+    scheduler?.stop();
     Promise.all([Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }
