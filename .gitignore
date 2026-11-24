@@ -65,3 +65,5 @@ research/
 
 # Generated local research catalogues are not application release sources.
 /docs/harness-research/
+# The overkill.my pages are source, not generated reports.
+!website/*.html
