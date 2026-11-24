@@ -1244,6 +1244,7 @@
     const s = sessions.get(e.session);
     if (!s) return;
     const who = s.info.account;
+    if (compare) compareEvent(s, e);
     switch (e.kind) {
       case 'message': {
         s.bubble = null;
@@ -1455,6 +1456,77 @@
     } catch (error) { rulesError(error); }
   });
 
+  // ---------------------------------------------------- ask and compare --
+  // One prompt to several sessions; each answer fills a column as it lands.
+  let compare = null, compareBack = null;
+  function compareColumns() {
+    $('team-compare-results').replaceChildren(...(compare ? [...compare.entries.values()].map(c => {
+      const body = c.text ? md.render(c.text, {onCopy: copyText}) : el('p', {class: 'compare-wait', text: c.error ? c.error : c.sent ? 'Working…' : 'Waiting for its current answer to finish…'});
+      const copy = c.text ? button('Copy', 'subtle', () => copyText(c.text).then(() => announce(`Copied ${c.account}’s answer.`)).catch(showError), {'aria-label': `Copy ${c.account}’s answer`}) : null;
+      const open = button('Open session', 'subtle', () => { $('team-compare').close(); select(c.session, true); }, {'aria-label': `Open ${c.account}’s session`});
+      return el('section', {class: 'compare-col', 'data-provider': c.provider, 'data-state': c.error ? 'error' : c.text ? 'done' : 'working', 'aria-label': `${c.account} answer`},
+        el('header', {}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('strong', {text: c.account}), el('span', {class: 'compare-meta', text: `${PROVIDER[c.provider]}${c.ms ? ` · ${(c.ms / 1000).toFixed(1)}s` : ''}`}), el('span', {class: 'spacer'}), copy, open),
+        el('div', {class: 'compare-body'}, body));
+    }) : []));
+    $('team-compare-results').classList.toggle('has-results', !!compare);
+  }
+  function compareEvent(s, e) {
+    const c = compare?.entries.get(s.info.id);
+    if (!c || c.text || c.error) return;
+    if (e.kind === 'message' && e.role === 'user' && e.text === compare.prompt) { c.sent = true; c.started = Date.now(); compareColumns(); }
+    else if (e.kind === 'turn_end' && c.sent) {
+      if (e.ok) c.text = e.text || '(no text)'; else c.error = e.error || 'The answer did not finish.';
+      c.ms = Date.now() - c.started;
+      compareColumns();
+      const left = [...compare.entries.values()].filter(x => !x.text && !x.error).length;
+      announce(left ? `${s.info.account} answered. Waiting for ${left} more.` : 'All answers are in.');
+    }
+  }
+  function openCompare() {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    compareBack = document.activeElement;
+    const ready = accounts.filter(a => statuses.get(a.name)?.signedIn);
+    $('team-compare-accounts').replaceChildren(...(ready.length ? ready.map(a => {
+      const id = `compare-acct-${a.name}`, live = liveSession(a.name);
+      return el('label', {class: 'compare-acct', for: id}, el('input', {type: 'checkbox', id, value: a.name, checked: true}),
+        el('span', {class: 'chip-dot', 'data-provider': a.provider, 'aria-hidden': 'true'}), el('span', {text: a.name}),
+        el('small', {text: ` ${PROVIDER[a.provider]} · ${live ? 'open session' : 'new session'}`}));
+    }) : [el('p', {class: 'side-empty', text: 'Sign in at least one account first.'})]));
+    $('team-compare-error').hidden = true;
+    compareColumns();
+    $('team-compare').showModal();
+    $('team-compare-prompt').focus();
+  }
+  const closeCompare = () => { $('team-compare').close(); (compareBack?.isConnected ? compareBack : $('team-compare-open')).focus(); };
+  $('team-compare-open').addEventListener('click', openCompare);
+  $('team-compare-close').addEventListener('click', closeCompare);
+  $('team-compare').addEventListener('cancel', event => { event.preventDefault(); closeCompare(); });
+  $('team-compare-prompt').addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('team-compare-form').requestSubmit(); } });
+  $('team-compare-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const prompt = $('team-compare-prompt').value.trim();
+    const names = [...$('team-compare-accounts').querySelectorAll('input:checked')].map(i => i.value);
+    const fail = message => { $('team-compare-error').textContent = message; $('team-compare-error').hidden = false; };
+    if (!prompt) { fail('Write the prompt to send.'); $('team-compare-prompt').focus(); return; }
+    if (names.length < 2) { fail('Pick at least two accounts to compare.'); return; }
+    $('team-compare-error').hidden = true;
+    $('team-compare-ask').disabled = true; $('team-compare-ask').textContent = 'Asking…';
+    compare = {prompt, entries: new Map()};
+    try {
+      for (const name of names) {
+        let live = liveSession(name);
+        if (!live) { const info = await hub.start({name}); live = ensureSession(info); }
+        const account = accounts.find(a => a.name === name);
+        compare.entries.set(live.info.id, {session: live.info.id, account: name, provider: account?.provider || live.info.provider, text: '', error: '', sent: false});
+      }
+      compareColumns();
+      await Promise.all([...compare.entries.values()].map(c => hub.send({session: c.session, text: prompt}).catch(error => { c.error = clean(error); })));
+      compareColumns();
+      announce(`Asked ${names.length} agents.`);
+    } catch (error) { fail(clean(error)); }
+    finally { $('team-compare-ask').disabled = false; $('team-compare-ask').textContent = 'Ask'; }
+  });
+
   // ------------------------------------------------------ approval rules --
   function renderRules(s, rules) {
     s.rules = rules || [];
@@ -1510,7 +1582,7 @@
     if (!s.statsChip || !stats) return;
     s.stats = stats;
     const tokens = stats.input + stats.output + stats.cacheRead + (stats.cacheWrite || 0);
-    s.statsChip.hidden = !stats.turns;
+    s.statsChip.hidden = !stats.turns || (!tokens && !stats.costUsd);
     s.statsChip.textContent = s.info.provider === 'claude' ? `${fmtCost(stats.costUsd)} · ${fmtTokens(tokens)} tokens` : `${fmtTokens(tokens)} tokens`;
     s.statsChip.setAttribute('aria-label', `${stats.turns} turn${stats.turns === 1 ? '' : 's'}, ${fmtTokens(tokens)} tokens${s.info.provider === 'claude' ? `, ${fmtCost(stats.costUsd)} equivalent` : ''}. Show usage and cost.`);
   }
@@ -1626,6 +1698,7 @@
     add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
+    add('Panels', 'Ask several agents and compare', () => openCompare());
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');
     add('Panels', 'Search history', () => $('team-history-search').focus());

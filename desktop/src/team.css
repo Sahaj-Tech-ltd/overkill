@@ -716,3 +716,27 @@ table.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; m
 #team-panels.split .context-chips .chip-folder:not(.chip-worktree) { display: none; }
 #team-panels.split .composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 #team-panels.split .pick { max-width: 9.5em; }
+
+/* Ask and compare */
+dialog.compare-dialog { width: min(1200px, 96vw); max-height: 92vh; overflow: auto; }
+.compare-pick { border: 0; padding: 0; margin: 0 0 8px; }
+.compare-pick legend { font-size: 12.5px; color: #a8a8a8; margin-bottom: 4px; }
+#team-compare-accounts { display: flex; flex-wrap: wrap; gap: 6px; }
+.compare-acct { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #383838; border-radius: 999px; font-size: 13px; cursor: pointer; }
+.compare-acct small { color: #8a8a8a; font-size: 11.5px; }
+.compare-acct .chip-dot, .compare-col .chip-dot { width: 8px; height: 8px; border-radius: 50%; background: #e0a184; }
+.compare-acct .chip-dot[data-provider=codex], .compare-col[data-provider=codex] .chip-dot { background: #8fb2e8; }
+#team-compare-prompt { width: 100%; box-sizing: border-box; background: #141414; border: 1px solid #383838; border-radius: 10px; color: #ececec; padding: 9px 11px; font: 13.5px system-ui, sans-serif; resize: vertical; }
+.compare-results.has-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-top: 12px; }
+.compare-col { border: 1px solid #2e2e2e; border-radius: 12px; background: #181818; display: flex; flex-direction: column; min-width: 0; }
+.compare-col[data-state=error] { border-color: #5a3330; }
+.compare-col header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #2a2a2a; font-size: 13px; }
+.compare-col header .spacer { flex: 1; }
+.compare-col header button.subtle { background: transparent; border: 1px solid #383838; color: #d0d0d0; border-radius: 999px; padding: 2px 9px; font-size: 12px; }
+.compare-meta { color: #8a8a8a; font-size: 12px; }
+.compare-body { padding: 10px 14px; font-size: 13.5px; line-height: 1.55; overflow: auto; max-height: 55vh; }
+.compare-wait { color: #9a9a9a; }
+.compare-col[data-state=error] .compare-wait { color: #f08a80; }
+#team-compare .compare-acct { white-space: nowrap; margin: 0; }
+#team-compare .compare-acct input { margin: 0; width: auto; height: auto; flex: 0 0 auto; }
+#team-compare .compare-acct small { white-space: nowrap; }
