@@ -1216,7 +1216,8 @@
   function answerEntry(s, who, text) {
     const b = {node: el('div', {class: 'answer'}), text};
     const copy = button('Copy', 'entry-action', () => copyText(b.text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }).catch(showError), {'aria-label': 'Copy this answer', title: 'Copy this answer as Markdown'});
-    entry(s, 'assistant', who, b.node, el('div', {class: 'entry-actions'}, copy));
+    const send = button('Send to…', 'entry-action', () => openHandoff(s, b.text), {'aria-label': 'Send this answer to another session', 'aria-haspopup': 'dialog'});
+    entry(s, 'assistant', who, b.node, el('div', {class: 'entry-actions'}, copy, send));
     return b;
   }
   // A plain record of the conversation, for export.
@@ -1356,6 +1357,7 @@
       }
       case 'turn_end': {
         if (folder) setTimeout(() => refreshGit().catch(() => {}), 500);
+        if (e.ok && e.text) s.lastAnswerText = e.text;
         s.bubble = null; endThinking(s); s.planCard = null;
         if (!e.ok && (e.error || '') !== s.lastError) entry(s, 'error', 'Problem', el('p', {text: e.error || 'The answer did not finish.'}));
         s.lastError = '';
@@ -1455,6 +1457,36 @@
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
   });
+
+  // ------------------------------------------------------------- hand-off --
+  let handoffBack = null;
+  function handOff(from, text, target) {
+    const quoted = text.trim().split('\n').map(l => `> ${l}`).join('\n');
+    const block = `${from.info.account} (${PROVIDER[from.info.provider]}) wrote:\n\n${quoted}\n\n`;
+    target.textarea.value = target.textarea.value.trim() ? `${target.textarea.value.trimEnd()}\n\n${block}` : block;
+    select(target.info.id, false);
+    target.textarea.focus(); target.textarea.setSelectionRange(target.textarea.value.length, target.textarea.value.length);
+    target.textarea.dispatchEvent(new Event('input'));
+    announce(`${from.info.account}’s answer is in ${target.info.account}’s message box. Add what to do with it, then send.`);
+  }
+  function openHandoff(from, text) {
+    if (!text?.trim()) { showError('That answer is empty.'); return; }
+    handoffBack = document.activeElement;
+    const targets = [...sessions.values()].filter(x => x.info.id !== from.info.id && x.info.status !== 'closed');
+    const startable = accounts.filter(a => statuses.get(a.name)?.signedIn && !liveSession(a.name));
+    const close = () => $('team-handoff').close();
+    $('team-handoff-list').replaceChildren(
+      ...targets.map(t => el('li', {}, button(`${t.info.account} · ${roleLabel(t.info)}`, 'handoff-target', () => { close(); handOff(from, text, t); }, {'data-provider': t.info.provider}))),
+      ...startable.map(a => el('li', {}, button(`New session as ${a.name} · ${meta.labels[a.role] || a.role}`, 'handoff-target', async () => {
+        close();
+        await attempt(async () => { const info = await hub.start({name: a.name}); handOff(from, text, ensureSession(info)); });
+      }, {'data-provider': a.provider}))));
+    if (!targets.length && !startable.length) $('team-handoff-list').append(el('li', {class: 'side-empty', text: 'No other session or signed-in account to send to.'}));
+    $('team-handoff').showModal();
+    ($('team-handoff-list').querySelector('button') || $('team-handoff-close')).focus();
+  }
+  $('team-handoff-close').addEventListener('click', () => { $('team-handoff').close(); handoffBack?.focus?.(); });
+  $('team-handoff').addEventListener('cancel', event => { event.preventDefault(); $('team-handoff').close(); handoffBack?.focus?.(); });
 
   // ---------------------------------------------------- ask and compare --
   // One prompt to several sessions; each answer fills a column as it lands.
@@ -1699,6 +1731,7 @@
     add('Panels', 'Saved prompts', () => openPrompts());
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
+    if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');
     add('Panels', 'Search history', () => $('team-history-search').focus());

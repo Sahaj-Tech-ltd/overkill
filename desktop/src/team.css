@@ -740,3 +740,11 @@ dialog.compare-dialog { width: min(1200px, 96vw); max-height: 92vh; overflow: au
 #team-compare .compare-acct { white-space: nowrap; margin: 0; }
 #team-compare .compare-acct input { margin: 0; width: auto; height: auto; flex: 0 0 auto; }
 #team-compare .compare-acct small { white-space: nowrap; }
+
+/* Hand-off */
+dialog.handoff-dialog { width: min(460px, 92vw); background: #1c1c1c; border: 1px solid #383838; color: #ececec; }
+.handoff-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.handoff-list button.handoff-target { width: 100%; text-align: left; background: #232323; border: 1px solid #333; border-radius: 9px; padding: 9px 12px; color: #ececec; font-size: 13.5px; }
+.handoff-list button.handoff-target:hover, .handoff-list button.handoff-target:focus-visible { background: #2d2d2d; }
+.handoff-list button.handoff-target::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e0a184; margin-right: 9px; }
+.handoff-list button.handoff-target[data-provider=codex]::before { background: #8fb2e8; }

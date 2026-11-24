@@ -210,6 +210,12 @@
     </form>
     <div id="team-compare-results" class="compare-results" aria-live="polite"></div>
   </dialog>
+  <dialog id="team-handoff" class="handoff-dialog" aria-labelledby="team-handoff-title">
+    <h2 id="team-handoff-title">Send this answer to…</h2>
+    <p class="dialog-help">It is quoted into that session’s message box, so you can add what you want done with it before sending.</p>
+    <ul id="team-handoff-list" class="handoff-list"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-handoff-close" type="button">Cancel</button></div>
+  </dialog>
   <dialog id="team-usage" class="wide-dialog" aria-labelledby="team-usage-title" aria-describedby="team-usage-help">
     <h2 id="team-usage-title">Usage and cost</h2>
     <p id="team-usage-help" class="dialog-help">Tokens and cost as the CLIs report them. Claude Code reports a cost; on a subscription it is what the same use would cost through the API, not a charge. Codex reports tokens only.</p>
