@@ -437,3 +437,16 @@ test('codex command approvals round-trip through the app', async t => {
   const end = await waitFor(sessionEvent('turn_end'), 'codex turn end');
   assert.equal(end.event.text, 'skipped');
 });
+
+test('one-shot answers come from a signed-in Claude Code account', async t => {
+  const {hub, root} = setup(t);
+  await assert.rejects(hub.oneShot({prompt: 'x'}), /signed-in Claude Code account/);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await assert.rejects(hub.oneShot({prompt: 'x'}), /signed-in/, 'signed-out accounts are skipped');
+  const lead = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === 'lead');
+  fs.mkdirSync(lead.config_dir, {recursive: true});
+  fs.writeFileSync(path.join(lead.config_dir, 'signed-in'), '');
+  const r = await hub.oneShot({prompt: 'Write a commit message', input: 'diff --git a/src/app.js b/src/app.js\n+++ b/src/app.js\n+x'});
+  assert.deepEqual(r, {text: 'Update src/app.js', account: 'lead'});
+  await assert.rejects(hub.oneShot({prompt: ''}), /Nothing to ask/);
+});

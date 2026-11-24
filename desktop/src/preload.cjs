@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:browser-event', listener);
       return () => ipcRenderer.removeListener('desktop:browser-event', listener);
     }]]))),
+  git: Object.freeze(Object.fromEntries(['status', 'diff', 'discard', 'commit', 'pull', 'push', 'pr', 'draftMessage'].map(name => [name, input => ipcRenderer.invoke(`desktop:git:${name}`, input)]))),
   schedules: Object.freeze(Object.fromEntries(['list', 'add', 'remove', 'enable', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:schedule:${name}`, input)]))),
   terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:terminal:${name}`, input)]).concat([['onEvent', callback => {

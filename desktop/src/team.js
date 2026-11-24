@@ -75,8 +75,9 @@
     label.textContent = folder ? folderName() : 'Choose workspace';
     $('team-pick-workspace').title = folder ? `${folder}\nChoose a different folder` : '';
     $('team-pick-workspace').dataset.empty = String(!folder);
-    for (const chip of document.querySelectorAll('.chip-folder')) chip.lastChild.textContent = folder ? folderName() : 'No folder';
+    for (const chip of document.querySelectorAll('.chip-folder:not(.chip-worktree)')) chip.lastChild.textContent = folder ? folderName() : 'No folder';
     renderSteps();
+    if (folder) setTimeout(() => refreshGit().catch(() => {}), 0);
     return folder;
   }
   async function refreshAll() {
@@ -1312,6 +1313,7 @@
         break;
       }
       case 'turn_end': {
+        if (folder) setTimeout(() => refreshGit().catch(() => {}), 500);
         s.bubble = null; endThinking(s); s.planCard = null;
         if (!e.ok && (e.error || '') !== s.lastError) entry(s, 'error', 'Problem', el('p', {text: e.error || 'The answer did not finish.'}));
         s.lastError = '';
@@ -1329,8 +1331,7 @@
       case 'queue': renderQueue(s, e.items); break;
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
-      case 'mcp': renderMcp(s, e.servers); break;
-      case 'status': {
+      case 'mcp': renderMcp(s, e.servers); break;      case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
         break;
@@ -1408,6 +1409,115 @@
       await window.overkill.writeRules({name: other, text: $('team-rules-text').value});
       announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
     } catch (error) { rulesError(error); }
+  });
+
+  // ------------------------------------------------------- source control --
+  const gitApi = window.overkill.git;
+  let gitState = null, gitTarget = null, gitDiffShown = null;
+  const gitInput = (extra = {}) => ({...(gitTarget ? {session: gitTarget} : {}), ...extra});
+  function gitError(error) { $('team-git-error').textContent = error ? clean(error) : ''; $('team-git-error').hidden = !error; }
+  async function gitBusy(button, label, fn) {
+    const old = button.textContent; button.disabled = true; button.textContent = label; gitError('');
+    try { return await fn(); } catch (error) { gitError(error); return undefined; } finally { button.disabled = false; button.textContent = old; }
+  }
+  async function refreshGit() {
+    const st = await gitApi.status(gitInput()).catch(error => { gitError(error); return null; });
+    if (!st) return;
+    gitState = st;
+    $('team-git-count').hidden = !st.repo || !st.files?.length; $('team-git-count').textContent = String(st.files?.length || 0);
+    if (!$('team-git').open) return;
+    if (!st.repo) {
+      $('team-git-branch').textContent = ''; $('team-git-where').textContent = 'This workspace is not a Git repository. Run git init in the terminal to start tracking changes.';
+      $('team-git-files').replaceChildren(); $('team-git-recent').replaceChildren(); $('team-git-clean').hidden = true; $('team-git-commit').hidden = true;
+      for (const id of ['team-git-pull', 'team-git-push', 'team-git-pr-open']) $(id).disabled = true;
+      return;
+    }
+    $('team-git-commit').hidden = false;
+    const sync = st.upstream ? `${st.upstream}${st.ahead ? ` · ${st.ahead} to push` : ''}${st.behind ? ` · ${st.behind} to pull` : ''}${!st.ahead && !st.behind ? ' · up to date' : ''}` : 'not pushed yet';
+    $('team-git-branch').textContent = `${st.detached ? 'detached HEAD' : st.branch} · ${sync}`;
+    $('team-git-where').textContent = `${st.root}${gitTarget ? ' (this session’s worktree)' : ''}${st.remote ? ` · origin ${st.remote}` : ' · no remote'}`;
+    $('team-git-pull').disabled = !st.upstream;
+    $('team-git-push').disabled = st.detached || !st.remote || (!!st.upstream && !st.ahead);
+    $('team-git-pr-open').disabled = !st.upstream || st.ahead > 0;
+    $('team-git-pr-open').title = $('team-git-pr-open').disabled ? 'Push the branch first' : 'Open a pull request with the GitHub CLI';
+    $('team-git-clean').hidden = st.files.length > 0;
+    $('team-git-commit-btn').disabled = !st.files.length;
+    $('team-git-draft').disabled = !st.files.length;
+    $('team-git-files').replaceChildren(...st.files.map(f => {
+      const [letter, label] = CHANGE[f.status] || ['!', 'Conflict'];
+      const open = button('', 'change-file', () => showGitDiff(f.path), {title: `Show the diff of ${f.path}`, 'aria-expanded': String(gitDiffShown === f.path)});
+      open.append(el('span', {class: 'change-badge', 'data-status': f.status, 'aria-hidden': 'true', text: letter}), el('span', {class: 'sr-only', text: `${label}: `}), el('span', {class: 'change-path', text: f.path}));
+      const discard = button('Discard', 'subtle', async () => {
+        $('team-git').close();
+        const ok = await confirmDialog({title: `Discard changes to ${f.path}?`, body: f.untracked || f.status === 'added' ? 'This new file will be deleted. This cannot be undone.' : 'The file goes back to the last commit. This cannot be undone.', ok: 'Discard'});
+        $('team-git').showModal();
+        if (!ok) return;
+        try { await gitApi.discard(gitInput({path: f.path})); $('team-git-status').textContent = `Discarded ${f.path}.`; if (gitDiffShown === f.path) { gitDiffShown = null; $('team-git-diff').hidden = true; } await refreshGit(); } catch (error) { gitError(error); }
+      }, {'aria-label': `Discard changes to ${f.path}`});
+      return el('li', {}, open, discard);
+    }));
+    $('team-git-recent').replaceChildren(...(st.recent || []).map(c => el('li', {}, el('code', {text: c.hash}), el('span', {text: c.subject}), el('span', {class: 'git-when', text: c.when}))));
+  }
+  async function showGitDiff(file) {
+    const box = $('team-git-diff');
+    if (gitDiffShown === file) { gitDiffShown = null; box.hidden = true; await refreshGit(); return; }
+    gitDiffShown = file; box.hidden = false; box.replaceChildren(el('p', {class: 'diff-loading', text: 'Loading diff…'}));
+    try {
+      const patch = await gitApi.diff(gitInput({path: file}));
+      if (gitDiffShown !== file) return;
+      box.replaceChildren(renderDiff(patch.text, gitTarget || selected ? comment => { const s = sessions.get(gitTarget || selected); if (s) addReviewComment(s, comment); } : null));
+    } catch (error) { gitError(error); box.hidden = true; gitDiffShown = null; }
+    for (const b of $('team-git-files').querySelectorAll('.change-file')) b.setAttribute('aria-expanded', String(b.title === `Show the diff of ${gitDiffShown}`));
+  }
+  $('team-git-open').addEventListener('click', async () => {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    const s = sessions.get(selected);
+    gitTarget = s?.info.worktree && s.info.status !== 'closed' ? s.info.id : null;
+    gitDiffShown = null; $('team-git-diff').hidden = true; $('team-git-pr').hidden = true; gitError('');
+    $('team-git').showModal();
+    await refreshGit();
+    (gitState?.files?.length ? $('team-git-message') : $('team-git-close')).focus();
+  });
+  const closeGit = () => { $('team-git').close(); $('team-git-open').focus(); };
+  $('team-git-close').addEventListener('click', closeGit);
+  $('team-git').addEventListener('cancel', event => { event.preventDefault(); closeGit(); });
+  $('team-git-refresh').addEventListener('click', () => refreshGit());
+  $('team-git-draft').addEventListener('click', event => gitBusy(event.currentTarget, 'Writing…', async () => {
+    const r = await gitApi.draftMessage(gitInput());
+    $('team-git-message').value = r.text; $('team-git-message').focus();
+    $('team-git-status').textContent = `Commit message drafted by ${r.account}. Edit it, then commit.`;
+  }));
+  $('team-git-commit').addEventListener('submit', event => {
+    event.preventDefault();
+    gitBusy($('team-git-commit-btn'), 'Committing…', async () => {
+      const r = await gitApi.commit(gitInput({message: $('team-git-message').value}));
+      $('team-git-message').value = ''; $('team-git-status').textContent = `Committed ${r.hash}.`; gitDiffShown = null; $('team-git-diff').hidden = true;
+      await refreshGit();
+    });
+  });
+  $('team-git-pull').addEventListener('click', event => gitBusy(event.currentTarget, 'Pulling…', async () => { const r = await gitApi.pull(gitInput()); $('team-git-status').textContent = `Pulled. ${r.output}`; await refreshGit(); }));
+  $('team-git-push').addEventListener('click', event => gitBusy(event.currentTarget, 'Pushing…', async () => {
+    const r = await gitApi.push(gitInput());
+    $('team-git-status').textContent = `Pushed ${r.branch}.`; await refreshGit();
+  }));
+  $('team-git-pr-open').addEventListener('click', () => {
+    const form = $('team-git-pr');
+    form.hidden = !form.hidden;
+    if (form.hidden) return;
+    const recent = gitState?.recent || [];
+    if (!$('team-git-pr-title').value) $('team-git-pr-title').value = recent[0]?.subject || gitState?.branch || '';
+    if (!$('team-git-pr-body').value) $('team-git-pr-body').value = recent.slice(0, 5).map(c => `- ${c.subject}`).join('\n');
+    $('team-git-pr-title').focus();
+  });
+  $('team-git-pr-cancel').addEventListener('click', () => { $('team-git-pr').hidden = true; $('team-git-pr-open').focus(); });
+  $('team-git-pr').addEventListener('submit', event => {
+    event.preventDefault();
+    gitBusy(event.submitter || $('team-git-pr').querySelector('[type=submit]'), 'Creating…', async () => {
+      const r = await gitApi.pr(gitInput({title: $('team-git-pr-title').value, body: $('team-git-pr-body').value, draft: $('team-git-pr-draft').checked}));
+      $('team-git-pr').hidden = true; $('team-git-pr-title').value = ''; $('team-git-pr-body').value = '';
+      $('team-git-status').textContent = 'Pull request created.';
+      if (r.url) { closeGit(); openInBrowser(r.url); }
+    });
   });
 
   // ------------------------------------------------------------ schedules --

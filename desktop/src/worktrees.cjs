@@ -8,12 +8,14 @@ const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 
-function git(cwd, args, {allowFail = false, timeout = 60000} = {}) {
+function git(cwd, args, {allowFail = false, timeout = 60000, input} = {}) {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-c', 'core.quotepath=off', ...args], {cwd, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'}}, (error, stdout, stderr) => {
+    const child = execFile('git', ['-c', 'core.quotepath=off', ...args], {cwd, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'}}, (error, stdout, stderr) => {
       if (error && !allowFail) return reject(new Error((stderr || error.message).trim().split('\n').slice(-3).join(' ')));
       resolve({ok: !error, code: error ? error.code : 0, stdout: String(stdout), stderr: String(stderr)});
     });
+    child.stdin.on('error', () => {});
+    if (input !== undefined) child.stdin.end(input); else child.stdin.end();
   });
 }
 // The person's own Git identity; a neutral fallback only when none is set.
@@ -90,4 +92,4 @@ class Worktrees {
   }
 }
 
-module.exports = {Worktrees, git};
+module.exports = {Worktrees, git, identity};

@@ -39,6 +39,7 @@
       <button id="team-pick-workspace" type="button" class="side-item folder-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
       <button id="team-browser-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 12h17M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg><span>Browser</span></button>
       <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
+      <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
       <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
       <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
       <section class="side-section" aria-labelledby="team-sessions-heading">
@@ -169,6 +170,44 @@
         <button type="submit" id="team-rules-save" class="primary">Save</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="team-git" class="wide-dialog git-dialog" aria-labelledby="team-git-title">
+    <div class="git-head">
+      <h2 id="team-git-title">Source control</h2>
+      <span id="team-git-branch" class="git-branch"></span>
+      <span class="spacer"></span>
+      <button id="team-git-refresh" type="button" class="subtle" aria-label="Refresh">Refresh</button>
+      <button id="team-git-pull" type="button" class="subtle">Pull</button>
+      <button id="team-git-push" type="button" class="subtle">Push</button>
+      <button id="team-git-pr-open" type="button" class="subtle">Create pull request</button>
+    </div>
+    <p id="team-git-where" class="dialog-help"></p>
+    <ul id="team-git-files" class="git-files" aria-label="Changed files"></ul>
+    <p id="team-git-clean" class="side-empty" hidden>No uncommitted changes.</p>
+    <div id="team-git-diff" class="git-diff" hidden></div>
+    <form id="team-git-commit" class="git-commit">
+      <label for="team-git-message" class="sr-only">Commit message</label>
+      <textarea id="team-git-message" rows="3" maxlength="20000" placeholder="Commit message"></textarea>
+      <div class="dialog-actions">
+        <button id="team-git-draft" type="button">Write message</button>
+        <span class="spacer"></span>
+        <button type="submit" class="accent" id="team-git-commit-btn">Commit all</button>
+      </div>
+    </form>
+    <form id="team-git-pr" class="git-pr" hidden>
+      <h3>New pull request</h3>
+      <label for="team-git-pr-title">Title</label>
+      <input id="team-git-pr-title" type="text" maxlength="250">
+      <label for="team-git-pr-body">Description</label>
+      <textarea id="team-git-pr-body" rows="5"></textarea>
+      <label class="check"><input id="team-git-pr-draft" type="checkbox"> Draft</label>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-git-pr-cancel" type="button">Cancel</button><button type="submit" class="accent">Create pull request</button></div>
+    </form>
+    <h3 class="git-recent-title">Recent commits</h3>
+    <ul id="team-git-recent" class="git-recent"></ul>
+    <p id="team-git-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-git-status" class="sr-only" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-git-close" type="button">Close</button></div>
   </dialog>
   <dialog id="team-schedules" class="wide-dialog" aria-labelledby="team-schedules-title" aria-describedby="team-schedules-help">
     <h2 id="team-schedules-title">Scheduled prompts</h2>

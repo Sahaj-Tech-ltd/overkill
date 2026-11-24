@@ -19,6 +19,7 @@ const {searchFiles} = require('./file-search.cjs');
 const {Terminals} = require('./terminal.cjs');
 const {Worktrees} = require('./worktrees.cjs');
 const {Scheduler} = require('./scheduler.cjs');
+const {GitPanel} = require('./git-panel.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -174,6 +175,24 @@ else {
       run: id => scheduler.runNow(scheduleId(id)),
     };
     for (const [name, fn] of Object.entries(scheduleCalls)) register(`desktop:schedule:${name}`, fn);
+    // Source control for the workspace, or the selected session's worktree.
+    const gitPanel = new GitPanel();
+    const gitDir = input => input?.session ? hub.session(String(input.session)).workspace : workspace;
+    const gitCalls = {
+      status: input => gitPanel.status(gitDir(input)),
+      diff: input => gitPanel.diff(gitDir(input), typeof input?.path === 'string' ? input.path : undefined),
+      discard: input => gitPanel.discard(gitDir(input), input?.path),
+      commit: input => gitPanel.commit(gitDir(input), {message: input?.message}),
+      pull: input => gitPanel.pull(gitDir(input)),
+      push: input => gitPanel.push(gitDir(input)),
+      pr: input => gitPanel.createPr(gitDir(input), {title: input?.title, body: input?.body, draft: input?.draft === true}),
+      draftMessage: async input => {
+        const {text} = await gitPanel.diff(gitDir(input));
+        if (!text.trim()) throw new Error('There are no changes to describe.');
+        return hub.oneShot({prompt: 'Write a git commit message for the diff on stdin: a short imperative subject line (at most 72 characters), then a blank line and a few short lines on what changed and why if useful. Reply with only the message, no code fences.', input: text.slice(0, 120000)});
+      },
+    };
+    for (const [name, fn] of Object.entries(gitCalls)) register(`desktop:git:${name}`, fn);
     // The workspace's agent rules files. Only these names, only the workspace root, never through a link.
     const RULES = ['CLAUDE.md', 'AGENTS.md'];
     const rulesPath = async name => {

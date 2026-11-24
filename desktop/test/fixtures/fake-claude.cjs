@@ -16,6 +16,13 @@ if (args[0] === 'auth' && args[1] === 'login') {
   process.stdin.on('data', d => { buf += d; if (buf.includes('\n')) { if (buf.trim() === 'good-code') { fs.writeFileSync(path.join(dir, 'signed-in'), ''); process.exit(0); } console.log('Invalid code'); process.exit(1); } });
   return;
 }
+if (args[0] === '-p' && args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'text') {
+  let input = '';
+  process.stdin.on('data', d => { input += d; });
+  process.stdin.on('end', () => { process.stdout.write(`Update ${(/\+\+\+ b\/(\S+)/.exec(input) || [, 'files'])[1]}
+`); process.exit(0); });
+  return;
+}
 if (args.includes('--input-format')) {
   let buf = '', pendingTool = null;
   const settingsSeen = [];

@@ -948,6 +948,20 @@ class AgentHub extends EventEmitter {
     items.sort((a, b) => b.updatedAt - a.updatedAt);
     return {items: items.slice(0, 200), errors};
   }
+  // A quick one-off answer (no session, no tools) from a signed-in Claude Code
+  // account, e.g. to draft a commit message from a diff.
+  async oneShot({prompt, input = '', model = 'haiku', timeout = 90000} = {}) {
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw new Error('Nothing to ask.');
+    const accounts = (await this.store.list()).filter(a => a.provider === 'claude');
+    accounts.sort((a, b) => (b.role === 'main') - (a.role === 'main'));
+    for (const account of accounts) {
+      if (!(await this.status(account.name).catch(() => null))?.signedIn) continue;
+      const r = await run(this.binaries('claude'), ['-p', prompt, '--output-format', 'text', '--model', model, '--permission-mode', 'default'], accountEnv(account), {timeout, input: String(input).slice(0, 200000)});
+      if (r.code === 0 && r.stdout.trim()) return {text: r.stdout.trim(), account: account.name};
+      throw new Error(`${account.name} could not answer: ${tail(r.stderr || r.stdout, 300) || `exit ${r.code}`}`);
+    }
+    throw new Error('Add a signed-in Claude Code account first.');
+  }
   // Full-text search through Claude Code transcripts kept on this computer.
   // Codex threads are matched by title and preview in the app instead.
   async searchHistory(input) {
