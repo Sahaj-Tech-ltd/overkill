@@ -21,6 +21,8 @@
     send: 'M12 19V5M5.5 11.5L12 5l6.5 6.5',
     tool: 'M4 5.5h16v13H4zM8 10l3 2.2L8 14.4M13 15h3',
     close: 'M6 6l12 12M18 6L6 18',
+    clip: 'M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
+    file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4',
     image: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
     folder: 'M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z',
   };
@@ -543,11 +545,22 @@
     textarea.setAttribute('aria-controls', s.menu.id);
     s.attachments = [];
     s.attachRow = el('ul', {class: 'attachments', 'aria-label': 'Attachments', hidden: true});
+    const picker = el('input', {type: 'file', multiple: true, hidden: true, tabIndex: -1, 'aria-hidden': 'true'});
+    picker.addEventListener('change', () => { addFiles(s, [...picker.files]); picker.value = ''; });
+    const attach = button('', 'icon-btn attach-btn', () => picker.click(), {'aria-label': 'Attach images or files', title: 'Attach images or files (or paste / drop them here)'});
+    attach.append(icon('clip'));
+    s.attachButton = attach;
+    textarea.addEventListener('paste', event => {
+      const files = [...(event.clipboardData?.files || [])];
+      if (!files.length) return;
+      event.preventDefault();
+      addFiles(s, files);
+    });
     const form = el('form', {class: 'team-composer'},
-      s.attachRow,
+      picker, s.attachRow,
       el('label', {for: textarea.id, class: 'sr-only', text: `Message to ${s.info.account}`}), textarea,
       el('div', {class: 'composer-actions'},
-        el('div', {class: 'composer-controls'}, s.pickMode),
+        el('div', {class: 'composer-controls'}, attach, s.pickMode),
         el('span', {class: 'composer-hint', id: `team-hint-${id}`, text: s.info.provider === 'claude' ? 'Type / for commands · Enter to send' : 'Enter to send · Shift+Enter for a new line'}),
         s.pickModel, s.pickEffort, send));
     textarea.addEventListener('keydown', event => {
@@ -564,8 +577,13 @@
       const sent = s.attachments.slice();
       const pages = sent.filter(a => a.url).map(a => `- ${a.title ? `${a.title} — ` : ''}${a.url}`);
       if (pages.length) text += `\n\nAttached ${pages.length === 1 ? 'a screenshot' : 'screenshots'} of:\n${pages.join('\n')}`;
+      for (const a of sent.filter(a => a.kind === 'text')) {
+        const fence = '`'.repeat(Math.max(3, ...[...a.text.matchAll(/`{3,}/g)].map(m => m[0].length + 1)));
+        text += `\n\nAttached file \`${a.title}\`:\n${fence}\n${a.text.replace(/\n$/, '')}\n${fence}`;
+      }
+      if (text.length > 64000) { showError('The message with its attached files is over 64,000 characters. Remove a file or attach a shorter one.'); return; }
       attempt(async () => {
-        await hub.send({session: id, text, images: sent.map(a => a.path)});
+        await hub.send({session: id, text, images: sent.filter(a => a.path).map(a => a.path)});
         textarea.value = ''; s.attachments = s.attachments.filter(a => !sent.includes(a)); renderAttachments(s);
       });
     });
@@ -573,7 +591,7 @@
     const chips = el('div', {class: 'context-chips'},
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
-    return el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
+    const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
       el('div', {class: 'panel-top'},
         el('div', {class: 'panel-title'}, el('h2', {text: s.info.account}), el('span', {class: 'panel-role', text: roleLabel(s.info)}),
           el('span', {class: 'panel-conversation', hidden: true}),
@@ -581,6 +599,51 @@
         actions),
       s.log,
       el('div', {class: 'dock'}, s.approvalsBox, s.working, chips, s.menu, form));
+    // Drop images or files anywhere on the session.
+    let depth = 0;
+    const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
+    panel.addEventListener('dragenter', event => { if (!hasFiles(event)) return; event.preventDefault(); depth++; form.dataset.drop = 'true'; });
+    panel.addEventListener('dragover', event => { if (!hasFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; });
+    panel.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) delete form.dataset.drop; });
+    panel.addEventListener('drop', event => {
+      if (!hasFiles(event)) return;
+      event.preventDefault(); depth = 0; delete form.dataset.drop;
+      addFiles(s, [...event.dataTransfer.files]);
+    });
+    return panel;
+  }
+
+  // Images go to the CLI as images; text files are added to the message.
+  const TEXT_EXT = /\.(txt|md|markdown|json|jsonc|ya?ml|toml|ini|cfg|conf|env\.example|csv|tsv|log|xml|html?|css|scss|less|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|graphql|gql|proto|lua|r|dart|scala|ex|exs|erl|hs|ml|clj|el|vim|dockerfile|makefile|gradle|tf|hcl|diff|patch|svg)$/i;
+  const MAX_TEXT = 48 * 1024;
+  const sizeLabel = n => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  async function addFiles(s, files) {
+    if (!files.length) return;
+    if (s.info.status === 'closed') { showError('This session has ended. Start a new one to attach files.'); return; }
+    const added = [], problems = [];
+    for (const file of files) {
+      const name = file.name || 'pasted image';
+      try {
+        if (s.attachments.length + added.length >= 8) throw new Error('at most 8 attachments per message');
+        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+          if (file.size > 10 * 1024 * 1024) throw new Error('images must be under 10 MB');
+          const saved = await hub.saveImage({name, data: await file.arrayBuffer()});
+          added.push({kind: 'image', path: saved.path, title: saved.name, preview: saved.preview, detail: sizeLabel(saved.size)});
+        } else if (file.type.startsWith('text/') || /^application\/(json|xml|javascript|x-sh|sql|yaml|toml)/.test(file.type) || TEXT_EXT.test(name) || /^(Dockerfile|Makefile|\.\w+rc|\.gitignore|\.editorconfig)$/i.test(name)) {
+          if (file.size > MAX_TEXT) throw new Error(`text files are added to the message, so keep them under ${sizeLabel(MAX_TEXT)}`);
+          const text = await file.text();
+          if (text.includes('\u0000')) throw new Error('it looks like a binary file');
+          added.push({kind: 'text', title: name, text, detail: `${sizeLabel(file.size)} · text`});
+        } else if (file.type.startsWith('image/')) throw new Error('only PNG, JPEG, GIF and WebP images can be attached');
+        else throw new Error('only images and text files can be attached; put other files in the workspace and mention their path');
+      } catch (error) { problems.push(`${name}: ${clean(error).replace(/\.+$/, '')}`); }
+    }
+    if (added.length) {
+      s.attachments.push(...added); renderAttachments(s);
+      announce(`Attached ${added.map(a => a.title).join(', ')}.`);
+    }
+    showError(problems.length ? `Could not attach ${problems.join('; ')}.` : '');
+    s.textarea.focus();
   }
 
   function renderAttachments(s) {
@@ -590,9 +653,10 @@
         s.attachments.splice(i, 1); renderAttachments(s); s.textarea.focus(); announce(`Removed ${label}.`);
       }, {'aria-label': `Remove ${label}`, title: 'Remove'});
       remove.append(icon('close'));
-      return el('li', {class: 'attachment'},
-        a.preview ? el('img', {src: a.preview, alt: ''}) : null,
-        el('span', {class: 'attach-text'}, el('span', {class: 'attach-title', text: label}), a.url ? el('span', {class: 'attach-url', text: a.url}) : null),
+      const sub = a.url || a.detail;
+      return el('li', {class: 'attachment', 'data-kind': a.kind || 'image'},
+        a.preview ? el('img', {src: a.preview, alt: ''}) : el('span', {class: 'attach-icon', 'aria-hidden': 'true'}, icon(a.kind === 'text' ? 'file' : 'image')),
+        el('span', {class: 'attach-text'}, el('span', {class: 'attach-title', text: label}), sub ? el('span', {class: 'attach-url', text: sub}) : null),
         remove);
     }));
     s.attachRow.hidden = s.attachments.length === 0;
@@ -860,8 +924,19 @@
     if (!s) return;
     const who = s.info.account;
     switch (e.kind) {
-      case 'message': s.bubble = null; entry(s, 'user', 'You', el('pre', {text: e.text}),
-        e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null); break;
+      case 'message': {
+        s.bubble = null;
+        // Attached text files travel inside the message; show each collapsed.
+        const files = [], FILE = /\n\nAttached file `([^`\n]+)`:\n(`{3,})\n([\s\S]*?)\n\2(?=\n\nAttached file `|$)/g;
+        let text = e.text, first = -1, m;
+        while ((m = FILE.exec(e.text))) { if (first < 0) first = m.index; files.push({name: m[1], body: m[3]}); }
+        if (first >= 0) text = e.text.slice(0, first);
+        const extras = el('div', {class: 'sent-extras'},
+          ...files.map(f => el('details', {class: 'sent-file'}, el('summary', {}, icon('file'), el('span', {text: f.name}), el('span', {class: 'sent-file-size', text: ` · ${f.body.split('\n').length} lines`})), el('pre', {class: 'sent-file-body', text: f.body}))),
+          e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null);
+        entry(s, 'user', 'You', el('pre', {text}), extras.childNodes.length ? extras : null);
+        break;
+      }
       case 'text_delta': {
         endThinking(s);
         if (!s.bubble) { s.bubble = {node: el('div', {class: 'answer'}), text: ''}; entry(s, 'assistant', who, s.bubble.node); }

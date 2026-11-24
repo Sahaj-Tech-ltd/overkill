@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage} = require('electron');
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -14,6 +14,7 @@ const {validate: coordinationInput, methods: coordinationMethods} = require('./c
 const {profileDirectory} = require('./profile.cjs');
 const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
 const {Snapshots} = require('./snapshots.cjs');
+const {saveImage} = require('./attachments.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 try {
@@ -94,6 +95,11 @@ else {
       historyUpdate: input => hub.updateHistory({account: input?.account, id: input?.id, name: input?.name, archived: input?.archived}),
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
+      saveImage: input => saveImage(attachmentsDir, input, {preview: bytes => {
+        const image = nativeImage.createFromBuffer(bytes);
+        if (image.isEmpty()) return '';
+        return image.resize({width: Math.min(240, image.getSize().width)}).toDataURL();
+      }}),
       undoChanges: input => hub.undoChanges({id: input?.id, force: input?.force === true}),
       send: input => hub.send(input), interrupt: id => hub.interrupt(id), options: id => hub.sessionOptions(id), configure: input => hub.configure(input), decide: input => hub.decide(input), close: id => hub.closeSession(id),
       review: input => hub.review(input), findings: input => hub.sendFindings(input), autoReview: value => hub.setAutoReview(value),

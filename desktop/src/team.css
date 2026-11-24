@@ -445,3 +445,20 @@ body.team-open #workspace, body.team-open #workspace-path { display: none; }
 .dl-del { background: #3a1f1d; color: #f6c8c2; }
 .dl-hunk { color: #8fb2e8; background: #1d2431; }
 .diff-loading { margin: 0; padding: 10px 14px; font-size: 12.5px; color: var(--t-muted); }
+/* Composer attachments: button, drop target, file chips */
+.team-view .attach-btn { width: 28px; height: 28px; }
+.team-view .attach-btn .icon { width: 17px; height: 17px; }
+.team-composer[data-drop=true] { border-color: #8fb2e8; border-style: dashed; background: #1f2430; }
+.attach-icon { width: 38px; height: 38px; border-radius: 8px; background: #262626; display: grid; place-items: center; color: var(--t-soft); flex: 0 0 auto; }
+.attach-icon .icon { width: 18px; height: 18px; }
+.attachment[data-kind=text] { padding-right: 4px; }
+.team-entry.user { flex-direction: column; align-items: flex-end; }
+.sent-extras { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 6px; max-width: 78%; }
+.sent-extras .sent-images { margin: 0; }
+.sent-file { font-size: 12px; color: var(--t-muted); max-width: 100%; }
+.sent-file summary { cursor: pointer; display: flex; align-items: center; gap: 6px; justify-content: flex-end; list-style: none; border-radius: 6px; }
+.sent-file summary::-webkit-details-marker { display: none; }
+.sent-file summary:hover { color: var(--t-soft); }
+.sent-file summary:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 2px; }
+.sent-file summary .icon { width: 14px; height: 14px; }
+.team-entry.user .sent-file-body { margin-top: 6px; background: #1e1e1e; border: 1px solid var(--t-line); border-radius: 10px; padding: 8px 12px; font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; max-height: 320px; max-width: 100%; color: var(--t-soft); }
