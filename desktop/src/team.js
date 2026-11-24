@@ -517,6 +517,15 @@
       if (!lead) throw new Error('Start a lead builder session first.');
       await hub.findings({reviewer: id, lead: lead.info.id}); select(lead.info.id, true); announce('Findings sent to the lead.');
     })));
+    actions.append(
+      button('Fork', 'subtle', () => attempt(async () => {
+        const info = await hub.fork(id);
+        const copy = ensureSession(info);
+        copy.title = `${s.title || s.info.account} (fork)`; updatePanelTitle(copy);
+        select(info.id, true);
+        announce(`Forked into a new session as ${info.account}. The original is unchanged.`);
+      }), {title: 'Start a new session from a copy of this conversation', 'aria-label': 'Fork this conversation'}),
+      button('Export', 'subtle', () => exportTranscript(s), {title: 'Save this conversation as Markdown', 'aria-label': 'Export transcript'}));
     s.stop = button('Stop', 'danger', () => attempt(() => hub.interrupt(id)), {'aria-label': 'Stop answer'});
     actions.append(s.stop, button('End', 'subtle', () => attempt(async () => {
       await hub.close(id); s.panel.remove(); sessions.delete(id); if (selected === id) selected = null; renderTabs(); scheduleHistory(300);
@@ -985,6 +994,34 @@
     if (!box.children.length) box.append(el('p', {class: 'diff-loading', text: 'No text changes to show.'}));
     return box;
   }
+  // An answer with a Copy button for its Markdown source.
+  function answerEntry(s, who, text) {
+    const b = {node: el('div', {class: 'answer'}), text};
+    const copy = button('Copy', 'entry-action', () => copyText(b.text).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }).catch(showError), {'aria-label': 'Copy this answer', title: 'Copy this answer as Markdown'});
+    entry(s, 'assistant', who, b.node, el('div', {class: 'entry-actions'}, copy));
+    return b;
+  }
+  // A plain record of the conversation, for export.
+  function record(s, role, text, note = '') {
+    (s.records = s.records || []).push({role, text: String(text || ''), note, at: Date.now()});
+    if (s.records.length > 2000) s.records.splice(0, s.records.length - 2000);
+  }
+  function transcriptMarkdown(s) {
+    const lines = [`# ${s.title || `${s.info.account} · ${roleLabel(s.info)}`}`, '', `${PROVIDER[s.info.provider]} session · workspace \`${s.info.workspace || folder}\` · exported ${new Date().toLocaleString()}`, ''];
+    for (const r of s.records || []) {
+      const when = new Date(r.at).toLocaleTimeString();
+      if (r.role === 'user') lines.push(`## You · ${when}`, '', r.text, r.note ? `\n_${r.note}_` : '', '');
+      else if (r.role === 'assistant') lines.push(`## ${s.info.account} · ${when}`, '', r.text, '');
+      else lines.push(`> ${r.text.replace(/\n/g, '\n> ')}`, '');
+    }
+    return lines.join('\n');
+  }
+  async function exportTranscript(s) {
+    if (!s.records?.length) { showError('Nothing to export yet.'); return; }
+    const name = `${(s.title || s.info.account).replace(/[^\w .-]+/g, ' ').trim().slice(0, 60) || 'transcript'}.md`;
+    const r = await attempt(() => window.overkill.saveText({defaultName: name, text: transcriptMarkdown(s)}));
+    if (r?.saved) announce(`Transcript saved to ${r.path}.`);
+  }
   function onSessionEvent(e) {
     const s = sessions.get(e.session);
     if (!s) return;
@@ -1002,11 +1039,12 @@
           e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null,
           e.steered ? el('p', {class: 'sent-images', text: 'Added to the running answer'}) : null);
         entry(s, 'user', 'You', el('pre', {text}), extras.childNodes.length ? extras : null);
+        record(s, 'user', e.text, e.images ? `${e.images} image(s) attached` : '');
         break;
       }
       case 'text_delta': {
         endThinking(s);
-        if (!s.bubble) { s.bubble = {node: el('div', {class: 'answer'}), text: ''}; entry(s, 'assistant', who, s.bubble.node); }
+        if (!s.bubble) s.bubble = answerEntry(s, who, '');
         s.bubble.text += e.text;
         paintAnswer(s, s.bubble);
         break;
@@ -1014,7 +1052,8 @@
       case 'text_final':
         endThinking(s);
         if (s.bubble) { s.bubble.text = e.text; paintAnswer(s, s.bubble, true); }
-        else if (e.text) { const b = {node: el('div', {class: 'answer'}), text: e.text}; entry(s, 'assistant', who, b.node); paintAnswer(s, b, true); }
+        else if (e.text) paintAnswer(s, answerEntry(s, who, e.text), true);
+        if (e.text) record(s, 'assistant', e.text);
         s.bubble = null; break;
       case 'reasoning_delta': {
         if (!s.thinking) {
@@ -1034,9 +1073,10 @@
         // Earlier messages of a resumed conversation, drawn before anything live.
         for (const item of e.entries || []) {
           if (item.role === 'user') entry(s, 'user', 'You', el('pre', {text: item.text}));
-          else { const b = {node: el('div', {class: 'answer'}), text: item.text}; entry(s, 'assistant', who, b.node); paintAnswer(s, b, true); }
+          else paintAnswer(s, answerEntry(s, who, item.text), true);
+          record(s, item.role, item.text);
         }
-        entry(s, 'note', null, el('p', {class: 'resumed-line', text: e.entries?.length ? 'Resumed · new messages continue this conversation' : 'Resumed'}));
+        entry(s, 'note', null, el('p', {class: 'resumed-line', text: e.forked ? 'Forked · a copy of the conversation above; the original is unchanged' : e.entries?.length ? 'Resumed · new messages continue this conversation' : 'Resumed'}));
         s.log.scrollTop = s.log.scrollHeight;
         break;
       }
@@ -1118,6 +1158,7 @@
     else if (event.type === 'session') ensureSession(event.session);
     else if (event.type === 'session_event') onSessionEvent(event.event);
     else if (event.type === 'notice') announce(event.text);
+    else if (event.type === 'focus_session' && sessions.has(event.session)) { if ($('team-view').hidden) openView(); select(event.session, true); }
   });
 
   $('team-button').addEventListener('click', () => ($('team-view').hidden ? openView() : closeView()));

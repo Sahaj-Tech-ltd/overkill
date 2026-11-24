@@ -296,7 +296,7 @@ class ClaudeSession extends Session {
   constructor(account, options) {
     super(account, options);
     this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt;
-    this.resumeId = options.resumeId || ''; this.sessionId = this.resumeId;
+    this.resumeId = options.resumeId || ''; this.fork = !!options.fork; this.sessionId = this.fork ? '' : this.resumeId;
     this.permissionMode = options.permissionMode || account.permission_mode || 'default';
     this.turnText = ''; this.tools = new Map(); this.controlId = 0;
     this.settings = {model: account.model || 'default', effort: '', mode: this.permissionMode === 'manual' ? 'default' : this.permissionMode};
@@ -324,6 +324,7 @@ class ClaudeSession extends Session {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', this.permissionMode];
     if (this.account.model) args.push('--model', this.account.model);
     if (this.resumeId) args.push('--resume', this.resumeId);
+    if (this.resumeId && this.fork) args.push('--fork-session');
     if (this.mcpConfig) args.push('--mcp-config', this.mcpConfig);
     if (this.systemPrompt) args.push('--append-system-prompt', this.systemPrompt);
     const env = accountEnv(this.account);
@@ -436,7 +437,7 @@ class CodexSession extends Session {
     super(account, options);
     this.binary = options.binary; this.version = options.version || '0.0.0';
     this.sandbox = options.sandbox || 'workspace-write'; this.nextId = 0; this.calls = new Map(); this.turnText = '';
-    this.resumeId = options.resumeId || '';
+    this.resumeId = options.resumeId || ''; this.fork = !!options.fork;
     this.lockedMode = this.sandbox === 'read-only';
     this.settings = {model: account.model || '', effort: '', mode: this.lockedMode ? 'read-only' : 'auto'};
     this.choices = {models: [], modes: CODEX_MODES, commands: []};
@@ -488,11 +489,11 @@ class CodexSession extends Session {
       this.notify('initialized', {});
       const params = {cwd: this.workspace, approvalPolicy: 'on-request', sandbox: this.sandbox};
       const started = this.resumeId
-        ? await this.call('thread/resume', {threadId: this.resumeId, ...params})
+        ? await this.call(this.fork ? 'thread/fork' : 'thread/resume', {threadId: this.resumeId, ...params})
         : await this.call('thread/start', params);
       this.threadId = started.thread.id;
-      if (this.resumeId) this.out({kind: 'history', entries: codexTranscript(started.thread)});
-      this.out({kind: 'info', text: `${this.resumeId ? 'Resumed' : 'Connected'} · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
+      if (this.resumeId) this.out({kind: 'history', entries: codexTranscript(started.thread), forked: this.fork});
+      this.out({kind: 'info', text: `${this.fork ? 'Forked' : this.resumeId ? 'Resumed' : 'Connected'} · ${started.model || 'Codex'} · sandbox ${this.sandbox}`});
       await this.loadModels(started);
       this.setStatus('idle');
       void this.readLimits();
@@ -821,16 +822,16 @@ class AgentHub extends EventEmitter {
     const binary = this.binaries(account.provider);
     let session;
     if (account.provider === 'claude') {
-      const options = {workspace, binary, role: account.role, resumeId: input.resumeId};
+      const options = {workspace, binary, role: account.role, resumeId: input.resumeId, fork: input.fork};
       if (account.role === 'main') Object.assign(options, await this.leadOptions());
       session = new ClaudeSession(account, options);
     } else {
-      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId});
+      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork});
     }
     session.on('event', event => this.onSessionEvent(session, event));
     this.sessions.set(session.id, session);
     this.event({type: 'session', session: session.info()});
-    if (input.transcript) session.out({kind: 'history', entries: input.transcript});
+    if (input.transcript) session.out({kind: 'history', entries: input.transcript, forked: !!input.fork});
     await session.start();
     return session.info();
   }
@@ -906,6 +907,19 @@ class AgentHub extends EventEmitter {
     if (Object.keys(entry).length) meta[key] = entry; else delete meta[key];
     await this.saveHistoryMeta(meta);
     return {account: account.name, id, name: entry.name || '', archived: !!entry.archived};
+  }
+  // A new session that continues from a copy of this conversation.
+  async forkSession(input) {
+    const src = this.session(input?.session);
+    const id = src.info().historyId;
+    if (!id) throw new Error('Send a message first; there is nothing to fork yet.');
+    if (src.status === 'running') throw new Error('Wait for the answer to finish before forking.');
+    let transcript = null;
+    if (src.account.provider === 'claude') {
+      const file = path.join(claudeProjectDir(src.account.config_dir, src.workspace), `${id}.jsonl`);
+      transcript = isFile(file) ? await claudeTranscript(file) : [];
+    }
+    return this.startSession({name: src.account.name, workspace: src.workspace, resumeId: id, fork: true, transcript});
   }
   async resumeSession(input) {
     const name = validName(input?.name), id = String(input?.id || ''), workspace = input?.workspace;

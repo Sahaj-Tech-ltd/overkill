@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage, Notification} = require('electron');
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -17,6 +17,7 @@ const {Snapshots} = require('./snapshots.cjs');
 const {saveImage} = require('./attachments.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
+if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
 try {
   const profile = profileDirectory(process.argv, {packaged: app.isPackaged});
   if (profile) {
@@ -84,6 +85,21 @@ else {
     void pruneCaptures(attachmentsDir);
     hub = new AgentHub({attachmentsDir, snapshots: new Snapshots({root: path.join(home, 'snapshots')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
     hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
+    // Tell the person when an answer finishes or needs approval while the app is in the background.
+    hub.on('event', value => {
+      if (value?.type !== 'session_event' || !window || window.isDestroyed() || window.isFocused()) return;
+      const e = value.event, s = hub.sessions.get(e.session);
+      if (!s) return;
+      let title = '', body = '';
+      if (e.kind === 'approval') { title = `${s.account.name} needs your approval`; body = String(e.title || 'Approve a tool use'); }
+      else if (e.kind === 'turn_end' && !s.queue?.length) { title = e.ok ? `${s.account.name} finished` : `${s.account.name} stopped`; body = String(e.ok ? e.text || 'The answer is ready.' : e.error || 'The answer did not finish.'); }
+      else return;
+      window.flashFrame(true);
+      if (!Notification.isSupported()) return;
+      const note = new Notification({title, body: body.replace(/\s+/g, ' ').slice(0, 180), silent: e.kind !== 'approval'});
+      note.on('click', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); window.webContents.send('desktop:hub-event', {type: 'focus_session', session: e.session}); } });
+      note.show();
+    });
     const hubCalls = {
       roles: () => hub.roles(), accounts: () => hub.accounts(), status: name => hub.status(name),
       add: input => hub.addAccount(input), setRole: input => hub.setRole(input), remove: name => hub.removeAccount(name),
@@ -94,6 +110,7 @@ else {
       history: input => hub.history({workspace, archived: input?.archived === true}),
       historyUpdate: input => hub.updateHistory({account: input?.account, id: input?.id, name: input?.name, archived: input?.archived}),
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
+      fork: id => hub.forkSession({session: id}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
       saveImage: input => saveImage(attachmentsDir, input, {preview: bytes => {
         const image = nativeImage.createFromBuffer(bytes);
@@ -111,6 +128,14 @@ else {
       go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),
     };
     for (const [name, fn] of Object.entries(browserCalls)) register(`desktop:browser:${name}`, fn);
+    register('desktop:saveText', async input => {
+      const text = input?.text, name = String(input?.defaultName || 'transcript.md').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').slice(0, 100);
+      if (typeof text !== 'string' || text.length > 20 * 1024 * 1024) throw new Error('Nothing to save.');
+      const selected = await dialog.showSaveDialog(window, {title: 'Export transcript', defaultPath: name, filters: [{name: 'Markdown', extensions: ['md']}, {name: 'Text', extensions: ['txt']}]});
+      if (selected.canceled || !selected.filePath) return {saved: false};
+      await fs.writeFile(selected.filePath, text, 'utf8');
+      return {saved: true, path: selected.filePath};
+    });
     register('desktop:copy', text => {
       if (typeof text !== 'string' || text.length > 1000000) throw new Error('Nothing to copy.');
       clipboard.writeText(text); return {copied: true};

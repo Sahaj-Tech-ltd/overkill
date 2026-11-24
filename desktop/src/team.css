@@ -484,3 +484,10 @@ body.team-open #workspace, body.team-open #workspace-path { display: none; }
 .usage-window[data-level=warn] .usage-pct { color: var(--t-warn); }
 .usage-window[data-level=bad] .usage-fill { background: var(--t-bad); }
 .usage-window[data-level=bad] .usage-pct { color: var(--t-bad); }
+
+/* Per-answer actions */
+.entry-actions { display: flex; gap: 4px; margin-top: 4px; opacity: 0; transition: opacity .15s; }
+.team-entry.assistant:hover .entry-actions, .team-entry.assistant:focus-within .entry-actions { opacity: 1; }
+.team-view button.entry-action { padding: 2px 8px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--t-muted); border-radius: 6px; }
+.team-view button.entry-action:hover:not(:disabled) { background: #262626; border-color: transparent; color: var(--t-text); }
+@media (hover: none) { .entry-actions { opacity: 1; } }

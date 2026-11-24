@@ -267,7 +267,17 @@ test('history lists past Claude Code and Codex sessions, renames, archives and r
   const codexHistory = await waitFor(sessionEvent('history', e => e.session === codex.id), 'codex transcript');
   assert.deepEqual(codexHistory.event.entries, [{role: 'user', text: 'Fix the login page'}, {role: 'assistant', text: 'Fixed **login**.'}]);
   assert.equal(codex.historyId, 'thread-named-0002');
-});
+
+  // Forking copies the conversation into a new session; the original stays.
+  const forkedCodex = await hub.forkSession({session: codex.id});
+  assert.equal(forkedCodex.historyId, 'fork-thread-named-0002');
+  assert.ok(events.some(sessionEvent('history', e => e.session === forkedCodex.id && e.forked && e.entries.length === 2)));
+  const forkedClaude = await hub.forkSession({session: resumed.id});
+  const forkHistory = await waitFor(sessionEvent('history', e => e.session === forkedClaude.id), 'claude fork transcript');
+  assert.equal(forkHistory.event.forked, true);
+  assert.equal(forkHistory.event.entries.length, 2);
+  await waitFor(() => hub.listSessions().find(s => s.id === forkedClaude.id)?.historyId === `fork-of-${id}`, 'claude fork has its own id');
+  assert.equal(hub.listSessions().find(s => s.id === resumed.id).historyId, id, 'the original keeps its id');});
 
 test('reasoning and plans from both CLIs arrive as reasoning and checklist events', async t => {
   const {hub, workspace, waitFor, events} = setup(t);

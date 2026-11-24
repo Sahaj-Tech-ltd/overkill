@@ -33,7 +33,8 @@ process.stdin.on('data', d => {
         {id: 'thread-older-0001', name: null, preview: 'Fix the login page', createdAt: 1700000000, updatedAt: 1700000100, ephemeral: false, cwd: m.params.cwd},
         {id: 'thread-named-0002', name: 'Payments refactor', preview: 'Refactor payments', createdAt: 1700000200, updatedAt: 1700000300, ephemeral: false, cwd: m.params.cwd},
       ], nextCursor: null}); break;
-      case 'thread/resume': reply({thread: {id: m.params.threadId, turns: [{id: 'u0', status: 'completed', items: [
+      case 'thread/fork':
+      case 'thread/resume': reply({thread: {id: m.method === 'thread/fork' ? `fork-${m.params.threadId}` : m.params.threadId, turns: [{id: 'u0', status: 'completed', items: [
         {type: 'userMessage', id: 'i1', content: [{type: 'text', text: 'Fix the login page'}]},
         {type: 'reasoning', id: 'i2'},
         {type: 'agentMessage', id: 'i3', text: 'Fixed **login**.'},
