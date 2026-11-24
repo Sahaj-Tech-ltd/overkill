@@ -20,6 +20,7 @@ const {Terminals} = require('./terminal.cjs');
 const {Worktrees} = require('./worktrees.cjs');
 const {Scheduler} = require('./scheduler.cjs');
 const {GitPanel} = require('./git-panel.cjs');
+const {PromptLibrary} = require('./prompts.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -193,6 +194,10 @@ else {
       },
     };
     for (const [name, fn] of Object.entries(gitCalls)) register(`desktop:git:${name}`, fn);
+    const prompts = new PromptLibrary({file: path.join(home, 'prompts.json')});
+    register('desktop:prompts:list', () => prompts.list());
+    register('desktop:prompts:save', input => prompts.save({name: input?.name, description: input?.description, text: input?.text, previous: input?.previous}));
+    register('desktop:prompts:remove', name => prompts.remove(String(name || '')));
     // The workspace's agent rules files. Only these names, only the workspace root, never through a link.
     const RULES = ['CLAUDE.md', 'AGENTS.md'];
     const rulesPath = async name => {

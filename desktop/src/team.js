@@ -625,6 +625,9 @@
       const slash = /^\/([\w-]+)\s*$/.exec(text.trim());
       const local = slash && appCommands(s).find(c => c.name === slash[1]);
       if (local && !s.attachments.length) { textarea.value = ''; local.run(s); return; }
+      const savedCall = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text.trim());
+      const savedPrompt = savedCall && !appCommands(s).some(c => c.name === savedCall[1]) && savedPrompts.find(p => p.name === savedCall[1]);
+      if (savedPrompt) text = expandPrompt(savedPrompt.text, savedCall[2]);
       const sent = s.attachments.slice();
       const pages = sent.filter(a => a.url).map(a => `- ${a.title ? `${a.title} — ` : ''}${a.url}`);
       if (pages.length) text += `\n\nAttached ${pages.length === 1 ? 'a screenshot' : 'screenshots'} of:\n${pages.join('\n')}`;
@@ -793,7 +796,9 @@
   function allCommands(s) {
     const app = appCommands(s).map(c => ({name: c.name, description: c.description, hint: '', app: true}));
     const names = new Set(app.map(c => c.name));
-    return app.concat((s.options?.choices?.commands || []).filter(c => !names.has(c.name)));
+    const saved = savedPrompts.filter(p => !names.has(p.name)).map(p => ({name: p.name, description: p.description || p.text.split('\n')[0].slice(0, 120), hint: p.text.includes('$ARGUMENTS') ? '<arguments>' : '', saved: true}));
+    for (const p of saved) names.add(p.name);
+    return app.concat(saved, (s.options?.choices?.commands || []).filter(c => !names.has(c.name)));
   }
   function updateMenu(s) {
     const caret = s.textarea.selectionStart ?? s.textarea.value.length;
@@ -1411,6 +1416,68 @@
     } catch (error) { rulesError(error); }
   });
 
+  // -------------------------------------------------------- saved prompts --
+  const promptApi = window.overkill.prompts;
+  let savedPrompts = [], editingPrompt = '', promptsBack = null;
+  function expandPrompt(text, args) {
+    args = String(args || '').trim();
+    if (text.includes('$ARGUMENTS')) return text.split('$ARGUMENTS').join(args);
+    return args ? `${text}\n\n${args}` : text;
+  }
+  async function loadPrompts() { savedPrompts = await promptApi.list().catch(() => []); renderPrompts(); }
+  function promptError(message) { $('team-prompts-error').textContent = message ? clean(message) : ''; $('team-prompts-error').hidden = !message; }
+  function editPrompt(p) {
+    editingPrompt = p?.name || '';
+    $('team-prompt-name').value = p?.name || ''; $('team-prompt-desc').value = p?.description || ''; $('team-prompt-text').value = p?.text || '';
+    $('team-prompts-form-title').textContent = p ? `Edit /${p.name}` : 'New prompt';
+    $('team-prompts-new').hidden = !p;
+    promptError('');
+    (p ? $('team-prompt-text') : $('team-prompt-name')).focus();
+  }
+  function renderPrompts() {
+    $('team-prompts-empty').hidden = savedPrompts.length > 0;
+    $('team-prompts-list').replaceChildren(...savedPrompts.map(p => el('li', {'data-name': p.name},
+      el('div', {class: 'schedule-main'},
+        el('p', {class: 'schedule-prompt'}, el('code', {text: `/${p.name}`}), document.createTextNode(p.description ? ` — ${p.description}` : '')),
+        el('p', {class: 'schedule-meta', text: p.text.replace(/\s+/g, ' ').slice(0, 160)})),
+      el('div', {class: 'schedule-actions'},
+        button('Edit', 'subtle', () => editPrompt(p), {'aria-label': `Edit /${p.name}`}),
+        button('Delete', 'subtle', async () => {
+          if (!(await confirmDialog({title: `Delete /${p.name}?`, body: p.text.slice(0, 300), ok: 'Delete'}))) return;
+          try { await promptApi.remove(p.name); if (editingPrompt === p.name) editPrompt(null); await loadPrompts(); announce(`Deleted /${p.name}.`); $('team-prompt-name').focus(); } catch (error) { promptError(error); }
+        }, {'aria-label': `Delete /${p.name}`})))));
+  }
+  function openPrompts(prefill = '') {
+    promptsBack = document.activeElement;
+    loadPrompts();
+    editPrompt(null);
+    if (prefill) $('team-prompt-text').value = prefill;
+    $('team-prompts').showModal();
+    $('team-prompt-name').focus();
+  }
+  const closePrompts = () => { $('team-prompts').close(); (promptsBack?.isConnected ? promptsBack : $('team-prompts-open')).focus(); };
+  $('team-prompts-open').addEventListener('click', () => openPrompts());
+  $('team-prompts-close').addEventListener('click', closePrompts);
+  $('team-prompts').addEventListener('cancel', event => { event.preventDefault(); closePrompts(); });
+  $('team-prompts-new').addEventListener('click', () => editPrompt(null));
+  $('team-prompts-from-box').addEventListener('click', () => {
+    const s = sessions.get(selected);
+    const text = s?.textarea.value.trim();
+    if (!text) { promptError('The selected session’s message box is empty.'); return; }
+    $('team-prompt-text').value = text; promptError(''); $('team-prompt-text').focus();
+  });
+  $('team-prompt-name').addEventListener('input', () => { const v = $('team-prompt-name').value; const fixed = v.toLowerCase().replace(/[^a-z0-9-]+/g, '-'); if (fixed !== v) $('team-prompt-name').value = fixed; });
+  $('team-prompts-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      const item = await promptApi.save({name: $('team-prompt-name').value, description: $('team-prompt-desc').value, text: $('team-prompt-text').value, previous: editingPrompt});
+      await loadPrompts();
+      announce(`Saved /${item.name}. Type it in any session.`);
+      editPrompt(null);
+    } catch (error) { promptError(error); }
+  });
+  loadPrompts();
+
   // ------------------------------------------------------ command palette --
   // Ctrl+K (or Ctrl+Shift+P): every app action and session in one list.
   function paletteCommands() {
@@ -1436,6 +1503,9 @@
     add('Panels', 'Source control', () => $('team-git-open').click());
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
+    add('Panels', 'Saved prompts', () => openPrompts());
+    if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
+    for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');
     add('Panels', 'Search history', () => $('team-history-search').focus());
     add('App', 'Choose workspace folder', () => $('team-pick-workspace').click());
     add('App', 'Add an account', () => openAdd());

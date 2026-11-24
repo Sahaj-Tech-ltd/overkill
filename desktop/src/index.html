@@ -41,6 +41,7 @@
       <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
       <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
       <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
+      <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Prompts</span></button>
       <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
       <section class="side-section" aria-labelledby="team-sessions-heading">
         <h2 id="team-sessions-heading" class="side-label">Sessions</h2>
@@ -168,6 +169,31 @@
         <span class="spacer"></span>
         <button type="button" id="team-rules-close" class="subtle">Close</button>
         <button type="submit" id="team-rules-save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="team-prompts" class="wide-dialog" aria-labelledby="team-prompts-title" aria-describedby="team-prompts-help">
+    <h2 id="team-prompts-title">Saved prompts</h2>
+    <p id="team-prompts-help" class="dialog-help">Reusable prompts you run as <code>/name</code> in any session, Claude Code or Codex. Write <code>$ARGUMENTS</code> where the words after the command should go; otherwise they are added at the end.</p>
+    <ul id="team-prompts-list" class="schedule-list" aria-label="Saved prompts"></ul>
+    <p id="team-prompts-empty" class="side-empty">No saved prompts yet.</p>
+    <form id="team-prompts-form" class="schedule-form">
+      <h3 id="team-prompts-form-title">New prompt</h3>
+      <div class="schedule-grid">
+        <label for="team-prompt-name">Command name</label>
+        <input id="team-prompt-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="review-pr" required>
+        <label for="team-prompt-desc">Description</label>
+        <input id="team-prompt-desc" type="text" maxlength="200" autocomplete="off" placeholder="Shown in the / menu (optional)">
+        <label for="team-prompt-text">Prompt</label>
+        <textarea id="team-prompt-text" rows="6" maxlength="32000" required placeholder="Review pull request $ARGUMENTS. Check correctness, tests and edge cases, then list problems by severity."></textarea>
+      </div>
+      <p id="team-prompts-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="team-prompts-from-box" type="button">Use the message box text</button>
+        <span class="spacer"></span>
+        <button id="team-prompts-close" type="button">Close</button>
+        <button id="team-prompts-new" type="button" hidden>New prompt</button>
+        <button type="submit" class="accent" id="team-prompts-save">Save prompt</button>
       </div>
     </form>
   </dialog>
