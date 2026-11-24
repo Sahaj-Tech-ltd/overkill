@@ -98,3 +98,35 @@ Taken from Hermes, OpenClaw, pi, Omnigent, Claude Code and Codex docs (late 2026
 8. **Voice.** Mic button using the existing whisper transcription; TTS readout.
 9. **Share, snapshot and sync** actions on any session; web UI toggle with a QR code for your phone.
 10. **Gaps from section 2.** Remote backends, debate mode, failover, budgets, email channel.
+
+## 4. What is wired now
+
+Status on 2026-11-24, all in the team view. "Verified" means a real-app Playwright run (Haiku for agent turns, real Docker for runtimes and the database).
+
+| Area | Where in the app | Status |
+|---|---|---|
+| Overkill tools in Claude Code and Codex sessions | every session gets the `overkill-tools` MCP server (`overkill tools-mcp`), about 100 tools | verified: a Haiku session read a standing order back |
+| Gateways (Telegram, Discord, Slack, Signal, Matrix, Mattermost) | Gateways panel: sealed tokens, start/stop, traffic log, pairing; chats go to an account session | relay verified; real bot tokens not tested |
+| `overkill gateway` | now really runs the gateways (`--relay` sends chats to the desktop) | fixed |
+| Database | Automation → Setup: private Postgres in Docker on loopback, from a local image (`--pull never`), sealed password; or your own URL | verified |
+| Daemon | Automation → Setup: start/stop with live output | verified: cron, routines, monitor, RPC socket start |
+| Alarms | Automation → Alarms | needs the daemon; alarm-table schema clash fixed |
+| Cron jobs | Automation → Scheduled; `overkill cron` command added | see cron note below |
+| SOP procedures | Automation → Procedures (read-only list) | listed |
+| Memory, soul.md, standing orders, learnings, playbooks, notes, tags, tasks, failed ideas | Memory panel | verified |
+| Journal and behaviour monitor | Memory → Journal: desktop sessions are now written to the flight recorder; replay, diary, behaviour scan, scan today | replay verified; `journal`/`monitor` read the wrong folder on Windows (fixed) |
+| Skills, plugins, extensions, doctor, updates | Extensions & health panel | verified |
+| Feature flags and config editor | Extensions & health → Backend settings (`features.toml`, `config show/set`, e.g. `agent.fallback_models`) | built |
+| Sync | Backend settings → Sync status / push / pull (`sync.backend` set in the config form) | built; needs a backend |
+| Share and snapshot | session menu → "Export as a web page (HTML)" and Markdown; Overkill's own `share` and `snapshot` are for its native sessions | built |
+| Voice | mic button for dictation, wake word, read replies aloud (Windows speech) | verified voices list |
+| Phone and push | Phone & push panel: pairing QR, LAN toggle, ntfy push | verified pairing |
+| Spending caps, failover | Usage → Limits and failover | verified |
+| Debate | Debate panel | verified |
+| Named bots | Bots panel: persona, model, effort, own Overkill memory | verified with Haiku |
+| Agent-written skills | "Save as skill" on answers; optional suggestion after long tasks | verified |
+| Import from other agents | Memory → Import (Hermes, OpenClaw, Claude Code, Codex, Cursor) | verified scan |
+| Remote runtimes | Runtimes panel: SSH host, running container, fresh container per session | verified with real Docker |
+| Dead code from section 1 | speculation, SOP webhook, routine forwarder, parallel runner, recalibration probe now started (flags default off where they cost model calls); `flows` is a setup-wizard registry, not dead | wired |
+
+Still open: cloud sandboxes (Modal, Daytona, E2B need accounts), group chat between bots, a driver for `delegate` worktree isolation, and the email, Teams and other channels from section 2.

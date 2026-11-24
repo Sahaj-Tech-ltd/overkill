@@ -72,7 +72,7 @@ func behaviorTick(since time.Time) time.Time {
 	if err != nil {
 		return since
 	}
-	jdir := filepath.Join(home, ".overkill", "journal")
+	jdir := journalDirFor(home)
 	r := journal.NewFlightRecorder(jdir, "")
 	entries, err := r.ReadDay(time.Now())
 	if err != nil || len(entries) == 0 {

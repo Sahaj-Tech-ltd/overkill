@@ -15,11 +15,11 @@ import (
 func withTempHome(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	prev := os.Getenv("HOME")
-	t.Cleanup(func() { _ = os.Setenv("HOME", prev) })
-	if err := os.Setenv("HOME", dir); err != nil {
-		t.Fatal(err)
-	}
+	// HOME on Unix, USERPROFILE on Windows; OVERKILL_HOME pins the config dir
+	// (and so the journal) under the same tree on every platform.
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("OVERKILL_HOME", filepath.Join(dir, ".overkill"))
 	return dir
 }
 

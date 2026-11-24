@@ -100,6 +100,15 @@ func NewScheduler(cfg Config) (*Scheduler, error) {
 		}
 		for i := range jobs {
 			j := jobs[i]
+			// A job persisted without a next_run (written by another
+			// process or tool that didn't compute it) would otherwise be
+			// skipped by tickJobs forever. Compute it on load; jobs with
+			// an unparseable schedule stay as-is and simply never fire.
+			if j.Status == StatusActive && j.NextRun.IsZero() {
+				if next, nerr := s.NextRunTime(&j); nerr == nil {
+					j.NextRun = next
+				}
+			}
 			s.jobs[j.ID] = &j
 		}
 	}

@@ -26,7 +26,9 @@ const {Gateways} = require('./gateways.cjs');
 const {RemoteControl} = require('./remote.cjs');
 const {Voice} = require('./voice.cjs');
 const importer = require('./importer.cjs');
-const {ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
+const {overkillEnv, ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
+const {LocalDatabase} = require('./database.cjs');
+const {Daemon} = require('./daemon.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -37,7 +39,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool, remote, voice;
+let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool, remote, voice, database, daemon;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -143,6 +145,7 @@ else {
       bots: () => hub.bots(), saveBot: input => hub.saveBot(input && typeof input === 'object' ? {...input} : {}), removeBot: name => hub.removeBot(String(name || '')), startBot: input => hub.startBot({bot: input?.bot, workspace}),
       draftSkill: id => hub.draftSkill(id), saveSkill: input => hub.saveSkill({name: input?.name, content: input?.content, scope: input?.scope, session: input?.session, overwrite: input?.overwrite === true}), setAutoSkills: on => hub.setAutoSkills(on === true),
       policies: () => hub.policies(), setPolicy: input => hub.setPolicy(input && typeof input === 'object' ? {...input} : {}),
+      startRoom: input => hub.startRoom({members: input?.members, name: input?.name}), roomSay: input => hub.roomSay({room: input?.room, text: input?.text}), stopRoom: id => hub.stopRoom(id),
       startDebate: input => hub.startDebate({a: input?.a, b: input?.b, topic: input?.topic, rounds: input?.rounds}), stopDebate: id => hub.stopDebate(id),
       startLoop: input => hub.startLoop({session: input?.session, prompt: input?.prompt, until: input?.until, max: input?.max, follow: input?.follow}), stopLoop: id => hub.stopLoop(id), loopState: id => hub.loopState(id),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
@@ -233,7 +236,7 @@ else {
     for (const [name, fn] of Object.entries(gatewayCalls)) register(`desktop:gateway:${name}`, fn);
     // Overkill's own tools for the desktop panels (memory, standing orders, playbooks, journal…).
     toolsPool = new ToolsPool({executable: hub.overkillExecutable, session: 'desktop'});
-    const PANEL_TOOLS = new Set(['standing_order_list', 'standing_order_add', 'standing_order_remove', 'standing_order_toggle', 'learnings_search', 'record_learning', 'playbook_list', 'segment_list', 'segment_load', 'segment_delete', 'tag_list', 'tag_remove', 'task_list', 'journal_search', 'journal_timeline', 'failhypo_search', 'alarm_list', 'alarm_cancel', 'automation_list', 'cron_list', 'regression_list', 'checkpoint_list', 'skill_extract', 'overkill_introspect']);
+    const PANEL_TOOLS = new Set(['alarm_set', 'standing_order_list', 'standing_order_add', 'standing_order_remove', 'standing_order_toggle', 'learnings_search', 'record_learning', 'playbook_list', 'segment_list', 'segment_load', 'segment_delete', 'tag_list', 'tag_remove', 'task_list', 'journal_search', 'journal_timeline', 'failhypo_search', 'alarm_list', 'alarm_cancel', 'automation_list', 'cron_list', 'regression_list', 'checkpoint_list', 'skill_extract', 'overkill_introspect']);
     register('desktop:tools:call', input => {
       const name = String(input?.name || '');
       if (!PANEL_TOOLS.has(name)) throw new Error('That tool is not available here.');
@@ -241,9 +244,40 @@ else {
       return toolsPool.get(workspace).call(name, args);
     });
     register('desktop:tools:list', async () => (await toolsPool.get(workspace).tools()).map(t => ({name: t.name, description: t.description})));
+    // Local database and the automation daemon.
+    hub.overkillEnv = overkillEnv;
+    const sendAuto = () => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'daemon', state: daemon.state()}); };
+    database = new LocalDatabase({dir: home, env: overkillEnv, encryption: safeStorage, ...(process.env.OVERKILL_DESKTOP_DB_CONTAINER ? {container: process.env.OVERKILL_DESKTOP_DB_CONTAINER} : {})});
+    daemon = new Daemon({executable: hub.overkillExecutable, env: overkillEnv, onChange: sendAuto});
+    const dbChanged = async promise => { const before = overkillEnv.DATABASE_URL; const state = await promise; if (overkillEnv.DATABASE_URL !== before) toolsPool.closeAll(); return state; };
+    database.state().then(() => { if (overkillEnv.DATABASE_URL) toolsPool.closeAll(); }).catch(() => {});
+    const dbCalls = {
+      state: () => dbChanged(database.state()),
+      start: () => dbChanged(database.start()),
+      stop: async () => { await daemon.stop(); return dbChanged(database.stop()); },
+      pull: () => database.pull(),
+      useExternal: url => dbChanged(database.useExternal(url)),
+      forget: () => dbChanged(database.forget()),
+    };
+    for (const [name, fn] of Object.entries(dbCalls)) register(`desktop:db:${name}`, fn);
+    const daemonCalls = {state: () => daemon.state(), start: () => daemon.start(), stop: () => daemon.stop()};
+    for (const [name, fn] of Object.entries(daemonCalls)) register(`desktop:daemon:${name}`, fn);
     const overkillHome = () => process.env.OVERKILL_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'overkill') : path.join(os.homedir(), '.overkill'));
+    // Built-in flags (internal/features/builtin.go) plus any in features.toml.
+    const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.'};
+    async function readFeatures() {
+      let text = ''; try { text = await fs.readFile(path.join(overkillHome(), 'features.toml'), 'utf8'); } catch {}
+      const found = {}; let current = '';
+      for (const line of text.split(/\r?\n/)) {
+        const section = /^\s*\[([a-z][a-z0-9_]*)\]\s*$/.exec(line); if (section) { current = section[1]; found[current] = found[current] || false; continue; }
+        const d = /^\s*default\s*=\s*(true|false)\s*$/.exec(line); if (current && d) found[current] = d[1] === 'true';
+      }
+      const names = [...new Set([...Object.keys(FEATURE_INFO), ...Object.keys(found)])];
+      return names.map(name => ({name, on: !!found[name], description: FEATURE_INFO[name] || ''}));
+    }
     const soulFile = () => path.join(overkillHome(), 'memories', 'soul.md');
     hub.overkillHome = overkillHome();
+    hub.journalDir = path.join(overkillHome(), 'journal');
     register('desktop:import:scan', () => importer.scan({home: os.homedir(), overkillHome: overkillHome()}));
     register('desktop:import:apply', input => importer.apply({items: Array.isArray(input?.items) ? input.items.map(String).slice(0, 500) : [], home: os.homedir(), overkillHome: overkillHome()}));
     register('desktop:soul:read', async () => { try { return {text: await fs.readFile(soulFile(), 'utf8'), path: soulFile()}; } catch { return {text: '', path: soulFile()}; } });
@@ -269,6 +303,71 @@ else {
       pluginDoctor: async name => { const r = await ok(['plugin', 'doctor', word(name, 'plugin')]); return r.stdout + r.stderr; },
       updateCheck: async () => { const r = await ok(['update', '--check'], {timeoutMs: 60000, env: {OVERKILL_NO_UPDATE_CHECK: ''}}); return r.stdout + r.stderr; },
       modulesCheck: async () => { const r = await ok(['modules', 'check'], {timeoutMs: 120000}); return r.stdout + r.stderr; },
+      features: async () => readFeatures(),
+      cronList: async () => lastJSON((await ok(['cron', 'list', '--json'], {timeoutMs: 30000})).stdout) || [],
+      cronAdd: async input => {
+        const schedule = String(input?.schedule || '').trim(), command = String(input?.command || '').trim(), name = String(input?.name || '').trim();
+        if (!/^\S+( \S+){4}$/.test(schedule)) throw new Error('Give five cron fields, e.g. 0 9 * * 1-5.');
+        if (!command || command.length > 2000 || /[\r\n]/.test(command)) throw new Error('Give a one-line command.');
+        const args = ['cron', 'add', '--schedule', schedule, '--command', command, '--json'];
+        if (name) args.push('--name', name.slice(0, 80));
+        if (input?.timezone) args.push('--timezone', word(input.timezone, 'timezone', /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/));
+        const r = await ok(args, {timeoutMs: 30000});
+        if (!r.ok) throw new Error((r.stderr || r.stdout).trim().split('\n').filter(l => !/\bWRN\b/.test(l)).pop() || 'Could not add the job.');
+        return lastJSON(r.stdout);
+      },
+      cronAction: async input => {
+        const action = String(input?.action || ''); if (!['pause', 'resume', 'rm'].includes(action)) throw new Error('Unknown action.');
+        const r = await ok(['cron', action, word(input?.id, 'job id', /^[A-Za-z0-9-]{1,64}$/), '--json'], {timeoutMs: 30000});
+        if (!r.ok) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || 'Failed.');
+        return lastJSON(r.stdout);
+      },
+      cronRuns: async id => lastJSON((await ok(['cron', 'runs', word(id, 'job id', /^[A-Za-z0-9-]{1,64}$/), '--limit', '20', '--json'], {timeoutMs: 30000})).stdout) || [],
+      // Sessions in the flight recorder over the last two weeks, newest first.
+      journalSessions: async () => {
+        const raw = path.join(overkillHome(), 'journal', 'raw');
+        let files = []; try { files = (await fs.readdir(raw)).filter(f => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().slice(-14); } catch {}
+        const byId = new Map();
+        for (const f of files) {
+          for (const line of (await fs.readFile(path.join(raw, f), 'utf8')).split('\n')) {
+            if (!line.trim()) continue; let e; try { e = JSON.parse(line); } catch { continue; }
+            if (!e.session_id) continue;
+            const s = byId.get(e.session_id) || {id: e.session_id, entries: 0, first: e.timestamp, last: e.timestamp, title: '', tools: 0, errors: 0, source: e.metadata?.source || 'overkill', account: e.metadata?.account || ''};
+            s.entries++; s.last = e.timestamp; if (e.type === 'tool_call') s.tools++; if (e.type === 'error') s.errors++;
+            if (!s.title && e.type === 'user_input') s.title = String(e.content).slice(0, 120);
+            byId.set(e.session_id, s);
+          }
+        }
+        return [...byId.values()].sort((a, b) => String(b.last).localeCompare(String(a.last))).slice(0, 200);
+      },
+      journalReplay: async id => { const r = await ok(['journal', 'replay', word(id, 'session'), '--snapshot', '--speed', '0'], {timeoutMs: 60000}); return r.stdout + r.stderr; },
+      journalNarrate: async id => { const r = await ok(['journal', 'narrate', word(id, 'session')], {timeoutMs: 180000}); return r.stdout + r.stderr; },
+      monitorScan: async id => { const r = await ok(id ? ['monitor', 'scan', word(id, 'session')] : ['monitor', 'scan-day'], {timeoutMs: 120000}); return r.stdout + r.stderr; },
+      setFeature: async input => {
+        const name = word(input?.name, 'feature', /^[a-z][a-z0-9_]{0,63}$/), on = input?.on === true;
+        const file = path.join(overkillHome(), 'features.toml');
+        let text = ''; try { text = await fs.readFile(file, 'utf8'); } catch {}
+        const lines = text ? text.split(/\r?\n/) : []; let at = lines.findIndex(l => l.trim() === `[${name}]`);
+        if (at < 0) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); lines.push(`[${name}]`, `default = ${on}`); }
+        else {
+          let end = at + 1; while (end < lines.length && !/^\s*\[/.test(lines[end])) end++;
+          const d = lines.slice(at + 1, end).findIndex(l => /^\s*default\s*=/.test(l));
+          if (d >= 0) lines[at + 1 + d] = `default = ${on}`; else lines.splice(at + 1, 0, `default = ${on}`);
+        }
+        await fs.mkdir(path.dirname(file), {recursive: true});
+        await fs.writeFile(file, lines.join('\n').replace(/\n*$/, '\n'), 'utf8');
+        return readFeatures();
+      },
+      syncStatus: async () => { const r = await ok(['sync', 'status'], {timeoutMs: 60000}); return r.stdout + r.stderr; },
+      syncPush: async () => { const r = await ok(['sync', 'push'], {timeoutMs: 300000}); return r.stdout + r.stderr; },
+      syncPull: async () => { const r = await ok(['sync', 'pull'], {timeoutMs: 300000}); return r.stdout + r.stderr; },
+      configShow: async () => { const r = await ok(['config', 'show'], {timeoutMs: 30000}); return r.stdout; },
+      configSet: async input => {
+        const key = word(input?.key, 'setting', /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,6}$/);
+        const value = String(input?.value ?? '');
+        if (value.length > 4000 || /[\r\n]/.test(value)) throw new Error('Keep the value on one line, under 4,000 characters.');
+        const r = await ok(['config', 'set', key, value], {timeoutMs: 30000}); return (r.stdout + r.stderr).trim() || `Set ${key}.`;
+      },
       usage: async days => lastJSON((await ok(['usage', '--json', '--days', String(Math.max(1, Math.min(365, Number(days) || 30)))])).stdout),
     };
     for (const [name, fn] of Object.entries(cliCalls)) register(`desktop:cli:${name}`, fn);
@@ -333,7 +432,7 @@ else {
     register('desktop:saveText', async input => {
       const text = input?.text, name = String(input?.defaultName || 'transcript.md').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').slice(0, 100);
       if (typeof text !== 'string' || text.length > 20 * 1024 * 1024) throw new Error('Nothing to save.');
-      const selected = await dialog.showSaveDialog(window, {title: 'Export transcript', defaultPath: name, filters: [{name: 'Markdown', extensions: ['md']}, {name: 'Text', extensions: ['txt']}]});
+      const selected = await dialog.showSaveDialog(window, {title: 'Export transcript', defaultPath: name, filters: /\.html?$/i.test(name) ? [{name: 'Web page', extensions: ['html']}] : [{name: 'Markdown', extensions: ['md']}, {name: 'Text', extensions: ['txt']}]});
       if (selected.canceled || !selected.filePath) return {saved: false};
       await fs.writeFile(selected.filePath, text, 'utf8');
       return {saved: true, path: selected.filePath};
@@ -473,6 +572,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop();
-    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

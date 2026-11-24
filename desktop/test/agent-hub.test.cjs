@@ -711,3 +711,38 @@ test('runtimes run the CLI over SSH or in Docker, without local-only tools', asy
   await hub.removeRuntime('box');
   assert.deepEqual((await hub.runtimes()).map(r => r.name), ['dev']);
 });
+
+test('sessions are written to the Overkill flight recorder', async t => {
+  const {hub, root, workspace, waitFor} = setup(t);
+  hub.journalDir = path.join(root, 'journal');
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const info = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: info.id, text: 'hello there'});
+  await waitFor(sessionEvent('turn_end', e => e.session === info.id), 'reply');
+  await hub.journalQueue;
+  const raw = path.join(root, 'journal', 'raw');
+  const entries = fs.readdirSync(raw).flatMap(f => fs.readFileSync(path.join(raw, f), 'utf8').trim().split('\n').map(l => JSON.parse(l)));
+  assert.deepEqual(entries.map(e => [e.type, e.content]), [['user_input', 'hello there'], ['agent_reply', 'Hello']]);
+  assert.equal(entries[0].session_id, `desktop-${info.id}`);
+  assert.equal(entries[0].metadata.account, 'lead');
+  assert.match(entries[0].timestamp, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test('group chat: messages go to mentioned members, and replies that mention others are passed on', async t => {
+  const {hub, workspace, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.saveBot({name: 'scout', account: 'lead'});
+  await hub.saveBot({name: 'critic', account: 'lead'});
+  const a = await hub.startBot({bot: 'scout', workspace}), b = await hub.startBot({bot: 'critic', workspace});
+  await assert.rejects(hub.startRoom({members: [a.id]}), /two to eight/);
+  const room = await hub.startRoom({members: [a.id, b.id], name: 'plan'});
+  const until = (pred, label) => new Promise((resolve, reject) => { const start = Date.now(); const tick = () => { const r = [...events].reverse().find(e => e.type === 'room' && e.room.id === room.id)?.room; if (r && pred(r)) return resolve(r); if (Date.now() - start > 8000) return reject(new Error(`timed out: ${label}`)); setTimeout(tick, 15); }; tick(); });
+  await hub.roomSay({room: room.id, text: 'hello all'});
+  let r = await until(x => x.transcript.filter(m => m.from !== 'you').length === 2 && !x.members.some(m => m.busy), 'both reply');
+  assert.deepEqual(r.transcript.slice(1).map(m => m.text).sort(), ['critic agrees.', 'scout agrees.']);
+  await hub.roomSay({room: room.id, text: '@scout please ask critic about the tests'});
+  r = await until(x => x.transcript.at(-1)?.text === 'critic agrees.' && !x.members.some(m => m.busy), 'forwarded to critic');
+  assert.deepEqual(r.transcript.slice(-3).map(m => [m.from, m.text]), [['you', '@scout please ask critic about the tests'], ['scout', 'scout here. @critic what do you think?'], ['critic', 'critic agrees.']]);
+  assert.equal(hub.stopRoom(room.id).active, false);
+  await assert.rejects(hub.roomSay({room: room.id, text: 'hi'}), /ended/);
+});

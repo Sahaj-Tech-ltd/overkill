@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,7 +34,7 @@ not modified.`,
 		if err != nil {
 			return fmt.Errorf("monitor: resolve home: %w", err)
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 
 		sid := "default"
 		if len(args) == 1 {
@@ -70,7 +69,7 @@ var monitorScanDayCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("monitor: resolve home: %w", err)
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 
 		r := journal.NewFlightRecorder(jdir, "")
 		entries, err := r.ReadDay(time.Now())

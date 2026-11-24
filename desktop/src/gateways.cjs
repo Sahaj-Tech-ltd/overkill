@@ -6,6 +6,7 @@
 
 const {EventEmitter} = require('node:events');
 const {spawn, execFile} = require('node:child_process');
+const {overkillEnv} = require('./backend-tools.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -217,7 +218,7 @@ class Gateways extends EventEmitter {
     this.log = '';
     const child = this.spawnImpl(this.executable, ['gateway', '--relay', this.relayUrl], {
       cwd: this.config.workspace, windowsHide: true,
-      env: {...process.env, OVERKILL_HOME: this.home, OVERKILL_GATEWAY_RELAY_TOKEN: this.token, OVERKILL_NO_UPDATE_CHECK: '1'},
+      env: {...process.env, ...overkillEnv, OVERKILL_HOME: this.home, OVERKILL_GATEWAY_RELAY_TOKEN: this.token, OVERKILL_NO_UPDATE_CHECK: '1'},
     });
     this.child = child;
     child.stdout?.on('data', d => this.note(String(d)));

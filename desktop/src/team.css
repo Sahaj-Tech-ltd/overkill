@@ -847,3 +847,9 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .skill-suggest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .team-view .skill-suggest button.subtle { border: 1px solid #383838; border-radius: 999px; padding: 2px 10px; font-size: 12px; background: transparent; color: #d0d0d0; }
 #team-skill-content { margin-top: 10px; }
+.dialog-help.warn { color: #b45309; }
+.auto-log { max-height: 220px; overflow: auto; }
+.debate-log li[data-who=system] { font-style: italic; opacity: .8; }
+.room-members { border: 0; padding: 0; margin: 0 0 .5rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.room-members legend { font-weight: 600; margin-bottom: .25rem; }
+#team-room-log { max-height: 50vh; overflow: auto; }

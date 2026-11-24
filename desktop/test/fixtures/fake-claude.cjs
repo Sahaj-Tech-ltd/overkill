@@ -105,6 +105,13 @@ if (args.includes('--input-format')) {
           out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
           continue;
         }
+        if (/^Group chat "/.test(text)) {
+          const me = /You are @(\S+);/.exec(text)?.[1] || '?', said = /said:\n\n([\s\S]*)\n\nReply to the group/.exec(text)?.[1] || '';
+          const reply = /ask (\w+)/.test(said) && !/^@/.test(/ (\S+) said:/.exec(text)?.[1] || '') ? `${me} here. @${/ask (\w+)/.exec(said)[1]} what do you think?` : `${me} agrees.`;
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
         if (/^Debate\.|replied:/.test(text)) {
           const reply = /debate is over/.test(text) ? 'SUMMARY: we agree on tests' : /^Debate\. Question/.test(text) && !/argued:/.test(text) ? 'POSITION: use tests' : 'COUNTER: also lint';
           out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});

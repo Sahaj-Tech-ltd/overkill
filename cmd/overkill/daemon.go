@@ -232,11 +232,21 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 		cronDisp = gwResult.Dispatcher
 	}
 
-	// Cron scheduler via Postgres.
+	// Cron scheduler via Postgres. NewScheduler loads every stored job;
+	// `overkill cron` mutates the live scheduler over the RPC socket
+	// (cron.* handlers registered below).
+	var daemonCron *cron.Scheduler
 	if cronStore, cerr := cron.NewPostgresJobStore(database); cerr == nil {
 		sched, serr := cron.NewScheduler(cron.Config{
 			Store:  cronStore,
 			OnFire: gatewayOnFire(cronDisp, activityTracker, outputBuffer),
+			OnRunLog: func(j *cron.Job, output, errMsg string, success bool) {
+				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer lcancel()
+				if err := cronStore.LogRun(lctx, j.ID, output, errMsg, success); err != nil {
+					fmt.Fprintf(os.Stderr, "daemon: cron run log for %s: %v\n", j.ID, err)
+				}
+			},
 		})
 		if serr != nil {
 			fmt.Fprintf(os.Stderr, "daemon: cron init failed: %v\n", serr)
@@ -245,6 +255,7 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 			defer sched.Stop()
 			fmt.Printf("%s✓ cron scheduler started (%d jobs)%s\n", colorGreen, len(sched.ListJobs()), colorReset)
 			startedCron = true
+			daemonCron = sched
 		}
 	} else {
 		fmt.Fprintf(os.Stderr, "daemon: cron store open failed: %v\n", cerr)
@@ -427,6 +438,9 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 		}
 		if daemonRoutines != nil {
 			registerRoutineHandlers(sock, daemonRoutines)
+		}
+		if daemonCron != nil {
+			registerCronHandlers(sock, daemonCron)
 		}
 		// Estop: graceful halt path. Cancels every pending alarm so
 		// scheduled work doesn't fire after the user said "stop". If

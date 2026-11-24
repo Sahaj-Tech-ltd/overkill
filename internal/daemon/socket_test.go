@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/testsocket"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -185,12 +186,22 @@ func TestSocket_BadJSONReturnsBadRequest(t *testing.T) {
 }
 
 func TestSocketPath_UnderHome(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", "")
 	p, err := SocketPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(p, ".overkill/daemon.sock") {
+	if !strings.HasSuffix(filepath.ToSlash(p), ".overkill/daemon.sock") {
 		t.Errorf("socket path not under .overkill: %s", p)
+	}
+}
+
+func TestSocketPath_FollowsOverkillHome(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OVERKILL_HOME", dir)
+	p, err := SocketPath()
+	if err != nil || p != filepath.Join(dir, "daemon.sock") {
+		t.Fatalf("SocketPath() = %q, %v", p, err)
 	}
 }
 

@@ -869,7 +869,9 @@ class AgentHub extends EventEmitter {
   // Overkill's own tools (memory, alarms, playbooks, canvas, TTS, gateways…) for every session.
   toolsServer(account, workspace, bot = null) {
     if (!this.overkillTools || !this.overkillExecutable || !isFile(this.overkillExecutable)) return null;
-    return {type: 'stdio', command: this.overkillExecutable, args: ['tools-mcp', '--workspace', workspace, '--session', bot ? `bot-${bot.name}` : account.name]};
+    const server = {type: 'stdio', command: this.overkillExecutable, args: ['tools-mcp', '--workspace', workspace, '--session', bot ? `bot-${bot.name}` : account.name]};
+    if (this.overkillEnv && Object.keys(this.overkillEnv).length) server.env = {...this.overkillEnv};
+    return server;
   }
   setOverkillTools(on) { this.overkillTools = on !== false; return {overkillTools: this.overkillTools}; }
   event(value) { this.emit('event', value); }
@@ -1501,7 +1503,26 @@ class AgentHub extends EventEmitter {
     if (ratio >= 0.8 && !this.capWarned.has(key)) { this.capWarned.add(key); this.event({type: 'notice', text: `${session.account.name} has used ${Math.round(ratio * 100)}% of today’s cap.`}); }
   }
   // Keeps a short record of each session's conversation for hand-offs.
+  // Writes each session into Overkill's flight recorder (journal/raw/DATE.jsonl)
+  // so journal search, replay, narrate and the behaviour monitor cover Claude
+  // Code and Codex sessions too.
+  journalEvent(session, event) {
+    if (!this.journalDir) return;
+    let type = '', content = '';
+    if (event.kind === 'message' && event.role === 'user') { type = 'user_input'; content = String(event.text || ''); }
+    else if (event.kind === 'tool' && event.status === 'running') { type = 'tool_call'; content = `${event.name}${event.input ? ` ${event.input}` : ''}`; }
+    else if (event.kind === 'tool' && event.status && event.status !== 'running') { type = event.status === 'failed' ? 'error' : 'tool_result'; content = `${event.name}: ${event.output || event.status}`; }
+    else if (event.kind === 'turn_end') { type = event.ok ? 'agent_reply' : 'error'; content = String(event.ok ? event.text || '' : event.error || 'turn failed'); }
+    else if (event.kind === 'error') { type = 'error'; content = String(event.text || event.message || ''); }
+    if (!type || !content) return;
+    const now = new Date();
+    const entry = {id: crypto.randomUUID(), type, session_id: `desktop-${session.id}`, timestamp: now.toISOString(), content: clip(content, 8000),
+      metadata: {source: 'desktop', account: session.account.name, provider: session.account.provider, bot: session.bot || undefined, workspace: session.workspace, ...(event.kind === 'tool' ? {tool: event.name} : {})}};
+    const file = path.join(this.journalDir, 'raw', `${now.toISOString().slice(0, 10)}.jsonl`);
+    this.journalQueue = (this.journalQueue || Promise.resolve()).then(() => fsp.mkdir(path.dirname(file), {recursive: true})).then(() => fsp.appendFile(file, `${JSON.stringify(entry)}\n`)).catch(() => {});
+  }
   logEvent(session, event) {
+    this.journalEvent(session, event);
     if (event.kind === 'message' && event.role === 'user') { session.turnTools = 0; session.turnToolNames = []; }
     if (event.kind === 'tool' && event.status === 'running') { session.turnTools = (session.turnTools || 0) + 1; (session.turnToolNames ||= []).push(String(event.name || '').slice(0, 60)); }
     if (event.kind === 'turn_end' && event.ok && this.autoSkills && (session.turnTools || 0) >= 8 && session.role !== 'reviewer') this.event({type: 'skill_suggestion', session: session.id, tools: session.turnTools});
@@ -1542,6 +1563,68 @@ class AgentHub extends EventEmitter {
     this.event({type: 'debate', debate: this.debateView(debate)});
     await this.send({session: a.id, text: `Debate. Question: ${topic}\n\nGive your position and your strongest reasons, concisely. Another agent (${b.account.name}) will challenge it.`});
     return this.debateView(debate);
+  }
+  // ---------------------------------------------------------- group chat --
+  // Several open sessions (bots or accounts) share one room. A message goes to
+  // the members it @mentions, or to everyone; replies that @mention another
+  // member are passed on, up to a few hops per message.
+  memberName(s) { return s.bot || s.account.name; }
+  async startRoom(input) {
+    const ids = [...new Set(Array.isArray(input?.members) ? input.members.map(String) : [])];
+    if (ids.length < 2 || ids.length > 8) throw new Error('Pick two to eight sessions for the group.');
+    const members = ids.map(id => this.session(id));
+    for (const s of members) if (s.status === 'closed') throw new Error(`${this.memberName(s)}’s session has ended.`);
+    const names = members.map(s => this.memberName(s));
+    if (new Set(names).size !== names.length) throw new Error('Two members share a name; start one as a bot to tell them apart.');
+    const name = String(input?.name || '').trim().slice(0, 60) || 'Group chat';
+    this.rooms ||= new Map();
+    const room = {id: `r${Date.now().toString(36)}`, name, members: ids, active: true, transcript: [], waiting: new Set(), hops: 0, maxHops: Math.max(1, Math.min(12, Number(input?.maxHops) || 6))};
+    this.rooms.set(room.id, room);
+    this.event({type: 'room', room: this.roomView(room)});
+    return this.roomView(room);
+  }
+  roomView(r) { return {id: r.id, name: r.name, active: r.active, members: r.members.map(id => { const s = this.sessions.get(id); return {id, name: s ? this.memberName(s) : '?', busy: r.waiting.has(id)}; }), transcript: r.transcript.slice(-200), reason: r.reason || ''}; }
+  room(id) { const r = this.rooms?.get(id); if (!r) throw new Error('No such group chat.'); return r; }
+  mentions(r, text, except = '') {
+    const found = [];
+    for (const id of r.members) { const s = this.sessions.get(id); if (!s || id === except) continue; const n = this.memberName(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); if (new RegExp(`(^|[^\\w@])@${n}\\b`, 'i').test(text)) found.push(id); }
+    return found;
+  }
+  roomPrompt(r, to, from, text) {
+    const others = r.members.filter(id => id !== to.id).map(id => this.sessions.get(id)).filter(Boolean).map(s => `@${this.memberName(s)}`).join(', ');
+    return `Group chat "${r.name}". You are @${this.memberName(to)}; the others are ${others}. ${from} said:\n\n${text}\n\nReply to the group, briefly. To ask a specific member something, @mention them.`;
+  }
+  async roomSay(input) {
+    const r = this.room(input?.room);
+    if (!r.active) throw new Error('This group chat has ended.');
+    const text = validText(input?.text);
+    r.hops = 0;
+    r.transcript.push({from: 'you', text: clip(text, 20000), at: Date.now()});
+    const targets = this.mentions(r, text);
+    for (const id of targets.length ? targets : r.members) this.roomSend(r, id, 'You', text);
+    this.event({type: 'room', room: this.roomView(r)});
+    return this.roomView(r);
+  }
+  roomSend(r, id, from, text) {
+    const s = this.sessions.get(id);
+    if (!s || s.status === 'closed') return;
+    r.waiting.add(id);
+    this.send({session: id, text: this.roomPrompt(r, s, from, text)}).catch(error => { r.waiting.delete(id); r.transcript.push({from: 'system', text: `${this.memberName(s)}: ${error.message}`, at: Date.now()}); this.event({type: 'room', room: this.roomView(r)}); });
+  }
+  stopRoom(id) { const r = this.room(id); r.active = false; r.reason = 'ended'; r.waiting.clear(); this.event({type: 'room', room: this.roomView(r)}); return this.roomView(r); }
+  onRoomEvent(session, event) {
+    if (event.kind !== 'turn_end' || !this.rooms) return;
+    for (const r of this.rooms.values()) {
+      if (!r.active || !r.waiting.has(session.id)) continue;
+      r.waiting.delete(session.id);
+      const name = this.memberName(session), text = event.ok ? String(event.text || '') : `(turn failed: ${event.error || 'unknown'})`;
+      r.transcript.push({from: name, session: session.id, text: clip(text, 20000), at: Date.now()});
+      if (event.ok && r.hops < r.maxHops) {
+        const next = this.mentions(r, text, session.id).filter(id => !r.waiting.has(id));
+        if (next.length) { r.hops += 1; for (const id of next) this.roomSend(r, id, `@${name}`, text); }
+      } else if (event.ok && this.mentions(r, text, session.id).length) r.transcript.push({from: 'system', text: 'Paused: the members have passed messages back and forth enough times. Say something to carry on.', at: Date.now()});
+      this.event({type: 'room', room: this.roomView(r)});
+    }
   }
   debateView(d) { return {id: d.id, a: d.a, b: d.b, topic: d.topic, rounds: d.rounds, round: d.round, active: d.active, transcript: d.transcript.slice(), reason: d.reason || ''}; }
   stopDebate(id) { const d = this.debates?.get(id); if (!d) throw new Error('No such debate.'); this.endDebate(d, 'stopped'); return this.debateView(d); }
@@ -1727,6 +1810,7 @@ Work through this step by step across several turns if needed. When it is comple
     this.onLoopEvent(session, event);
     this.logEvent(session, event);
     this.onDebateEvent(session, event);
+    this.onRoomEvent(session, event);
     if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});

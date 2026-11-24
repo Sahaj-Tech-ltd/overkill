@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -63,7 +62,7 @@ sub-sections rather than overwriting.`,
 		if err != nil {
 			return err
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 		rec := journal.NewFlightRecorder(jdir, sid)
 
 		provider, modelName := buildNarrateProvider()

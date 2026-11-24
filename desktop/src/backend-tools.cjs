@@ -6,6 +6,10 @@
 const {spawn, execFile} = require('node:child_process');
 const fs = require('node:fs');
 
+// Extra environment for Overkill's own processes only (e.g. DATABASE_URL for
+// the local database). Agent CLIs and their shells never get it.
+const overkillEnv = {};
+
 class ToolsClient {
   constructor({executable, workspace, session = 'desktop', env = {}, spawnImpl = spawn, timeoutMs = 60000}) {
     this.executable = executable; this.workspace = workspace; this.session = session; this.env = env; this.spawnImpl = spawnImpl; this.timeoutMs = timeoutMs;
@@ -14,7 +18,7 @@ class ToolsClient {
   start() {
     if (this.ready) return this.ready;
     if (!this.executable || !fs.existsSync(this.executable)) return Promise.reject(new Error('The Overkill backend binary is missing from this build.'));
-    const child = this.spawnImpl(this.executable, ['tools-mcp', '--workspace', this.workspace, '--session', this.session], {cwd: this.workspace, windowsHide: true, env: {...process.env, OVERKILL_NO_UPDATE_CHECK: '1', ...this.env}});
+    const child = this.spawnImpl(this.executable, ['tools-mcp', '--workspace', this.workspace, '--session', this.session], {cwd: this.workspace, windowsHide: true, env: {...process.env, OVERKILL_NO_UPDATE_CHECK: '1', ...overkillEnv, ...this.env}});
     this.child = child;
     child.stdout.setEncoding?.('utf8');
     child.stdout.on('data', chunk => this.onData(String(chunk)));
@@ -86,7 +90,7 @@ class ToolsPool {
 function runOverkill(executable, args, {cwd, timeoutMs = 120000, env = {}, execFileImpl = execFile} = {}) {
   return new Promise((resolve, reject) => {
     if (!executable || !fs.existsSync(executable)) { reject(new Error('The Overkill backend binary is missing from this build.')); return; }
-    execFileImpl(executable, args, {cwd, windowsHide: true, timeout: timeoutMs, maxBuffer: 16 << 20, env: {...process.env, OVERKILL_NO_UPDATE_CHECK: '1', NO_COLOR: '1', ...env}}, (error, stdout, stderr) => {
+    execFileImpl(executable, args, {cwd, windowsHide: true, timeout: timeoutMs, maxBuffer: 16 << 20, env: {...process.env, OVERKILL_NO_UPDATE_CHECK: '1', NO_COLOR: '1', ...overkillEnv, ...env}}, (error, stdout, stderr) => {
       const clean = text => String(text || '').replace(/\x1b\[[0-9;]*m/g, '');
       if (error && !stdout) { reject(new Error(clean(stderr || error.message).trim().split('\n').filter(l => !/\bWRN\b/.test(l)).pop() || 'The command failed.')); return; }
       resolve({ok: !error, stdout: clean(stdout), stderr: clean(stderr)});
@@ -105,4 +109,4 @@ function lastJSON(text) {
   throw new Error('The backend did not return JSON.');
 }
 
-module.exports = {ToolsClient, ToolsPool, runOverkill, lastJSON};
+module.exports = {overkillEnv, ToolsClient, ToolsPool, runOverkill, lastJSON};

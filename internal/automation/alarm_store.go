@@ -94,6 +94,27 @@ func (s *PostgresAlarmStore) migrate() error {
 	if err != nil {
 		return err
 	}
+	// Databases created by an older schema (schedule/enabled columns) are
+	// upgraded in place so the store's queries work.
+	for _, stmt := range []string{
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS fire_at TIMESTAMPTZ`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS prompt TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS fired BOOLEAN NOT NULL DEFAULT false`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS cancelled BOOLEAN NOT NULL DEFAULT false`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS fired_at TIMESTAMPTZ`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS result TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE automation_alarms ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0`,
+		`DO $$ BEGIN
+			IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'automation_alarms' AND column_name = 'schedule') THEN
+				ALTER TABLE automation_alarms ALTER COLUMN schedule DROP NOT NULL;
+			END IF;
+		END $$`,
+	} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			return err
+		}
+	}
 	_, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_alarms_fire_at ON automation_alarms (fire_at)`)
 	return err
 }

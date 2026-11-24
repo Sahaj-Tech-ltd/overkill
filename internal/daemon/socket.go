@@ -31,6 +31,15 @@ import (
 // the pidfile because some platforms (macOS) restrict socket paths to
 // 104 chars; we keep the directory shallow.
 func SocketPath() (string, error) {
+	// An explicit OVERKILL_HOME keeps separate installs (and tests) from
+	// talking to each other's daemon.
+	// Unix socket paths are limited to about 104-107 bytes; a long
+	// OVERKILL_HOME falls back to the shared default.
+	if dir := os.Getenv("OVERKILL_HOME"); dir != "" {
+		if p := filepath.Join(dir, "daemon.sock"); len(p) <= 100 {
+			return p, nil
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

@@ -40,7 +40,7 @@ appends every finding to ~/.overkill/failed_hypotheses/.`,
 		if err != nil {
 			return err
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 		sid := "default"
 		if len(args) == 1 {
 			sid = args[0]

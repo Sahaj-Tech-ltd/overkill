@@ -96,15 +96,8 @@ func Migrate(db *sql.DB) error {
 
 		// Routines are owned by dbschema.Routines.
 
-		// Automation alarms
-		`CREATE TABLE IF NOT EXISTS automation_alarms (
-			id         TEXT PRIMARY KEY,
-			name       TEXT NOT NULL DEFAULT '',
-			schedule   TEXT NOT NULL,
-			action     TEXT NOT NULL DEFAULT '',
-			enabled    BOOLEAN NOT NULL DEFAULT true,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`,
+		// Automation alarms are owned by automation.PostgresAlarmStore (an older
+		// schema here used to win the race and break its migration).
 
 		// Bookmarks are owned by dbschema.GatewayBookmarks.
 

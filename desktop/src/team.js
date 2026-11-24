@@ -793,6 +793,7 @@
   const APP_COMMANDS = [
     {name: 'fork', description: 'Start a new session from a copy of this conversation', run: s => s.panel.querySelector('[aria-label="Fork this conversation"]')?.click()},
     {name: 'export', description: 'Save this conversation as Markdown', run: s => exportTranscript(s), override: true},
+    {name: 'export-html', description: 'Save this conversation as a web page', run: s => exportHtml(s)},
     {name: 'compact', description: 'Summarise the conversation so far to free up context', run: s => attempt(async () => { await hub.compact(s.info.id); announce('Compacting the conversation.'); })},
     {name: 'new', description: 'Start a fresh session with this account', run: s => startSession(s.info.account), override: true},
     {name: 'check', description: 'Ask a Codex reviewer to check the changes in this workspace', run: s => runReview(s.info.id, 'check'), lead: true},
@@ -1241,6 +1242,24 @@
       else lines.push(`> ${r.text.replace(/\n/g, '\n> ')}`, '');
     }
     return lines.join('\n');
+  }
+  // A self-contained web page of the conversation: no scripts, inline styles only.
+  function transcriptHtml(s) {
+    const esc = t => String(t || '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+    const title = s.title || `${s.info.account} · ${roleLabel(s.info)}`;
+    const blocks = (s.records || []).map(r => {
+      const when = new Date(r.at).toLocaleTimeString();
+      if (r.role === 'user') return `<section class="you"><h2>You <time>${esc(when)}</time></h2><pre>${esc(r.text)}</pre>${r.note ? `<p class="note">${esc(r.note)}</p>` : ''}</section>`;
+      if (r.role === 'assistant') return `<section class="agent"><h2>${esc(s.info.account)} <time>${esc(when)}</time></h2><pre>${esc(r.text)}</pre></section>`;
+      return `<blockquote><pre>${esc(r.text)}</pre></blockquote>`;
+    }).join('\n');
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#1f2328;background:#fff}h1{font-size:1.4rem}header p{color:#59636e}section{border:1px solid #d1d9e0;border-radius:8px;padding:.5rem 1rem;margin:1rem 0}section.you{background:#f6f8fa}h2{font-size:.95rem;margin:.25rem 0}time{color:#59636e;font-weight:normal;margin-left:.5rem}pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;margin:.25rem 0}blockquote{color:#59636e;border-left:3px solid #d1d9e0;margin:.5rem 0;padding-left:1rem}.note{font-style:italic;color:#59636e}@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}section{border-color:#30363d}section.you{background:#161b22}header p,time,blockquote,.note{color:#9198a1}}</style></head><body><header><h1>${esc(title)}</h1><p>${esc(PROVIDER[s.info.provider])} session · ${esc(s.info.workspace || folder)} · exported ${esc(new Date().toLocaleString())}</p></header>${blocks}</body></html>`;
+  }
+  async function exportHtml(s) {
+    if (!s.records?.length) { showError('Nothing to export yet.'); return; }
+    const name = `${(s.title || s.info.account).replace(/[^\w .-]+/g, ' ').trim().slice(0, 60) || 'transcript'}.html`;
+    const r = await attempt(() => window.overkill.saveText({defaultName: name, text: transcriptHtml(s)}));
+    if (r?.saved) announce(`Saved a web page of this session to ${r.path}.`);
   }
   async function exportTranscript(s) {
     if (!s.records?.length) { showError('Nothing to export yet.'); return; }
@@ -1792,6 +1811,7 @@
     if (live) {
       add('This session', 'Fork this conversation', () => s.panel.querySelector('[aria-label="Fork this conversation"]')?.click());
       add('This session', 'Export transcript', () => exportTranscript(s));
+      add('This session', 'Export as a web page (HTML)', () => exportHtml(s));
       add('This session', 'Compact conversation', () => attempt(async () => { await hub.compact(s.info.id); announce('Compacting the conversation.'); }));
       add('This session', 'Find in transcript', () => openFind(s), 'Ctrl+F');
       add('This session', 'Stop the answer', () => attempt(() => hub.interrupt(s.info.id)));
@@ -1806,6 +1826,7 @@
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
     add('Panels', 'Bots: named agents with a persona', () => $('team-bots-open').click());
+    add('Panels', 'Automation: alarms, schedules, routines, daemon', () => $('team-auto-open').click());
     add('Panels', 'Runtimes: run sessions over SSH or in Docker', () => $('team-runtimes-open').click());
     add('App', 'Import from Hermes, OpenClaw, Claude Code, Codex, Cursor', () => openImport());
     if (live) add('This session', 'Save this work as a skill…', () => openSkill(s));
@@ -1818,6 +1839,7 @@
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
     add('Panels', 'Debate: two agents argue a question', () => openDebate());
+    add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
@@ -2133,6 +2155,44 @@
     $('team-debate-stop').hidden = !live; $('team-debate-start').disabled = live;
     $('team-debate-status').textContent = !d ? '' : live ? `Round ${d.round} of ${d.rounds} · waiting for ${names(d.transcript.length % 2 ? d.b : d.a)}…` : `Debate ${d.reason}.`;
   }
+  // ----------------------------------------------------------- group chat --
+  let room = null, roomBack = null;
+  const roomError = m => { $('team-room-error').textContent = m ? clean(m) : ''; $('team-room-error').hidden = !m; };
+  function paintRoom(r) {
+    room = r;
+    const live = !!r?.active;
+    $('team-room-setup').hidden = live; $('team-room-say').hidden = !live; $('team-room-stop').hidden = !live;
+    $('team-room-log').replaceChildren(...(r?.transcript || []).map(t => el('li', {'data-who': t.from === 'you' ? 'a' : t.from === 'system' ? 'system' : 'b'},
+      el('p', {class: 'debate-who', text: t.from === 'you' ? 'You' : t.from === 'system' ? 'Note' : `@${t.from}`}), md.render(t.text, {onCopy: copyText}))));
+    const busy = (r?.members || []).filter(m => m.busy).map(m => `@${m.name}`);
+    $('team-room-status').textContent = !r ? '' : !live ? 'Group chat ended.' : busy.length ? `${busy.join(', ')} ${busy.length === 1 ? 'is' : 'are'} replying…` : `${r.name}: ${r.members.map(m => `@${m.name}`).join(', ')}`;
+    const log = $('team-room-log'); log.scrollTop = log.scrollHeight;
+  }
+  function openRoom() {
+    const live = [...sessions.values()].filter(s => s.info.status !== 'closed');
+    if (live.length < 2) { showError('Open two or more sessions (bots or accounts) first.'); return; }
+    roomBack = document.activeElement; roomError('');
+    if (!room?.active) $('team-room-members').replaceChildren(...live.map(s => { const id = `room-m-${s.info.id}`; const box = el('input', {type: 'checkbox', id, value: s.info.id}); box.checked = true; return el('label', {class: 'gw-bool', for: id}, box, el('span', {text: `${s.info.bot || s.info.account} · ${PROVIDER[s.info.provider]}`})); }));
+    paintRoom(room);
+    if ($('team-bots').open) $('team-bots').close();
+    $('team-room').showModal(); (room?.active ? $('team-room-text') : $('team-room-name')).focus();
+  }
+  const closeRoom = () => { $('team-room').close(); (roomBack?.isConnected ? roomBack : $('team-panels')).focus(); };
+  $('team-room-close').addEventListener('click', closeRoom);
+  $('team-room').addEventListener('cancel', event => { event.preventDefault(); closeRoom(); });
+  $('team-bots-room').addEventListener('click', () => openRoom());
+  $('team-room-stop').addEventListener('click', () => attempt(async () => paintRoom(await hub.stopRoom(room.id))));
+  $('team-room-setup').addEventListener('submit', async event => {
+    event.preventDefault();
+    const members = [...$('team-room-members').querySelectorAll('input:checked')].map(b => b.value);
+    try { paintRoom(await hub.startRoom({members, name: $('team-room-name').value})); roomError(''); $('team-room-text').focus(); } catch (error) { roomError(error); }
+  });
+  $('team-room-say').addEventListener('submit', async event => {
+    event.preventDefault();
+    const text = $('team-room-text').value.trim(); if (!text) return;
+    try { paintRoom(await hub.roomSay({room: room.id, text})); $('team-room-text').value = ''; roomError(''); } catch (error) { roomError(error); }
+  });
+  hub.onEvent(event => { if (event.type === 'room' && (!room || room.id === event.room.id)) paintRoom(event.room); });
   function openDebate() {
     const live = [...sessions.values()].filter(s => s.info.status !== 'closed');
     if (live.length < 2) { showError('Open two sessions first (any accounts), then start a debate.'); return; }
@@ -2235,11 +2295,21 @@
     }},
     {id: 'tasks', label: 'Tasks', async render(box) { box.replaceChildren(el('p', {class: 'dialog-help', text: 'Tasks agents opened, across sessions.'}), listView(await memCall('task_list', {limit: 100}), 'No tasks yet.')); }},
     {id: 'journal', label: 'Journal', async render(box) {
-      const holder = el('div');
-      const run = async q => holder.replaceChildren(listView(await memCall('journal_search', {query: q}), q ? 'Nothing matches.' : 'Search the journal of past work.'));
-      const {form, input} = searchBar('Search what agents did', q => attempt(() => run(q)));
-      box.replaceChildren(el('p', {class: 'dialog-help', text: 'The flight recorder: inputs, replies, tool calls and errors from earlier sessions.'}), form, holder);
-      input.focus();
+      const cliApi = window.overkill.cli;
+      const holder = el('div'), out = el('pre', {class: 'mem-raw', hidden: true, 'aria-live': 'polite'});
+      const show = async (label, run) => { out.hidden = false; out.textContent = `${label}…`; try { out.textContent = (await run()).trim() || 'Nothing recorded.'; } catch (error) { out.textContent = clean(error); } };
+      const run = async q => holder.replaceChildren(listView(await memCall('journal_search', {query: q}), 'Nothing matches.'));
+      const {form} = searchBar('Search what agents did', q => attempt(() => run(q)));
+      const sessionsList = await cliApi.journalSessions();
+      const sessionsView = sessionsList.length ? el('ul', {class: 'mem-list'}, ...sessionsList.slice(0, 40).map(s => el('li', {},
+        el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: s.title || s.id}), el('p', {class: 'mem-meta', text: `${s.source === 'desktop' ? s.account || 'desktop' : 'Overkill'} · ${new Date(s.last).toLocaleString()} · ${s.entries} entries · ${s.tools} tool calls${s.errors ? ` · ${s.errors} errors` : ''}`})),
+        el('div', {class: 'mem-actions'},
+          button('Replay', 'subtle', () => show('Replaying', () => cliApi.journalReplay(s.id)), {'aria-label': `Replay ${s.title || s.id}`}),
+          button('Behaviour scan', 'subtle', () => show('Scanning', () => cliApi.monitorScan(s.id)), {'aria-label': `Scan ${s.title || s.id} for risky behaviour`}),
+          button('Diary', 'subtle', () => show('Writing the diary entry', () => cliApi.journalNarrate(s.id)), {'aria-label': `Write a diary entry for ${s.title || s.id}`})))))
+        : el('p', {class: 'side-empty', text: 'No sessions recorded yet. Every session from now on is recorded here.'});
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'The flight recorder: every input, tool call, reply and error, from Claude Code, Codex and Overkill sessions.'}),
+        el('div', {class: 'mem-bar'}, busyButton('Scan today for risky behaviour', () => show('Scanning today', () => cliApi.monitorScan('')))), sessionsView, out, form, holder);
     }},
     {id: 'failed', label: 'Failed ideas', async render(box) {
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'Approaches that were tried and did not work, so agents don’t repeat them.'}), listView(await memCall('failhypo_search', {limit: 100, model_id: '*'}), 'None recorded yet.'));
@@ -2251,8 +2321,10 @@
     for (const b of $('team-memory-tabs').children) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
     const tab = MEMORY_TABS.find(t => t.id === id), box = $('team-memory-panel');
     box.setAttribute('aria-labelledby', `mem-tab-${id}`);
-    box.replaceChildren(el('p', {class: 'side-empty', text: 'Loading…'}));
-    try { await tab.render(box); } catch (error) { box.replaceChildren(); memError(clean(error)); }
+    // Each tab renders into its own pane; a slow tab finishing late never covers the one you switched to.
+    const pane = el('div', {class: 'tab-pane'}, el('p', {class: 'side-empty', text: 'Loading…'}));
+    box.replaceChildren(pane);
+    try { await tab.render(pane); } catch (error) { if (memTab === id) { pane.replaceChildren(); memError(clean(error)); } }
   }
   $('team-memory-tabs').replaceChildren(...MEMORY_TABS.map(t => {
     const b = el('button', {type: 'button', role: 'tab', id: `mem-tab-${t.id}`, 'data-tab': t.id, 'aria-controls': 'team-memory-panel', text: t.label});
@@ -2277,12 +2349,127 @@
   $('team-memory-close').addEventListener('click', closeMemory);
   $('team-memory').addEventListener('cancel', event => { event.preventDefault(); closeMemory(); });
 
+  // ----------------------------------------------------------- automation --
+  const dbApi = window.overkill.database, daemonApi = window.overkill.daemon;
+  // Overkill tools report some failures as {error}; show them instead of an empty list.
+  const autoCall = async (name, args) => { const r = await memCall(name, args); if (r && typeof r === 'object' && !Array.isArray(r) && typeof r.error === 'string') throw new Error(r.error); return r; };
+  const autoError = message => { $('team-auto-error').textContent = message ? clean(message) : ''; $('team-auto-error').hidden = !message; };
+  const attemptAuto = async fn => { try { autoError(''); return await fn(); } catch (error) { autoError(error); return undefined; } };
+  let autoTab = 'setup', autoBack = null, daemonState = null;
+  const needsDaemon = () => daemonState?.running ? null : el('p', {class: 'dialog-help warn', text: 'The daemon is not running, so nothing here fires. Start it on the Setup tab.'});
+  const field = (label, attrs) => { const id = `auto-${Math.random().toString(36).slice(2, 8)}`; const input = el('input', {id, ...attrs}); return {row: el('div', {class: 'gw-field'}, el('label', {for: id, text: label}), input), input}; };
+  function paintDaemonLog() { const log = $('team-auto-panel').querySelector('.auto-log'); if (log && daemonState) { log.textContent = daemonState.log || 'No output yet.'; log.scrollTop = log.scrollHeight; } }
+  const AUTO_TABS = [
+    {id: 'setup', label: 'Setup', async render(box) {
+      const db = await dbApi.state(); daemonState = await daemonApi.state();
+      const dbLine = db.mode === 'external' ? `Using your database at ${db.where}.`
+        : db.docker === false ? db.detail
+        : db.running ? `Running in Docker on ${db.where} (${db.imageName}).`
+        : db.image ? (db.created ? 'Stopped.' : 'Not set up yet. Overkill makes a private PostgreSQL in Docker, on this computer only.') : `Docker is ready, but the ${db.imageName} image is not on this computer.`;
+      const dbActions = [];
+      if (db.mode === 'external') dbActions.push(button('Forget this database', 'subtle', () => attemptAuto(async () => { await dbApi.forget(); render(); })));
+      else if (db.docker && !db.image) dbActions.push(busyButton(`Download ${db.imageName} (about 150 MB)`, async () => { await dbApi.pull(); render(); }));
+      else if (db.docker && !db.running) dbActions.push(busyButton(db.created ? 'Start database' : 'Set up database', async () => { await dbApi.start(); announce('Database running.'); render(); }));
+      else if (db.running) dbActions.push(busyButton('Stop database', async () => { await dbApi.stop(); render(); }));
+      const ext = field('Or use your own PostgreSQL', {type: 'password', placeholder: 'postgres://user:password@host:5432/overkill', autocomplete: 'off', maxlength: '2000'});
+      const extForm = el('form', {class: 'mem-bar'}, ext.input, el('button', {type: 'submit', text: 'Use it'}));
+      extForm.addEventListener('submit', event => { event.preventDefault(); if (!ext.input.value.trim()) return; attemptAuto(async () => { await dbApi.useExternal(ext.input.value.trim()); ext.input.value = ''; render(); }); });
+      const daemonLine = daemonState.running ? `Running since ${new Date(daemonState.startedAt).toLocaleTimeString()}.` : db.running ? 'Stopped.' : 'Needs the database.';
+      const daemonBtn = daemonState.running ? busyButton('Stop daemon', async () => { await daemonApi.stop(); render(); }) : button('Start daemon', 'accent', () => attemptAuto(async () => { daemonState = await daemonApi.start(); render(); }));
+      daemonBtn.disabled = !db.running && !daemonState.running;
+      box.replaceChildren(
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Database'}), el('p', {class: 'dialog-help', role: 'status', text: dbLine}), el('div', {class: 'dialog-actions'}, ...dbActions), db.mode !== 'external' ? el('div', {}, el('label', {for: ext.input.id, class: 'mem-meta', text: 'Or use your own PostgreSQL'}), extForm) : null),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Daemon'}), el('p', {class: 'dialog-help', role: 'status', text: daemonLine}), el('div', {class: 'dialog-actions'}, daemonBtn), el('pre', {class: 'mem-raw auto-log', 'aria-label': 'Daemon output'})));
+      paintDaemonLog();
+    }},
+    {id: 'alarms', label: 'Alarms', async render(box) {
+      const when = el('input', {type: 'text', maxlength: '60', placeholder: 'in 10m, +2h, or 2026-12-01T09:00:00Z', 'aria-label': 'When', class: 'mem-search'});
+      const prompt = el('input', {type: 'text', maxlength: '2000', placeholder: 'What should happen, e.g. Remind me to check the deploy', 'aria-label': 'Alarm prompt', class: 'mem-search'});
+      const form = el('form', {class: 'mem-bar'}, when, prompt, el('button', {type: 'submit', text: 'Set alarm'}));
+      const holder = el('div');
+      const load = async () => holder.replaceChildren(listView(await autoCall('alarm_list'), 'No alarms.', a => a.state === 'pending' || !a.state ? [button('Cancel', 'subtle', () => attemptAuto(async () => { await autoCall('alarm_cancel', {id: a.id}); load(); }))] : []));
+      form.addEventListener('submit', event => { event.preventDefault(); if (!when.value.trim() || !prompt.value.trim()) return; attemptAuto(async () => { await autoCall('alarm_set', {when: when.value.trim(), prompt: prompt.value.trim()}); prompt.value = ''; announce('Alarm set.'); load(); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'One-off reminders and jobs at a time you pick.'}), needsDaemon() || '', form, holder);
+      if (daemonState?.running) await load();
+    }},
+    {id: 'cron', label: 'Scheduled', async render(box) {
+      const cliApi = window.overkill.cli;
+      const schedule = el('input', {type: 'text', maxlength: '60', placeholder: '0 9 * * 1-5', 'aria-label': 'Schedule (five cron fields)', class: 'mem-search'});
+      const command = el('input', {type: 'text', maxlength: '2000', placeholder: 'Command to run, e.g. overkill run "summarise yesterday’s commits"', 'aria-label': 'Command', class: 'mem-search'});
+      const name = el('input', {type: 'text', maxlength: '80', placeholder: 'Name (optional)', 'aria-label': 'Job name', class: 'mem-search'});
+      const form = el('form', {class: 'mem-bar'}, schedule, command, name, el('button', {type: 'submit', text: 'Add job'}));
+      const holder = el('div'), runs = el('pre', {class: 'mem-raw', hidden: true, 'aria-live': 'polite'});
+      const when = t => t ? new Date(t).toLocaleString() : '—';
+      const load = async () => {
+        const jobs = await cliApi.cronList();
+        holder.replaceChildren(jobs.length ? el('ul', {class: 'mem-list'}, ...jobs.map(job => el('li', {},
+          el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: `${job.name} · ${job.schedule}${job.timezone && job.timezone !== 'UTC' ? ` (${job.timezone})` : ''}`}), el('p', {class: 'mem-meta', text: `${job.paused ? 'Paused' : job.status} · next ${when(job.next_run)} · last ${when(job.last_run)} · ${job.run_count} runs${job.failure_count ? `, ${job.failure_count} failed` : ''} · ${job.command}`})),
+          el('div', {class: 'mem-actions'},
+            button(job.paused ? 'Resume' : 'Pause', 'subtle', () => attemptAuto(async () => { await cliApi.cronAction({action: job.paused ? 'resume' : 'pause', id: job.id}); load(); }), {'aria-label': `${job.paused ? 'Resume' : 'Pause'} ${job.name}`}),
+            button('Runs', 'subtle', () => attemptAuto(async () => { const list = await cliApi.cronRuns(job.id); runs.hidden = false; runs.textContent = list.length ? list.map(r => `${when(r.run_at)}  ${r.success ? 'ok' : 'failed'}${r.error ? `  ${r.error}` : ''}${r.output ? `\n${r.output}` : ''}`).join('\n') : 'No runs yet.'; }), {'aria-label': `Recent runs of ${job.name}`}),
+            button('Delete', 'subtle', () => attemptAuto(async () => { if (!(await confirmDialog({title: `Delete ${job.name}?`, body: 'It stops running and is removed.', ok: 'Delete'}))) return; await cliApi.cronAction({action: 'rm', id: job.id}); load(); }), {'aria-label': `Delete ${job.name}`})))))
+          : el('p', {class: 'side-empty', text: 'No scheduled jobs.'}));
+      };
+      form.addEventListener('submit', event => { event.preventDefault(); attemptAuto(async () => { await cliApi.cronAdd({schedule: schedule.value, command: command.value, name: name.value}); command.value = ''; name.value = ''; announce('Job scheduled.'); load(); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Shell commands that run on a schedule (five cron fields, UTC). The daemon runs them; while it is stopped they wait.'}), needsDaemon() || '', form, holder, runs);
+      await load();
+    }},
+    {id: 'sops', label: 'Procedures', async render(box) {
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Standard operating procedures: multi-step runs that can wait for your approval.'}), listView(await autoCall('automation_list'), 'No procedures.'));
+    }},
+  ];
+  async function showAutoTab(id) {
+    autoTab = id; autoError('');
+    for (const b of $('team-auto-tabs').children) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    const tab = AUTO_TABS.find(t => t.id === id), box = $('team-auto-panel');
+    box.setAttribute('aria-labelledby', `auto-tab-${id}`);
+    const pane = el('div', {class: 'tab-pane'}, el('p', {class: 'side-empty', text: 'Loading…'}));
+    box.replaceChildren(pane);
+    if (!daemonState) daemonState = await daemonApi.state().catch(() => null);
+    try { await tab.render(pane); } catch (error) { if (autoTab === id) { pane.replaceChildren(); autoError(error); } }
+  }
+  const render = () => showAutoTab(autoTab); // repaint the current tab
+  function renderAutoTabs() {
+    $('team-auto-tabs').replaceChildren(...AUTO_TABS.map(t => {
+      const b = el('button', {type: 'button', role: 'tab', id: `auto-tab-${t.id}`, 'data-tab': t.id, 'aria-controls': 'team-auto-panel', text: t.label});
+      b.addEventListener('click', () => showAutoTab(t.id));
+      return b;
+    }));
+  }
+  renderAutoTabs();
+  $('team-auto-tabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...$('team-auto-tabs').children], i = tabs.findIndex(b => b.dataset.tab === autoTab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].focus(); showAutoTab(tabs[next].dataset.tab);
+  });
+  $('team-auto-open').addEventListener('click', () => {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    autoBack = document.activeElement;
+    $('team-auto').showModal();
+    showAutoTab(autoTab);
+    $(`auto-tab-${autoTab}`).focus();
+  });
+  const closeAuto = () => { $('team-auto').close(); (autoBack?.isConnected ? autoBack : $('team-auto-open')).focus(); };
+  $('team-auto-close').addEventListener('click', closeAuto);
+  $('team-auto').addEventListener('cancel', event => { event.preventDefault(); closeAuto(); });
+  hub.onEvent(event => {
+    if (event.type !== 'daemon') return;
+    const was = daemonState?.running; daemonState = event.state;
+    $('team-auto-dot').hidden = !event.state.running;
+    $('team-auto-open').setAttribute('aria-label', event.state.running ? 'Automation, daemon running' : 'Automation');
+    if ($('team-auto').open) { if (was !== event.state.running && autoTab === 'setup') render(); else paintDaemonLog(); }
+  });
+
   // --------------------------------------------------- extensions, health --
   const cli = window.overkill.cli;
   const extError = message => { $('team-ext-error').textContent = message || ''; $('team-ext-error').hidden = !message; };
   const textOut = text => el('pre', {class: 'mem-raw', text: String(text || '').trim() || 'Done.'});
   function busyButton(label, run) {
-    const b = button(label, '', async () => { b.disabled = true; const was = b.textContent; b.textContent = 'Working…'; try { extError(''); await run(); } catch (error) { extError(clean(error)); } finally { b.disabled = false; b.textContent = was; } });
+    // Errors show in the dialog the button is in.
+    const report = message => { const box = b.closest('dialog')?.querySelector('p.dialog-error'); if (!box) { extError(message); return; } box.textContent = message || ''; box.hidden = !message; };
+    const b = button(label, '', async () => { b.disabled = true; const was = b.textContent; b.textContent = 'Working…'; try { report(''); await run(); } catch (error) { report(clean(error)); } finally { b.disabled = false; b.textContent = was; } });
     return b;
   }
   const EXT_TABS = [
@@ -2333,6 +2520,27 @@
           el('p', {class: 'mem-title', text: `${c.name} — ${c.status}`}), el('p', {class: 'mem-meta', text: [c.category, c.detail, c.fix && c.status !== 'ok' ? `Fix: ${c.fix}` : ''].filter(Boolean).join(' · ')}))))),
         el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), busyButton('Run again', () => EXT_TABS.find(t => t.id === 'health').render(box))));
     }},
+    {id: 'settings', label: 'Backend settings', async render(box) {
+      const flags = await cli.features();
+      const list = el('ul', {class: 'mem-list'}, ...flags.map(f => {
+        const id = `flag-${f.name}`, box2 = el('input', {type: 'checkbox', id}); box2.checked = f.on;
+        box2.addEventListener('change', () => attempt(async () => { await cli.setFeature({name: f.name, on: box2.checked}); announce(`${f.name} ${box2.checked ? 'on' : 'off'}.`); }));
+        return el('li', {}, box2, el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: f.name.replace(/_/g, ' ')}), el('p', {class: 'mem-meta', text: f.description || 'Custom flag'})));
+      }));
+      const shown = el('pre', {class: 'mem-raw', 'aria-label': 'Overkill configuration, secrets hidden'});
+      const syncOut = el('pre', {class: 'mem-raw', 'aria-live': 'polite'});
+      const refresh = async () => { shown.textContent = await cli.configShow(); };
+      const key = el('input', {type: 'text', class: 'mem-search', maxlength: '120', placeholder: 'setting, e.g. agent.fallback_models', 'aria-label': 'Setting'});
+      const value = el('input', {type: 'text', class: 'mem-search', maxlength: '4000', placeholder: 'value, e.g. ["anthropic/claude-haiku-5-5"]', 'aria-label': 'Value'});
+      const form = el('form', {class: 'mem-bar'}, key, value, el('button', {type: 'submit', text: 'Set'}));
+      form.addEventListener('submit', event => { event.preventDefault(); if (!key.value.trim()) return; attempt(async () => { announce(await cli.configSet({key: key.value.trim(), value: value.value})); value.value = ''; await refresh(); }); });
+      box.replaceChildren(
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Feature flags'}), el('p', {class: 'dialog-help', text: 'Optional behaviours of Overkill’s backend. Changes apply to new sessions and the next daemon start.'}), list),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Sync'}), el('p', {class: 'dialog-help', text: 'Copy Overkill’s sessions and memory between computers. Set sync.backend (file, git or s3) and its settings below first.'}),
+          el('div', {class: 'mem-bar'}, busyButton('Sync status', async () => { syncOut.textContent = await cli.syncStatus(); }), busyButton('Push', async () => { syncOut.textContent = await cli.syncPush(); }), busyButton('Pull', async () => { syncOut.textContent = await cli.syncPull(); })), syncOut),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Configuration'}), el('p', {class: 'dialog-help', text: 'Overkill’s config.toml with secrets hidden. Set any value by its dotted name, such as agent.fallback_models or cost.daily_limit_usd.'}), form, shown));
+      await refresh();
+    }},
     {id: 'updates', label: 'Updates', async render(box) {
       const out = el('div');
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'Check for a newer Overkill backend and newer bundled skills and modules. Nothing is installed from here.'}),
@@ -2344,8 +2552,9 @@
     extTab = id; extError('');
     for (const b of $('team-ext-tabs').children) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
     const box = $('team-ext-panel'); box.setAttribute('aria-labelledby', `ext-tab-${id}`);
-    box.replaceChildren(el('p', {class: 'side-empty', text: 'Loading…'}));
-    try { await EXT_TABS.find(t => t.id === id).render(box); } catch (error) { box.replaceChildren(); extError(clean(error)); }
+    const pane = el('div', {class: 'tab-pane'}, el('p', {class: 'side-empty', text: 'Loading…'}));
+    box.replaceChildren(pane);
+    try { await EXT_TABS.find(t => t.id === id).render(pane); } catch (error) { if (extTab === id) { pane.replaceChildren(); extError(clean(error)); } }
   }
   $('team-ext-tabs').replaceChildren(...EXT_TABS.map(t => { const b = el('button', {type: 'button', role: 'tab', id: `ext-tab-${t.id}`, 'data-tab': t.id, 'aria-controls': 'team-ext-panel', text: t.label}); b.addEventListener('click', () => showExtTab(t.id)); return b; }));
   $('team-ext-tabs').addEventListener('keydown', event => {
