@@ -75,3 +75,44 @@ test('bots and runtimes save, list and delete', {timeout: 120000}, async t => {
   await page.locator('#team-runtimes-list .side-empty').waitFor();
   assert.deepEqual(errors, []);
 });
+
+test('session limits, goal mode and best of N dialogs (no model turns)', {timeout: 180000}, async t => {
+  const {page, errors} = await launch(t, {prefix: 'ok-e2e-goalui'});
+  // Best of N needs two builder accounts; with one it says so.
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Best of N');
+  await page.keyboard.press('Enter');
+  await page.getByText('Add at least two builder accounts first').waitFor({timeout: 10000});
+
+  await page.getByRole('button', {name: 'Start a session as lead'}).click({timeout: 60000});
+  const panel = page.locator('.team-panel:not([hidden])');
+  await panel.getByRole('textbox').waitFor({timeout: 60000});
+  await panel.getByRole('textbox').click();
+
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Limits for this session');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-limits[open]').waitFor();
+  assert.match(await page.locator('#team-limits-used').innerText(), /Used so far: \$0\.00 and 0 tool calls\./);
+  await page.locator('#team-limits-usd').fill('3');
+  await page.locator('#team-limits-tools').fill('60');
+  await page.locator('#team-limits-form button[type=submit]').click();
+  await page.locator('#team-limits').waitFor({state: 'hidden'});
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Limits for this session');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-limits[open]').waitFor();
+  assert.deepEqual([await page.locator('#team-limits-usd').inputValue(), await page.locator('#team-limits-tools').inputValue()], ['3', '60'], 'saved limits come back');
+  await page.locator('#team-limits-cancel').click();
+
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Work toward a goal');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-loop[open]').waitFor();
+  assert.equal(await page.locator('#team-loop-until').isHidden(), true, 'judge mode hides the stop word');
+  assert.equal(await page.locator('#team-loop-prompt-label').innerText(), 'Goal');
+  await page.locator('#team-loop-mode').selectOption('word');
+  assert.equal(await page.locator('#team-loop-until').isVisible(), true);
+  await page.locator('#team-loop-cancel').click();
+  assert.deepEqual(errors, []);
+});

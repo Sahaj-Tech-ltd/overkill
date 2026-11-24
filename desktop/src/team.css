@@ -853,3 +853,7 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .room-members { border: 0; padding: 0; margin: 0 0 .5rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 .room-members legend { font-weight: 600; margin-bottom: .25rem; }
 #team-room-log { max-height: 50vh; overflow: auto; }
+
+.bestof-list { list-style: none; padding: 0; }
+.bestof-item { border: 1px solid var(--t-line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.bestof-answer { white-space: pre-wrap; max-height: 12em; overflow: auto; margin: 6px 0; font-size: 12.5px; }

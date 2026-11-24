@@ -746,3 +746,94 @@ test('group chat: messages go to mentioned members, and replies that mention oth
   assert.equal(hub.stopRoom(room.id).active, false);
   await assert.rejects(hub.roomSay({room: room.id, text: 'hi'}), /ended/);
 });
+
+function signIn(root, name) {
+  const account = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === name);
+  fs.mkdirSync(account.config_dir, {recursive: true});
+  fs.writeFileSync(path.join(account.config_dir, 'signed-in'), '');
+}
+
+test('goal mode: a judge reads each answer and keeps the session going until the goal is met', async t => {
+  const {hub, root, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  signIn(root, 'lead');
+  const s = await hub.startSession({name: 'lead', workspace});
+  await assert.rejects(hub.startGoal({session: s.id, goal: ' '}), /Write the goal/);
+  await assert.rejects(hub.startGoal({session: s.id, goal: 'x'.repeat(3001)}), /under 3,000/);
+  const started = await hub.startGoal({session: s.id, goal: 'loop task: ship the feature', max: 10});
+  assert.deepEqual([started.active, started.goal, started.iteration], [true, 'loop task: ship the feature', 1]);
+  await waitFor(sessionEvent('info', e => e.session === s.id && /Loop ended after 3 turns: the judge says the goal is met/.test(e.text)), 'goal met', 15000);
+  const notes = events.filter(sessionEvent('info', e => e.session === s.id && /^Goal not met yet: Step 3 is not finished yet\./.test(e.text)));
+  assert.equal(notes.length, 2, 'the judge sent two turns back');
+  const sent = events.filter(sessionEvent('message', e => e.session === s.id)).map(e => e.event.text);
+  assert.match(sent[1], /^Keep going with the task\. A reviewer checked .*Step 3 is not finished yet\./);
+  assert.equal(hub.loopState(s.id).verdict, 'met');
+  await assert.rejects(hub.startLoop({session: s.id, prompt: 'x'}).then(() => hub.startGoal({session: s.id, goal: 'y'})), /already running/);
+  hub.stopLoop(s.id);
+
+  // A judge that cannot answer ends the goal instead of looping blind.
+  const other = await hub.startSession({name: 'lead', workspace});
+  await hub.startGoal({session: other.id, goal: 'loop task JUDGE BREAKS'});
+  await waitFor(sessionEvent('info', e => e.session === other.id && /could not check the goal/.test(e.text)), 'judge failure', 15000);
+});
+
+test('session limits stop a session at its budget or tool-call cap', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  assert.throws(() => hub.setSessionLimits({session: s.id, usd: -1}), /above \$0/);
+  assert.throws(() => hub.setSessionLimits({session: s.id, toolCalls: 1.5}), /whole number/);
+  assert.deepEqual(hub.setSessionLimits({session: s.id, usd: 0.4}), {usd: 0.4, toolCalls: null, spentUsd: 0, toolCallsUsed: 0});
+  await hub.send({session: s.id, text: 'cost please'});
+  await waitFor(sessionEvent('limits', e => e.session === s.id && e.spentUsd === 0.25), 'first turn counted');
+  await hub.send({session: s.id, text: 'cost please'});
+  await waitFor(sessionEvent('limits', e => e.session === s.id && e.spentUsd === 0.5), 'second turn counted');
+  await assert.rejects(hub.send({session: s.id, text: 'cost please'}), /reached its budget of \$0\.40 \(\$0\.50 spent\)/);
+  hub.setSessionLimits({session: s.id, usd: 5});
+  await hub.send({session: s.id, text: 'cost please'});
+
+  const t2 = await hub.startSession({name: 'lead', workspace});
+  hub.setSessionLimits({session: t2.id, toolCalls: 1});
+  await hub.send({session: t2.id, text: 'use two tools'});
+  await waitFor(sessionEvent('info', e => e.session === t2.id && /^Stopped: this session went past its limit of 1 tool call\./.test(e.text)), 'stopped mid-turn');
+  await waitFor(sessionEvent('turn_end', e => e.session === t2.id), 'tools turn');
+  assert.equal(hub.sessionLimits(t2.id).toolCallsUsed, 2);
+  await assert.rejects(hub.send({session: t2.id, text: 'use two tools'}), /limit of 1 tool call\./);
+  hub.setSessionLimits({session: t2.id, toolCalls: ''});
+  assert.equal(hub.sessionLimits(t2.id).toolCalls, null);
+  await hub.send({session: t2.id, text: 'use two tools'});
+  assert.ok(events.some(sessionEvent('limits')));
+});
+
+test('best of N runs one task on several accounts in worktrees, merges the pick and removes the rest', async t => {
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-hub-bo-'));
+  t.after(() => fs.rmSync(wtRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
+  const {hub, workspace, waitFor} = setup(t, {worktrees: new Worktrees({root: wtRoot})});
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'helper', provider: 'claude', role: 'sub'});
+  await hub.addAccount({name: 'rev', provider: 'codex', role: 'reviewer'});
+  await git(workspace, ['init', '-q', '-b', 'main']);
+  await git(workspace, ['config', 'core.autocrlf', 'false']);
+  await git(workspace, ['config', 'user.name', 't']); await git(workspace, ['config', 'user.email', 't@t']);
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(workspace, 'gone.txt'), 'bye\n');
+  await git(workspace, ['add', '-A']); await git(workspace, ['commit', '-qm', 'init']);
+  await assert.rejects(hub.startBestOf({prompt: 'edit files', accounts: ['lead'], workspace}), /2 to 4/);
+  await assert.rejects(hub.startBestOf({prompt: 'edit files', accounts: ['lead', 'rev'], workspace}), /reviewer/);
+  await assert.rejects(hub.startBestOf({prompt: ' ', accounts: ['lead', 'helper'], workspace}), /Write the task/);
+
+  const started = await hub.startBestOf({prompt: 'edit files', accounts: ['lead', 'helper'], workspace});
+  assert.equal(started.entries.length, 2);
+  assert.notEqual(started.entries[0].branch, started.entries[1].branch);
+  const done = await waitFor(e => e.type === 'bestof' && e.bestof.id === started.id && e.bestof.entries.every(x => x.status === 'done'), 'both finished');
+  assert.ok(done.bestof.entries.every(x => x.answer === 'edited' && x.changed > 0));
+  const loser = started.entries.find(e => e.account === 'helper');
+  const loserPath = hub.session(loser.session).worktree.path;
+
+  const picked = await hub.pickBestOf({id: started.id, session: started.entries.find(e => e.account === 'lead').session});
+  assert.deepEqual([picked.active, picked.picked, picked.merged.into], [false, 'lead', 'main']);
+  assert.equal(fs.readFileSync(path.join(workspace, 'new.txt'), 'utf8'), 'fresh\n', 'the winner is merged');
+  assert.equal(fs.existsSync(loserPath), false, 'the other worktree is removed');
+  assert.equal(hub.listSessions().some(s => s.id === loser.session), false);
+  await assert.rejects(hub.pickBestOf({id: started.id, session: loser.session}), /ended/);
+  await hub.removeWorktree({session: started.entries.find(e => e.account === 'lead').session, force: true});
+});

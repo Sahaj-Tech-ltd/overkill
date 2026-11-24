@@ -1196,6 +1196,8 @@ class AgentHub extends EventEmitter {
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
     if (s.status === 'closed') throw new Error('This session has ended. Start a new one.');
     await this.checkCap(s.account);
+    const over = this.overSessionLimit(s);
+    if (over) throw new Error(`${over} Raise it in Session limits, or start a new session.`);
     if (s.role === 'main') this.reviewRounds = 0;
     if (s.status === 'running' || s.status === 'starting' || s.queue?.length) {
       // Claude Code has no mid-turn steering; it and unsteerable Codex turns queue instead.
@@ -1251,6 +1253,8 @@ class AgentHub extends EventEmitter {
   // Every message to a session goes through here so the workspace is
   // snapshotted before the turn; the turn's file changes are computed when it ends.
   async sendTo(s, text, images = []) {
+    const over = this.overSessionLimit(s);
+    if (over) throw new Error(`${over} Raise it in Session limits, or start a new session.`);
     if (this.snapshots && s.role !== 'reviewer' && s.status === 'idle' && !s.turnBase) {
       s.turnBase = await this.snapshots.snapshot(s.workspace).catch(error => {
         if (!this.snapshotWarned) { this.snapshotWarned = true; this.event({type: 'notice', text: `File changes will not be tracked: ${clip(String(error.message).split('\n')[0], 200)}`}); }
@@ -1754,6 +1758,156 @@ class AgentHub extends EventEmitter {
     if (!reviewer.lastAnswer.trim()) throw new Error('The reviewer has no findings yet.');
     return Promise.resolve(this.sendTo(lead, `Findings from the ${reviewer.account.provider === 'codex' ? 'Codex' : 'Claude'} reviewer (${reviewer.account.name}). Verify each one; fix the real problems and explain any you reject as false positives:\n\n${tail(reviewer.lastAnswer, 20000)}`)).then(() => ({sent: true}));
   }
+  // ------------------------------------------------------- session limits --
+  // A spending and tool-call budget for one session, on top of the daily
+  // per-account caps. Going over stops the turn; new messages are refused
+  // until the limit is raised.
+  setSessionLimits(input) {
+    const s = this.session(input?.session);
+    const money = v => { if (v === null || v === '' || v === undefined) return null; const n = Number(v); if (!Number.isFinite(n) || n <= 0 || n > 100000) throw new Error('Enter a session budget above $0, or leave it empty.'); return Math.round(n * 100) / 100; };
+    const count = v => { if (v === null || v === '' || v === undefined) return null; const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 100000) throw new Error('Enter a whole number of tool calls (1 or more), or leave it empty.'); return n; };
+    const limits = {usd: money(input?.usd), toolCalls: count(input?.toolCalls)};
+    s.limits = limits.usd === null && limits.toolCalls === null ? null : limits;
+    s.limitHit = '';
+    const view = this.sessionLimits(s.id);
+    s.out({kind: 'limits', ...view});
+    return view;
+  }
+  sessionLimits(id) {
+    const s = this.session(id);
+    return {usd: s.limits?.usd ?? null, toolCalls: s.limits?.toolCalls ?? null, spentUsd: Math.round((s.spentUsd || 0) * 10000) / 10000, toolCallsUsed: s.toolCallsUsed || 0};
+  }
+  overSessionLimit(s) {
+    const l = s.limits;
+    if (!l) return '';
+    if (l.usd !== null && (s.spentUsd || 0) >= l.usd) return `This session reached its budget of $${l.usd.toFixed(2)} ($${(s.spentUsd || 0).toFixed(2)} spent).`;
+    if (l.toolCalls !== null && (s.toolCallsUsed || 0) >= l.toolCalls) return `This session reached its limit of ${l.toolCalls} tool call${l.toolCalls === 1 ? '' : 's'}.`;
+    return '';
+  }
+  trackSessionLimits(s, event) {
+    let changed = false;
+    if (event.kind === 'tool' && event.status === 'running') { s.toolCallsUsed = (s.toolCallsUsed || 0) + 1; changed = true; }
+    if (event.kind === 'stats' && event.turn) { s.spentUsd = (s.spentUsd || 0) + (Number(event.turn.costUsd) || 0); changed = true; }
+    if (!changed || !s.limits) return;
+    s.out({kind: 'limits', ...this.sessionLimits(s.id)});
+    const l = s.limits;
+    const over = l.toolCalls !== null && s.toolCallsUsed > l.toolCalls ? `went past its limit of ${l.toolCalls} tool call${l.toolCalls === 1 ? '' : 's'}`
+      : l.usd !== null && s.spentUsd >= l.usd && s.status === 'running' ? `reached its budget of $${l.usd.toFixed(2)}` : '';
+    if (over && !s.limitHit) {
+      s.limitHit = over;
+      s.out({kind: 'info', text: `Stopped: this session ${over}. Raise the limit to continue.`});
+      try { s.interrupt(); } catch {}
+    }
+  }
+  // ---------------------------------------------------------------- goals --
+  // Like a loop, but a separate judge (a one-shot Haiku call) reads each
+  // answer and decides whether the goal is met. If not, its note on what is
+  // missing becomes the next follow-up.
+  async startGoal(input) {
+    const s = this.session(input?.session);
+    const goal = typeof input?.goal === 'string' ? input.goal.trim() : '';
+    if (!goal) throw new Error('Write the goal.');
+    if (goal.length > 3000) throw new Error('Keep the goal under 3,000 characters; put the details in your first message instead.');
+    const max = Math.min(50, Math.max(1, Math.round(Number(input?.max) || 10)));
+    if (this.loops?.get(s.id)?.active) throw new Error('A loop or goal is already running in this session. Stop it first.');
+    if (s.status === 'running') throw new Error('Wait for the current answer to finish, or stop it, before setting a goal.');
+    this.loops ||= new Map();
+    const loop = {active: true, goal, max, n: 0, sending: false, until: '', verdict: '', judging: false};
+    this.loops.set(s.id, loop);
+    await this.loopSend(s, loop, `${goal}\n\nWork toward this goal across several turns if needed. After each answer a separate reviewer checks whether the goal is met, so end with what you did and how you checked it.`);
+    return this.loopView(loop);
+  }
+  async judgeGoal(session, loop, text) {
+    const prompt = 'You check whether an AI coding agent has met a goal. Read the goal and the agent\'s latest reply. On the first line write exactly DONE if the goal is fully met and the reply shows it was checked (tests run, output seen, files written), or CONTINUE if not. After CONTINUE, add one or two sentences on what is still missing. Be strict: an unverified claim is not done.';
+    const input = `GOAL:\n${loop.goal}\n\nTOOLS USED IN THE LATEST TURN: ${(session.turnToolNames || []).join(', ') || 'none'}\n\nAGENT'S LATEST REPLY:\n${tail(String(text || ''), 12000)}`;
+    const r = await this.oneShot({prompt, input, model: 'haiku', timeout: 120000});
+    const [first = '', ...rest] = r.text.trim().split('\n');
+    const done = /^\W*DONE\b/i.test(first);
+    return {done, note: done ? '' : clip([first.replace(/^\W*CONTINUE\b\W*/i, ''), ...rest].join(' ').replace(/\s+/g, ' ').trim(), 600)};
+  }
+  onGoalTurn(session, loop, event) {
+    loop.judging = true;
+    session.out({kind: 'loop', ...this.loopView(loop)});
+    this.judgeGoal(session, loop, event.text).then(v => {
+      loop.judging = false;
+      if (!loop.active) return;
+      loop.verdict = v.done ? 'met' : v.note;
+      if (v.done) { this.endLoop(session, 'the judge says the goal is met'); return; }
+      session.out({kind: 'info', text: `Goal not met yet: ${v.note || 'no reason given'}`});
+      if (loop.n >= loop.max) { this.endLoop(session, `reached the limit of ${loop.max} turns`); return; }
+      if (session.queue?.length) { this.endLoop(session, 'you queued a message'); return; }
+      if (session.status === 'closed') return;
+      this.loopSend(session, loop, `Keep going with the task. A reviewer checked your last answer against the goal and says it is not met yet: ${v.note || '(no detail)'}\n\nThe goal: ${loop.goal}`);
+    }, error => { loop.judging = false; this.endLoop(session, `could not check the goal: ${clip(String(error.message), 200)}`); });
+  }
+  // ------------------------------------------------------------ best of N --
+  // The same task on several accounts, each in its own git worktree. When
+  // they finish you compare them and merge the one you want; the other
+  // worktrees are removed.
+  async startBestOf(input) {
+    const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
+    if (!prompt) throw new Error('Write the task.');
+    const names = [...new Set((Array.isArray(input?.accounts) ? input.accounts : []).map(n => validName(n)))];
+    if (names.length < 2 || names.length > 4) throw new Error('Pick 2 to 4 accounts.');
+    if (!this.worktrees) throw new Error('Worktrees are not available.');
+    for (const name of names) {
+      const account = await this.store.get(name);
+      if (account.role === 'reviewer') throw new Error(`${name} is a reviewer; pick builder accounts.`);
+      await this.checkCap(account);
+    }
+    const group = {id: `bo-${crypto.randomBytes(4).toString('hex')}`, prompt: clip(prompt, 300), active: true, picked: '', entries: []};
+    try {
+      for (const name of names) {
+        const info = await this.startSession({name, workspace: input?.workspace, worktree: true});
+        this.session(info.id).bestOf = group.id;
+        group.entries.push({session: info.id, account: name, branch: info.worktree?.branch || '', status: 'running', answer: '', changed: null});
+      }
+    } catch (error) {
+      for (const e of group.entries) await this.removeWorktree({session: e.session, force: true}).catch(() => {});
+      throw error;
+    }
+    (this.bestOf ||= new Map()).set(group.id, group);
+    this.emitBestOf(group);
+    await Promise.all(group.entries.map(e => this.send({session: e.session, text: prompt}).catch(error => { e.status = 'failed'; e.answer = clip(String(error.message), 300); })));
+    this.emitBestOf(group);
+    return this.bestOfView(group);
+  }
+  bestOfView(g) { return {id: g.id, prompt: g.prompt, active: g.active, picked: g.picked, entries: g.entries.map(e => ({...e}))}; }
+  emitBestOf(g) { this.event({type: 'bestof', bestof: this.bestOfView(g)}); }
+  bestOfState(id) { const g = this.bestOf?.get(id); if (!g) throw new Error('That comparison has ended.'); return this.bestOfView(g); }
+  async onBestOfEvent(session, event) {
+    if (!session.bestOf || event.kind !== 'turn_end') return;
+    const g = this.bestOf?.get(session.bestOf), e = g?.entries.find(x => x.session === session.id);
+    if (!e || !g.active) return;
+    e.status = event.ok ? 'done' : 'failed';
+    e.answer = clip(String(event.ok ? event.text || '' : event.error || 'the turn did not finish'), 1500);
+    try { const st = await this.worktrees.status(session.worktree); e.changed = (st.dirty || 0) + (st.ahead || 0); } catch { e.changed = null; }
+    this.emitBestOf(g);
+  }
+  async pickBestOf(input) {
+    const g = this.bestOf?.get(input?.id);
+    if (!g || !g.active) throw new Error('That comparison has ended.');
+    const winner = g.entries.find(e => e.session === input?.session);
+    if (!winner) throw new Error('Pick one of the candidates.');
+    if (g.entries.some(e => this.sessions.get(e.session)?.status === 'running')) throw new Error('Wait for every candidate to finish, or stop them, first.');
+    const merged = await this.mergeWorktree(winner.session);
+    g.picked = winner.account; g.active = false;
+    for (const e of g.entries) {
+      if (e.session === winner.session) continue;
+      await this.removeWorktree({session: e.session, force: true}).catch(error => this.event({type: 'notice', text: `Could not remove ${e.branch}: ${error.message}`}));
+    }
+    this.emitBestOf(g);
+    return {...this.bestOfView(g), merged};
+  }
+  async discardBestOf(id) {
+    const g = this.bestOf?.get(id);
+    if (!g || !g.active) throw new Error('That comparison has ended.');
+    if (g.entries.some(e => this.sessions.get(e.session)?.status === 'running')) throw new Error('Stop the candidates that are still working first.');
+    for (const e of g.entries) await this.removeWorktree({session: e.session, force: true}).catch(() => {});
+    g.active = false;
+    this.emitBestOf(g);
+    return this.bestOfView(g);
+  }
   // --------------------------------------------------------------- loops --
   // Send a task, then a follow-up after every answer until the reply contains
   // the stop word, the turn cap is reached, a turn fails, or someone stops it.
@@ -1774,7 +1928,7 @@ class AgentHub extends EventEmitter {
 Work through this step by step across several turns if needed. When it is completely finished and checked, end your reply with ${until}.`);
     return this.loopView(loop);
   }
-  loopView(loop) { return {active: loop.active, iteration: loop.n, max: loop.max, until: loop.until, reason: loop.reason || ''}; }
+  loopView(loop) { return {active: loop.active, iteration: loop.n, max: loop.max, until: loop.until, reason: loop.reason || '', goal: loop.goal || '', verdict: loop.verdict || '', judging: !!loop.judging}; }
   async loopSend(s, loop, text) {
     loop.n += 1; loop.sending = true;
     s.out({kind: 'loop', ...this.loopView(loop)});
@@ -1794,7 +1948,8 @@ Work through this step by step across several turns if needed. When it is comple
     if (!loop?.active) return;
     if (event.kind === 'message' && event.role === 'user' && !loop.sending) { this.endLoop(session, 'you sent your own message'); return; }
     if (event.kind !== 'turn_end') return;
-    if (!event.ok) { this.endLoop(session, event.limit ? 'usage limit reached' : 'the turn did not finish'); return; }
+    if (!event.ok) { this.endLoop(session, event.limit ? 'usage limit reached' : session.limitHit ? `the session ${session.limitHit}` : 'the turn did not finish'); return; }
+    if (loop.goal) { this.onGoalTurn(session, loop, event); return; }
     if (String(event.text || '').toUpperCase().includes(loop.until.toUpperCase())) { this.endLoop(session, `the agent said ${loop.until}`); return; }
     if (loop.n >= loop.max) { this.endLoop(session, `reached the limit of ${loop.max} turns`); return; }
     if (session.queue?.length) { this.endLoop(session, 'you queued a message'); return; }
@@ -1809,6 +1964,8 @@ Work through this step by step across several turns if needed. When it is comple
     }
     this.onLoopEvent(session, event);
     this.logEvent(session, event);
+    this.trackSessionLimits(session, event);
+    this.onBestOfEvent(session, event).catch(() => {});
     this.onDebateEvent(session, event);
     this.onRoomEvent(session, event);
     if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
@@ -1838,7 +1995,7 @@ Work through this step by step across several turns if needed. When it is comple
       if (this.autoReview && this.reviewRounds < 2) { this.reviewRounds++; this.sendFindings({reviewer: session.id, lead: job.lead}).catch(error => this.event({type: 'notice', text: error.message})); }
       return;
     }
-    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length && !this.loops?.get(session.id)?.active) {
+    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length && !this.loops?.get(session.id)?.active && !session.bestOf) {
       this.review({lead: session.id, mode: 'check'}).catch(error => this.event({type: 'notice', text: `Automatic review skipped: ${error.message}`}));
     }
   }

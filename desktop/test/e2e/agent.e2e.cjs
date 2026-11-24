@@ -89,3 +89,40 @@ test('bots keep their persona and model; group chat passes @mentions on; Save as
   await page.locator('#team-room-stop').click();
   assert.deepEqual(errors, []);
 });
+
+test('goal mode: a Haiku session works until the judge says the goal is met; session limits save', {timeout: 900000, skip}, async t => {
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-goal'});
+  await page.getByRole('button', {name: 'Start a session as lead'}).click({timeout: 60000});
+  const panel = page.locator('.team-panel:not([hidden])');
+  await panel.getByLabel('Model').waitFor({state: 'visible', timeout: 60000});
+  await panel.getByLabel('Model').selectOption('haiku');
+
+  // Session limits through the palette.
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Limits for this session');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-limits[open]').waitFor();
+  await page.locator('#team-limits-usd').fill('3');
+  await page.locator('#team-limits-tools').fill('60');
+  await page.locator('#team-limits-form button[type=submit]').click();
+  await page.locator('#team-limits').waitFor({state: 'hidden'});
+
+  // Goal mode hides the stop-word fields.
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Work toward a goal');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-loop[open]').waitFor();
+  assert.equal(await page.locator('#team-loop-until').isHidden(), true);
+  await page.locator('#team-loop-prompt').fill('Create a file named done.txt in the current folder containing exactly the word ok, then show its contents to prove it.');
+  await page.locator('#team-loop-max').fill('4');
+  await page.locator('#team-loop-submit').click();
+  for (let i = 0; i < 200; i++) {
+    const allow = panel.getByRole('button', {name: /^Allow/});
+    if (await allow.count()) await allow.first().click();
+    if (await panel.getByText(/Loop ended after \d+ turns?:/).count()) break;
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  assert.match(await panel.getByText(/Loop ended after \d+ turns?:/).last().innerText(), /the judge says the goal is met/);
+  assert.equal(fs.readFileSync(path.join(dirs.ws, 'done.txt'), 'utf8').trim(), 'ok');
+  assert.deepEqual(errors, []);
+});

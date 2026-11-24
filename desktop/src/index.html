@@ -240,20 +240,49 @@
   <dialog id="team-loop" class="wide-dialog" aria-labelledby="team-loop-title" aria-describedby="team-loop-help">
     <form id="team-loop-form">
       <h2 id="team-loop-title">Loop until done</h2>
-      <p id="team-loop-help" class="dialog-help">Sends the task, then a follow-up after each answer, until the reply contains the stop word, the turn limit is reached, a turn fails, or you stop it. Sending your own message also stops it.</p>
+      <p id="team-loop-help" class="dialog-help">Sends the task, then a follow-up after each answer, until it is finished, the turn limit is reached, a turn fails, or you stop it. Sending your own message also stops it.</p>
       <div class="schedule-grid">
-        <label for="team-loop-prompt">Task</label>
+        <label for="team-loop-mode">Finish when</label>
+        <select id="team-loop-mode"><option value="word">the reply says the stop word</option><option value="judge">a judge model says the goal is met</option></select>
+        <label for="team-loop-prompt" id="team-loop-prompt-label">Task</label>
         <textarea id="team-loop-prompt" rows="4" maxlength="32000" required placeholder="e.g. Make every test in npm test pass. Fix the code, not the tests."></textarea>
-        <label for="team-loop-until">Stop word</label>
-        <input id="team-loop-until" type="text" maxlength="60" value="ALL DONE">
+        <label for="team-loop-until" class="loop-word">Stop word</label>
+        <input id="team-loop-until" class="loop-word" type="text" maxlength="60" value="ALL DONE">
         <label for="team-loop-max">Turn limit</label>
         <input id="team-loop-max" type="number" min="1" max="50" value="10">
-        <label for="team-loop-follow">Follow-up</label>
-        <textarea id="team-loop-follow" rows="2" maxlength="4000" placeholder="Keep going with the task. When it is completely finished and checked, end your reply with the stop word."></textarea>
+        <label for="team-loop-follow" class="loop-word">Follow-up</label>
+        <textarea id="team-loop-follow" class="loop-word" rows="2" maxlength="4000" placeholder="Keep going with the task. When it is completely finished and checked, end your reply with the stop word."></textarea>
       </div>
       <p id="team-loop-error" class="dialog-error" role="alert" hidden></p>
-      <div class="dialog-actions"><span class="spacer"></span><button id="team-loop-cancel" type="button">Cancel</button><button type="submit" class="accent">Start loop</button></div>
+      <p id="team-loop-judge-help" class="dialog-help" hidden>After each answer, Haiku on your lead Claude Code account reads it against the goal. If something is missing, its note is sent back as the next message.</p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-loop-cancel" type="button">Cancel</button><button type="submit" class="accent" id="team-loop-submit">Start loop</button></div>
     </form>
+  </dialog>
+  <dialog id="team-limits" aria-labelledby="team-limits-title">
+    <form id="team-limits-form">
+      <h2 id="team-limits-title">Limits for this session</h2>
+      <p class="dialog-help">On top of the account’s daily cap. When the session reaches a limit, its turn is stopped and new messages are refused until you raise it. Leave a box empty for no limit.</p>
+      <div class="schedule-grid">
+        <label for="team-limits-usd">Budget (USD)</label><input id="team-limits-usd" type="number" min="0.01" step="0.01" placeholder="e.g. 2.50">
+        <label for="team-limits-tools">Tool calls</label><input id="team-limits-tools" type="number" min="1" step="1" placeholder="e.g. 200">
+      </div>
+      <p id="team-limits-used" class="dialog-help" role="status"></p>
+      <p id="team-limits-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-limits-cancel" type="button">Cancel</button><button type="submit" class="accent">Save limits</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-bestof" class="wide-dialog compare-dialog" aria-labelledby="team-bestof-title">
+    <h2 id="team-bestof-title">Best of N</h2>
+    <form id="team-bestof-setup">
+      <p class="dialog-help">Runs one task on several accounts at once, each on its own branch in its own Git worktree. When they finish, compare them, open any session to look closer, and use the one you want: its branch is merged and the other worktrees are removed.</p>
+      <fieldset class="room-members"><legend>Accounts (2 to 4)</legend><div id="team-bestof-accounts"></div></fieldset>
+      <div class="schedule-grid"><label for="team-bestof-prompt">Task</label><textarea id="team-bestof-prompt" rows="4" maxlength="32000" placeholder="e.g. Add pagination to the orders API, with tests."></textarea></div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-bestof-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-bestof-status" class="dialog-help" role="status"></p>
+    <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
   </dialog>
   <dialog id="team-handoff" class="handoff-dialog" aria-labelledby="team-handoff-title">
     <h2 id="team-handoff-title">Send this answer to…</h2>

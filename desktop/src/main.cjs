@@ -148,6 +148,9 @@ else {
       startRoom: input => hub.startRoom({members: input?.members, name: input?.name}), roomSay: input => hub.roomSay({room: input?.room, text: input?.text}), stopRoom: id => hub.stopRoom(id),
       startDebate: input => hub.startDebate({a: input?.a, b: input?.b, topic: input?.topic, rounds: input?.rounds}), stopDebate: id => hub.stopDebate(id),
       startLoop: input => hub.startLoop({session: input?.session, prompt: input?.prompt, until: input?.until, max: input?.max, follow: input?.follow}), stopLoop: id => hub.stopLoop(id), loopState: id => hub.loopState(id),
+      startGoal: input => hub.startGoal({session: input?.session, goal: input?.goal, max: input?.max}),
+      sessionLimits: id => hub.sessionLimits(id), setSessionLimits: input => hub.setSessionLimits({session: input?.session, usd: input?.usd, toolCalls: input?.toolCalls}),
+      startBestOf: input => hub.startBestOf({prompt: input?.prompt, accounts: input?.accounts, workspace}), bestOfState: id => hub.bestOfState(id), pickBestOf: input => hub.pickBestOf({id: input?.id, session: input?.session}), discardBestOf: id => hub.discardBestOf(id),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
       saveImage: input => saveImage(attachmentsDir, input, {preview: bytes => {

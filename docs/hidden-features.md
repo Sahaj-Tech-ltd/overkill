@@ -128,6 +128,9 @@ Status on 2026-11-24, all in the team view. "Verified" means a real-app Playwrig
 | Agent-written skills | "Save as skill" on answers; optional suggestion after long tasks | verified |
 | Import from other agents | Memory → Import (Hermes, OpenClaw, Claude Code, Codex, Cursor) | verified scan |
 | Remote runtimes | Runtimes panel: SSH host, running container, fresh container per session | verified with real Docker |
+| Goal mode | `/goal` or the palette: like a loop, but a Haiku judge reads each answer against the goal and sends back what is missing | unit-tested with the fake CLI; dialog verified in the real app; a real Haiku run is blocked while the default Claude Code login has a billing problem |
+| Session limits | `/limits` or the palette: a dollar budget and a tool-call cap for one session; going over stops the turn and refuses new messages | unit-tested; dialog verified in the real app |
+| Best of N | palette → "Best of N": one task on 2–4 builder accounts, each in its own worktree; "Use this one" merges that branch and removes the others | unit-tested with real git worktrees |
 | Dead code from section 1 | speculation, SOP webhook, routine forwarder, parallel runner, recalibration probe now started (flags default off where they cost model calls); `flows` is a setup-wizard registry, not dead | wired |
 
-Still open: cloud sandboxes (Modal, Daytona, E2B need accounts), a driver for `delegate` worktree isolation, and the email, Teams and other channels from section 2. Known gaps: cron run logs have no output captured, `failure_count` never resets, and `monitor scan` found nothing in a session that ran `rm -rf /`.
+Still open: cloud sandboxes (Modal, Daytona, E2B need accounts), a driver for `delegate` worktree isolation, and the email, Teams and other channels from section 2. Fixed on 2026-11-24: cron run logs now keep each job's output (last 64 KB), `failure_count` resets after a success, and `monitor scan` has a destructive-action detector and reads desktop sessions (it used to see no commands in them at all).

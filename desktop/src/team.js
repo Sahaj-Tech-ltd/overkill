@@ -802,6 +802,8 @@
     {name: 'worktree', description: 'Start a parallel session on a new branch in its own Git worktree', run: s => startSession(s.info.account, null, {worktree: true}), builder: true},
     {name: 'terminal', description: 'Open the terminal drawer', run: () => setTerminalOpen(true)},
     {name: 'loop', description: 'Keep working on a task over several turns until it is done', run: s => openLoop(s), override: true},
+    {name: 'goal', description: 'Work toward a goal; a judge model checks each answer and sends back what is missing', run: s => openLoop(s, 'judge'), override: true},
+    {name: 'limits', description: 'Set a budget and a tool-call limit for this session', run: s => openLimits(s)},
   ];
   function appCommands(s) {
     const cli = new Set((s.options?.choices?.commands || []).map(c => c.name));
@@ -1403,6 +1405,7 @@
       case 'context': renderContext(s, e); break;
       case 'mcp': renderMcp(s, e.servers); break;
       case 'loop': renderLoop(s, e); break;
+      case 'limits': s.limits = e; if ($('team-limits').open && limitsFor === s) paintLimits(e); break;
       case 'rules': renderRules(s, e.rules); break;
       case 'checkpoint': s.nextCheckpoint = e.checkpointId; break;
       case 'stats': renderStats(s, e.stats); break;      case 'status': {
@@ -1504,10 +1507,21 @@
 
   // ----------------------------------------------------------------- loop --
   let loopFor = null, loopBack = null;
-  function openLoop(s) {
+  function syncLoopMode() {
+    const judge = $('team-loop-mode').value === 'judge';
+    for (const node of document.querySelectorAll('#team-loop .loop-word')) node.hidden = judge;
+    $('team-loop-judge-help').hidden = !judge;
+    $('team-loop-prompt-label').textContent = judge ? 'Goal' : 'Task';
+    $('team-loop-prompt').maxLength = judge ? 3000 : 32000;
+    $('team-loop-submit').textContent = judge ? 'Start working toward it' : 'Start loop';
+    if (loopFor) $('team-loop-title').textContent = `${judge ? 'Work toward a goal' : 'Loop until done'} · ${loopFor.info.account}`;
+  }
+  $('team-loop-mode').addEventListener('change', syncLoopMode);
+  function openLoop(s, mode = 'word') {
     if (!s || s.info.status === 'closed') { showError('Start or select a session first.'); return; }
     loopFor = s; loopBack = document.activeElement;
-    $('team-loop-title').textContent = `Loop until done · ${s.info.account}`;
+    $('team-loop-mode').value = mode === 'judge' ? 'judge' : 'word';
+    syncLoopMode();
     if (!$('team-loop-prompt').value && s.textarea.value.trim() && !s.textarea.value.trim().startsWith('/')) $('team-loop-prompt').value = s.textarea.value.trim();
     $('team-loop-error').hidden = true;
     $('team-loop').showModal(); $('team-loop-prompt').focus();
@@ -1519,11 +1533,13 @@
     event.preventDefault();
     const s = loopFor;
     try {
-      await hub.startLoop({session: s.info.id, prompt: $('team-loop-prompt').value, until: $('team-loop-until').value, max: Number($('team-loop-max').value), follow: $('team-loop-follow').value});
+      const judge = $('team-loop-mode').value === 'judge';
+      if (judge) await hub.startGoal({session: s.info.id, goal: $('team-loop-prompt').value, max: Number($('team-loop-max').value)});
+      else await hub.startLoop({session: s.info.id, prompt: $('team-loop-prompt').value, until: $('team-loop-until').value, max: Number($('team-loop-max').value), follow: $('team-loop-follow').value});
       if (s.textarea.value.trim() === $('team-loop-prompt').value.trim()) s.textarea.value = '';
       $('team-loop-prompt').value = '';
       $('team-loop').close(); select(s.info.id, false); s.loopStop?.focus();
-      announce(`Loop started in ${s.info.account}.`);
+      announce(`${judge ? 'Goal' : 'Loop'} started in ${s.info.account}.`);
     } catch (error) { $('team-loop-error').textContent = clean(error); $('team-loop-error').hidden = false; }
   });
   function renderLoop(s, e) {
@@ -1534,8 +1550,98 @@
       s.approvalsBox.before(s.loopBar);
     }
     s.loopBar.hidden = !e.active;
-    s.loopText.textContent = `Looping · turn ${e.iteration} of ${e.max} · stops when the reply says “${e.until}”`;
+    s.loopText.textContent = e.goal
+      ? `Working toward the goal · turn ${e.iteration} of ${e.max} · ${e.judging ? 'the judge is checking the answer…' : 'a judge checks each answer'}`
+      : `Looping · turn ${e.iteration} of ${e.max} · stops when the reply says “${e.until}”`;
+    s.loopStop.textContent = e.goal ? 'Stop' : 'Stop loop';
   }
+
+  // ------------------------------------------------------- session limits --
+  let limitsFor = null, limitsBack = null;
+  const limitsError = message => { $('team-limits-error').textContent = message || ''; $('team-limits-error').hidden = !message; };
+  function paintLimits(l) {
+    $('team-limits-used').textContent = `Used so far: $${Number(l.spentUsd || 0).toFixed(2)} and ${l.toolCallsUsed} tool call${l.toolCallsUsed === 1 ? '' : 's'}.`;
+  }
+  async function openLimits(s) {
+    if (!s || s.info.status === 'closed') { showError('Start or select a session first.'); return; }
+    limitsFor = s; limitsBack = document.activeElement;
+    try {
+      const l = await hub.sessionLimits(s.info.id);
+      $('team-limits-usd').value = l.usd ?? ''; $('team-limits-tools').value = l.toolCalls ?? '';
+      paintLimits(l);
+    } catch (error) { showError(error); return; }
+    $('team-limits-title').textContent = `Limits for this session · ${s.info.account}`;
+    limitsError('');
+    $('team-limits').showModal(); $('team-limits-usd').focus();
+  }
+  const closeLimits = () => { $('team-limits').close(); (limitsBack?.isConnected ? limitsBack : limitsFor?.textarea)?.focus(); };
+  $('team-limits-cancel').addEventListener('click', closeLimits);
+  $('team-limits').addEventListener('cancel', event => { event.preventDefault(); closeLimits(); });
+  $('team-limits-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      const l = await hub.setSessionLimits({session: limitsFor.info.id, usd: $('team-limits-usd').value, toolCalls: $('team-limits-tools').value});
+      closeLimits();
+      announce(l.usd === null && l.toolCalls === null ? 'Session limits removed.' : 'Session limits saved.');
+    } catch (error) { limitsError(clean(error)); }
+  });
+
+  // ------------------------------------------------------------ best of N --
+  let bestof = null, bestofBack = null;
+  const bestofError = message => { $('team-bestof-error').textContent = message || ''; $('team-bestof-error').hidden = !message; };
+  function paintBestOf(g) {
+    $('team-bestof-setup').hidden = !!g?.active;
+    $('team-bestof-discard').hidden = !g?.active;
+    if (!g) { $('team-bestof-list').replaceChildren(); $('team-bestof-status').textContent = ''; return; }
+    const running = g.entries.some(e => e.status === 'running');
+    $('team-bestof-status').textContent = !g.active ? (g.picked ? `Merged ${g.picked}’s branch; the other worktrees were removed.` : 'Discarded; the worktrees were removed.')
+      : running ? `Working on: ${g.prompt}` : 'All finished. Compare them, open a session to look closer, then use the one you want.';
+    $('team-bestof-list').replaceChildren(...g.entries.map(e => {
+      const state = e.status === 'running' ? 'Working…' : e.status === 'done' ? 'Finished' : 'Did not finish';
+      const actions = g.active ? el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}),
+        sessions.has(e.session) ? button('Open session', 'subtle', () => { closeBestOf(); select(e.session, true); }) : null,
+        button('Use this one', 'accent', () => attempt(async () => { bestof = await hub.pickBestOf({id: g.id, session: e.session}); paintBestOf(bestof); announce(`Merged ${e.account}’s branch.`); }))) : null;
+      return el('li', {class: 'bestof-item'},
+        el('p', {class: 'mem-title', text: `${e.account} · ${e.branch}`}),
+        el('p', {class: 'mem-meta', text: `${state}${e.changed !== null && e.changed !== undefined ? ` · ${e.changed} changed file${e.changed === 1 ? '' : 's'} or commit${e.changed === 1 ? '' : 's'}` : ''}`}),
+        e.answer ? el('p', {class: 'bestof-answer', text: e.answer}) : null, actions);
+    }));
+  }
+  function openBestOf() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    const builders = accounts.filter(a => a.role !== 'reviewer');
+    if (builders.length < 2) { showError('Add at least two builder accounts first (lead or helper roles).'); return; }
+    bestofBack = document.activeElement;
+    if (!bestof?.active) {
+      bestof = null;
+      $('team-bestof-accounts').replaceChildren(...builders.map((a, i) => { const id = `bo-acc-${a.name}`; const box = el('input', {type: 'checkbox', id, value: a.name}); box.checked = i < 2; return el('label', {class: 'gw-bool', for: id}, box, el('span', {text: `${a.name} · ${PROVIDER[a.provider]}`})); }));
+      const s = selected && sessions.get(selected);
+      if (!$('team-bestof-prompt').value && s?.textarea.value.trim() && !s.textarea.value.trim().startsWith('/')) $('team-bestof-prompt').value = s.textarea.value.trim();
+    }
+    bestofError('');
+    paintBestOf(bestof);
+    $('team-bestof').showModal(); (bestof?.active ? $('team-bestof-close') : $('team-bestof-prompt')).focus();
+  }
+  const closeBestOf = () => { $('team-bestof').close(); (bestofBack?.isConnected ? bestofBack : $('team-panels')).focus(); };
+  $('team-bestof-close').addEventListener('click', closeBestOf);
+  $('team-bestof').addEventListener('cancel', event => { event.preventDefault(); closeBestOf(); });
+  $('team-bestof-discard').addEventListener('click', () => attempt(async () => { bestof = await hub.discardBestOf(bestof.id); paintBestOf(bestof); announce('Discarded.'); }));
+  $('team-bestof-setup').addEventListener('submit', async event => {
+    event.preventDefault();
+    const picked = [...document.querySelectorAll('#team-bestof-accounts input:checked')].map(box => box.value);
+    try {
+      bestof = await hub.startBestOf({prompt: $('team-bestof-prompt').value, accounts: picked});
+      $('team-bestof-prompt').value = ''; bestofError('');
+      paintBestOf(bestof); $('team-bestof-close').focus();
+      announce(`Started on ${picked.length} accounts.`);
+    } catch (error) { bestofError(clean(error)); }
+  });
+  hub.onEvent(event => {
+    if (event.type !== 'bestof' || (bestof && bestof.id !== event.bestof.id)) return;
+    bestof = event.bestof;
+    if ($('team-bestof').open) paintBestOf(bestof);
+    if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
+  });
 
   // ------------------------------------------------------------- hand-off --
   let handoffBack = null;
@@ -1839,9 +1945,12 @@
     add('Panels', 'Usage and cost', () => openUsage());
     add('Panels', 'Ask several agents and compare', () => openCompare());
     add('Panels', 'Debate: two agents argue a question', () => openDebate());
+    add('Panels', 'Best of N: one task on several accounts, keep the best', () => openBestOf());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
+    if (live) add('This session', 'Work toward a goal (a judge checks each answer)…', () => openLoop(s, 'judge'), '/goal');
+    if (live) add('This session', 'Limits for this session (budget, tool calls)…', () => openLimits(s), '/limits');
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');

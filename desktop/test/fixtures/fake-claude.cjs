@@ -22,6 +22,10 @@ if (args[0] === '-p' && args.includes('--output-format') && args[args.indexOf('-
   let input = '';
   process.stdin.on('data', d => { input += d; });
   process.stdin.on('end', () => {
+    if (/met a goal/.test(args[1])) {
+      if (/JUDGE BREAKS/.test(input)) { process.stderr.write('judge unavailable'); process.exit(1); }
+      process.stdout.write(/finished step/.test(input) ? 'DONE\n' : 'CONTINUE\nStep 3 is not finished yet.\n'); process.exit(0);
+    }
     if (/reusable skill/.test(args[1])) { process.stdout.write('```markdown\n---\nname: run-the-tests\ndescription: Use when asked to run and fix the test suite.\n---\n1. Run npm test.\n' + (/TOOLS USED: (.*)/.exec(input)?.[1] || '') + '\n```\n'); process.exit(0); }
     process.stdout.write(`Update ${(/\+\+\+ b\/(\S+)/.exec(input) || [, 'files'])[1]}
 `); process.exit(0);
@@ -130,6 +134,15 @@ if (args.includes('--input-format')) {
           fs.writeFileSync('a.txt', 'one\ntwo\n'); fs.writeFileSync('new.txt', 'fresh\n'); fs.rmSync('gone.txt', {force: true}); fs.writeFileSync('ignored.log', 'noise');
           out({type: 'assistant', message: {content: [{type: 'text', text: 'edited'}]}});
           out({type: 'result', subtype: 'success', is_error: false, result: 'edited', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/use two tools/.test(text)) {
+          for (const id of ['b1', 'b2']) {
+            out({type: 'assistant', message: {content: [{type: 'tool_use', id, name: 'Bash', input: {command: `echo ${id}`}}]}});
+            out({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, content: id}]}});
+          }
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'used tools'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'used tools', total_cost_usd: 0, duration_ms: 1});
           continue;
         }
         if (/make a plan/.test(text)) {
