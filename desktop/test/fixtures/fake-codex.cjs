@@ -61,6 +61,14 @@ process.stdin.on('data', d => {
       }
       case 'review/start': turn++; reply({turn: {id: `u${turn}`}}); setTimeout(() => finish('t1', !limited, `review of ${m.params.target.type}: no real issues`), 5); break;
       case 'turn/interrupt': reply({}); break;
+      case 'thread/compact/start':
+        turn++; reply({});
+        setTimeout(() => {
+          notify('thread/compacted', {threadId: 't1', turnId: `u${turn}`});
+          notify('thread/tokenUsage/updated', {threadId: 't1', turnId: `u${turn}`, tokenUsage: {last: {inputTokens: 3000, outputTokens: 200, cachedInputTokens: 0, reasoningOutputTokens: 0, totalTokens: 3200}, total: {inputTokens: 90000, outputTokens: 5000, cachedInputTokens: 0, reasoningOutputTokens: 0, totalTokens: 95000}, modelContextWindow: 272000}});
+          notify('turn/completed', {threadId: 't1', turn: {id: `u${turn}`, status: 'completed'}});
+        }, 5);
+        break;
       case 'turn/steer':
         if (m.params.expectedTurnId !== `u${turn}`) { out({jsonrpc: '2.0', id: m.id, error: {code: -32600, message: 'turn mismatch'}}); break; }
         steered.push(m.params.input[0].text); reply({turnId: `u${turn}`}); break;

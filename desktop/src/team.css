@@ -491,3 +491,18 @@ body.team-open #workspace, body.team-open #workspace-path { display: none; }
 .team-view button.entry-action { padding: 2px 8px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--t-muted); border-radius: 6px; }
 .team-view button.entry-action:hover:not(:disabled) { background: #262626; border-color: transparent; color: var(--t-text); }
 @media (hover: none) { .entry-actions { opacity: 1; } }
+
+/* Context meter and file mentions */
+.team-view button.context-meter { order: 10; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--t-muted); border-radius: 999px; font-weight: 400; }
+.team-view button.context-meter:hover:not(:disabled) { background: #232323; border-color: transparent; color: var(--t-soft); }
+.team-view button.context-meter[hidden] { display: none; }
+.context-meter[data-level=warn] .usage-fill { background: var(--t-warn); }
+.context-meter[data-level=warn] .usage-pct { color: var(--t-warn); }
+.context-meter[data-level=bad] .usage-fill { background: var(--t-bad); }
+.context-meter[data-level=bad] .usage-pct { color: var(--t-bad); }
+.usage-meter + .context-meter { margin-left: 0; }
+.context-chips .usage-meter[hidden] + .context-meter { margin-left: auto; }
+.command-menu[data-mode=file] li { grid-template-columns: auto auto 1fr; align-items: center; }
+.command-menu[data-mode=file] li .icon { width: 14px; height: 14px; color: var(--t-muted); }
+.command-menu[data-mode=file] .command-name { font-family: inherit; }
+.command-menu[data-mode=file] .command-desc { grid-column: auto; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

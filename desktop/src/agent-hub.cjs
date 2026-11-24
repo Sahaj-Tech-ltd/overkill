@@ -232,8 +232,9 @@ class Session extends EventEmitter {
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || ''}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
-  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
   setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
+  setContext(context) { this.context = context; this.out({kind: 'context', ...context}); }
   emitOptions() { this.out({kind: 'options', ...this.options()}); }
   checkSetting(input) {
     const change = {};
@@ -388,6 +389,12 @@ class ClaudeSession extends Session {
       this.connectedModel = m.model || this.connectedModel || '?';
       return;
     }
+    if (m.type === 'system' && m.subtype === 'compact_boundary') {
+      const before = m.compact_metadata?.pre_tokens;
+      this.out({kind: 'info', text: `Context compacted${before ? ` (was ${Math.round(before / 1000)}k tokens)` : ''}. Earlier turns are now summarised.`});
+      this.setContext({used: 0, window: this.context?.window || 0});
+      return;
+    }
     if (m.type === 'rate_limit_event') {
       const info = m.rate_limit_info || {};
       const entries = info.unifiedWindows && typeof info.unifiedWindows === 'object' ? Object.entries(info.unifiedWindows) : info.rateLimitType ? [[info.rateLimitType, info]] : [];
@@ -400,6 +407,9 @@ class ClaudeSession extends Session {
       const e = m.event || {};
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { this.turnText += e.delta.text; this.out({kind: 'text_delta', text: e.delta.text}); }
       if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta' && e.delta.thinking) this.out({kind: 'reasoning_delta', text: e.delta.thinking});
+      // Per-call usage: the last call's prompt plus its output is the context in use.
+      if (e.type === 'message_start' && e.message?.usage) { const u = e.message.usage; this.lastCall = {input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), output: u.output_tokens || 0}; }
+      if (e.type === 'message_delta' && e.usage && this.lastCall) this.lastCall.output = e.usage.output_tokens || this.lastCall.output;
       return;
     }
     if (m.type === 'assistant') {
@@ -426,6 +436,11 @@ class ClaudeSession extends Session {
       this.lastAnswer = typeof m.result === 'string' ? m.result : this.turnText;
       // The answering model is the one that wrote the most; helpers (titles, summaries) write little.
       const usage = Object.entries(m.modelUsage || {}).sort((a, b) => (b[1]?.outputTokens || 0) - (a[1]?.outputTokens || 0));
+      // Context in use after this turn: everything the model read plus what it wrote.
+      const u = m.usage || {};
+      const used = this.lastCall ? this.lastCall.input + this.lastCall.output : (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0);
+      if (used && !m.is_error) this.setContext({used, window: usage[0]?.[1]?.contextWindow || 0});
+      this.lastCall = null;
       this.out({kind: 'turn_end', ok: !m.is_error, text: this.lastAnswer, error: m.is_error ? (m.result || m.subtype) : '', limit: !!m.is_error && limitHit(m.result), costUsd: m.total_cost_usd, durationMs: m.duration_ms, model: usage[0]?.[0] || '', modelUsage: usage.map(([name, u]) => `${name}:${u?.outputTokens || 0}`).join(' ')});
       if (this.status !== 'closed') this.setStatus('idle');
     }
@@ -523,6 +538,14 @@ class CodexSession extends Session {
     try { const r = await this.call('turn/start', {threadId: this.threadId, input, ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
+  // Summarise the conversation so far to free context (Codex thread/compact/start).
+  async compact() {
+    this.ready();
+    this.turnText = ''; this.setStatus('running');
+    this.out({kind: 'info', text: 'Compacting the conversation…'});
+    try { await this.call('thread/compact/start', {threadId: this.threadId}, 30000); }
+    catch (error) { this.fail(`Could not compact: ${error.message}`); this.setStatus('idle'); }
+  }
   // Add to the turn that is running now (Codex turn/steer).
   async steer(text, images = []) {
     validText(text);
@@ -583,6 +606,12 @@ class CodexSession extends Session {
       case 'item/completed': this.item(p.item, 'completed'); break;
       case 'error': if (!p.willRetry) { this.lastError = p.error?.message || 'Codex reported an error.'; this.limit = p.error?.codexErrorInfo === 'usageLimitExceeded'; this.fail(this.lastError); } break;
       case 'account/rateLimits/updated': this.onLimits(p.rateLimits); break;
+      case 'thread/tokenUsage/updated': {
+        const last = p.tokenUsage?.last;
+        if (last) this.setContext({used: (last.inputTokens || 0) + (last.outputTokens || 0), window: p.tokenUsage.modelContextWindow || 0});
+        break;
+      }
+      case 'thread/compacted': this.out({kind: 'info', text: 'Context compacted. Earlier turns are now summarised.'}); break;
       case 'turn/completed': {
         const turn = p.turn || {}, ok = turn.status === 'completed';
         this.lastAnswer = this.turnText;
@@ -1051,6 +1080,13 @@ class AgentHub extends EventEmitter {
   }
   interrupt(id) { this.session(id).interrupt(); return {interrupting: true}; }
   sessionOptions(id) { return this.session(id).options(); }
+  // Free context: Claude Code's own /compact command, or Codex thread/compact/start.
+  async compact(id) {
+    const s = this.session(id);
+    if (typeof s.compact === 'function') { await s.compact(); return {compacting: true}; }
+    await this.sendTo(s, '/compact');
+    return {compacting: true};
+  }
   configure(input) {
     const pick = {};
     for (const key of ['model', 'effort', 'mode']) if (input?.[key] !== undefined) pick[key] = String(input[key]).slice(0, 200);

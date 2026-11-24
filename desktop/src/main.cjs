@@ -15,6 +15,7 @@ const {profileDirectory} = require('./profile.cjs');
 const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
 const {Snapshots} = require('./snapshots.cjs');
 const {saveImage} = require('./attachments.cjs');
+const {searchFiles} = require('./file-search.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 if (process.platform === 'win32') app.setAppUserModelId('dev.overkill.desktop'); // needed for Windows notifications
@@ -111,6 +112,8 @@ else {
       historyUpdate: input => hub.updateHistory({account: input?.account, id: input?.id, name: input?.name, archived: input?.archived}),
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
       fork: id => hub.forkSession({session: id}),
+      files: async query => { if (!workspace) return []; return searchFiles(workspace, typeof query === 'string' ? query : ''); },
+      compact: id => hub.compact(id),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
       saveImage: input => saveImage(attachmentsDir, input, {preview: bytes => {
         const image = nativeImage.createFromBuffer(bytes);

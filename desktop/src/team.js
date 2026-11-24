@@ -588,6 +588,10 @@
       let text = textarea.value;
       if (!text.trim()) return;
       closeMenu(s);
+      // Overkill's own slash commands run here instead of being sent.
+      const slash = /^\/([\w-]+)\s*$/.exec(text.trim());
+      const local = slash && appCommands(s).find(c => c.name === slash[1]);
+      if (local && !s.attachments.length) { textarea.value = ''; local.run(s); return; }
       const sent = s.attachments.slice();
       const pages = sent.filter(a => a.url).map(a => `- ${a.title ? `${a.title} — ` : ''}${a.url}`);
       if (pages.length) text += `\n\nAttached ${pages.length === 1 ? 'a screenshot' : 'screenshots'} of:\n${pages.join('\n')}`;
@@ -607,7 +611,11 @@
     s.textarea = textarea; s.send = send; s.basePlaceholder = textarea.placeholder;
     s.queueList = el('ul', {class: 'queue-list', 'aria-label': 'Queued messages', hidden: true});
     s.usage = el('span', {class: 'usage-meter', hidden: true});
-    const chips = el('div', {class: 'context-chips'}, s.usage,
+    s.contextMeter = button('', 'context-meter', () => attempt(async () => {
+      const ok = await confirmDialog({title: 'Compact this conversation?', body: `${s.info.account} will summarise the conversation so far to free up context. Details from early turns may be lost.`, ok: 'Compact'});
+      if (ok) { await hub.compact(s.info.id); announce('Compacting the conversation.'); }
+    }), {hidden: true});
+    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
     const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
@@ -707,6 +715,7 @@
     s.pickMode.title = options.lockedMode ? 'Reviewers stay read-only' : choices.modes.find(m => m.value === settings.mode)?.description || '';
     s.pickMode.dataset.mode = settings.mode;
     if (options.usage) renderUsage(s, options.usage);
+    if (options.context) renderContext(s, options.context);
     if (options.queue) renderQueue(s, options.queue);
     updatePanel(s);
   }
@@ -726,18 +735,58 @@
 
   // ------------------------------------------------------- slash commands --
   function closeMenu(s) { if (!s.menu.hidden) { s.menu.hidden = true; s.menu.replaceChildren(); s.textarea.removeAttribute('aria-activedescendant'); } s.menuItems = []; }
+  // Overkill's own commands, available for both CLIs. A CLI command of the
+  // same name wins (Claude Code runs /compact itself), except where noted.
+  const APP_COMMANDS = [
+    {name: 'fork', description: 'Start a new session from a copy of this conversation', run: s => s.panel.querySelector('[aria-label="Fork this conversation"]')?.click()},
+    {name: 'export', description: 'Save this conversation as Markdown', run: s => exportTranscript(s), override: true},
+    {name: 'compact', description: 'Summarise the conversation so far to free up context', run: s => attempt(async () => { await hub.compact(s.info.id); announce('Compacting the conversation.'); })},
+    {name: 'new', description: 'Start a fresh session with this account', run: s => startSession(s.info.account), override: true},
+    {name: 'check', description: 'Ask a Codex reviewer to check the changes in this workspace', run: s => runReview(s.info.id, 'check'), lead: true},
+    {name: 'redteam', description: 'Ask a Codex reviewer to try to break the changes', run: s => runReview(s.info.id, 'redteam'), lead: true},
+    {name: 'browser', description: 'Open the built-in browser', run: () => { if (pane.hidden) setBrowserOpen(true); else address.focus(); }},
+  ];
+  function appCommands(s) {
+    const cli = new Set((s.options?.choices?.commands || []).map(c => c.name));
+    return APP_COMMANDS.filter(c => (!c.lead || s.info.role === 'main') && (c.override || !cli.has(c.name)));
+  }
+  function allCommands(s) {
+    const app = appCommands(s).map(c => ({name: c.name, description: c.description, hint: '', app: true}));
+    const names = new Set(app.map(c => c.name));
+    return app.concat((s.options?.choices?.commands || []).filter(c => !names.has(c.name)));
+  }
   function updateMenu(s) {
-    const commands = s.options?.choices?.commands || [];
+    const caret = s.textarea.selectionStart ?? s.textarea.value.length;
+    const before = s.textarea.value.slice(0, caret);
+    const at = /(^|\s)@([^\s@]*)$/.exec(before);
+    if (at && folder) return updateFileMenu(s, at[2], caret - at[2].length - 1);
+    const commands = allCommands(s);
     const match = /^\/([^\s]*)$/.exec(s.textarea.value);
     if (!commands.length || !match) return closeMenu(s);
     const query = match[1].toLowerCase();
     const items = commands.filter(c => c.name.toLowerCase().startsWith(query))
       .concat(commands.filter(c => !c.name.toLowerCase().startsWith(query) && c.name.toLowerCase().includes(query))).slice(0, 8);
     if (!items.length) return closeMenu(s);
-    s.menuItems = items; s.menuIndex = 0;
+    showMenu(s, 'slash', items.map(c => ({value: c.name, label: `/${c.name}`, hint: c.hint, description: c.app ? `${c.description} · Overkill` : c.description})));
+  }
+  let fileQuery = 0;
+  async function updateFileMenu(s, query, start) {
+    const ticket = ++fileQuery;
+    let files = [];
+    try { files = await hub.files(query); } catch { files = []; }
+    if (ticket !== fileQuery) return;
+    if (!files.length) return closeMenu(s);
+    s.mentionStart = start;
+    showMenu(s, 'file', files.map(f => ({value: f, label: f.slice(f.lastIndexOf('/') + 1), description: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : ''})));
+  }
+  function showMenu(s, mode, items) {
+    s.menuMode = mode; s.menuItems = items; s.menuIndex = 0;
+    s.menu.setAttribute('aria-label', mode === 'file' ? 'Files' : 'Slash commands');
+    s.menu.dataset.mode = mode;
     s.menu.replaceChildren(...items.map((c, i) => {
       const option = el('li', {role: 'option', id: `${s.menu.id}-${i}`, 'aria-selected': String(i === 0)},
-        el('span', {class: 'command-name', text: `/${c.name}`}), c.hint ? el('span', {class: 'command-hint', text: ` ${c.hint}`}) : null,
+        mode === 'file' ? icon('file') : null,
+        el('span', {class: 'command-name', text: c.label}), c.hint ? el('span', {class: 'command-hint', text: ` ${c.hint}`}) : null,
         el('span', {class: 'command-desc', text: c.description}));
       option.addEventListener('mousedown', event => { event.preventDefault(); pickCommand(s, i); });
       return option;
@@ -753,9 +802,18 @@
     s.textarea.setAttribute('aria-activedescendant', `${s.menu.id}-${s.menuIndex}`);
   }
   function pickCommand(s, index) {
-    const command = s.menuItems[index];
-    if (!command) return;
-    s.textarea.value = `/${command.name} `;
+    const item = s.menuItems[index];
+    if (!item) return;
+    if (s.menuMode === 'file') {
+      const value = s.textarea.value, caret = s.textarea.selectionStart ?? value.length;
+      const insert = `@${/\s/.test(item.value) ? `"${item.value}"` : item.value} `;
+      s.textarea.value = value.slice(0, s.mentionStart) + insert + value.slice(caret);
+      const pos = s.mentionStart + insert.length;
+      closeMenu(s); s.textarea.focus(); s.textarea.setSelectionRange(pos, pos);
+      announce(`Mentioned ${item.value}.`);
+      return;
+    }
+    s.textarea.value = `/${item.value} `;
     closeMenu(s);
     s.textarea.focus();
   }
@@ -778,7 +836,7 @@
       const steer = s.options?.canSteer;
       s.hint.textContent = st === 'running'
         ? (steer ? 'Enter to queue · Ctrl+Enter to steer now' : 'Enter to queue · runs after this answer')
-        : s.info.provider === 'claude' ? 'Type / for commands · Enter to send' : 'Enter to send · Shift+Enter for a new line';
+        : '/ for commands · @ for files · Enter to send';
     }
     if (s.textarea) s.textarea.placeholder = st === 'running' ? 'Queue a follow-up while it works' : s.basePlaceholder || s.textarea.placeholder;
   }
@@ -807,6 +865,20 @@
     if (mins < 60) return `in ${mins} min`;
     if (mins < 60 * 24) return `in ${Math.round(mins / 60)} h`;
     return new Date(ms).toLocaleString(undefined, {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+  }
+  const tokens = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+  function renderContext(s, ctx) {
+    if (!ctx?.used) { s.contextMeter.hidden = true; return; } // unknown until the next turn (e.g. just compacted)
+    const pct = ctx.window ? Math.min(100, Math.round(ctx.used / ctx.window * 100)) : null;
+    const fill = el('span', {class: 'usage-fill'});
+    fill.style.width = `${pct ?? 0}%`;
+    s.contextMeter.replaceChildren(el('span', {class: 'usage-label', text: 'Context'}),
+      pct !== null ? el('span', {class: 'usage-bar', 'aria-hidden': 'true'}, fill) : null,
+      el('span', {class: 'usage-pct', text: pct !== null ? `${pct}%` : tokens(ctx.used)}));
+    s.contextMeter.dataset.level = pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : 'ok';
+    const label = `Context: ${tokens(ctx.used)}${ctx.window ? ` of ${tokens(ctx.window)} tokens (${pct}%)` : ' tokens'} in use. Select to compact.`;
+    s.contextMeter.setAttribute('aria-label', label); s.contextMeter.title = label;
+    s.contextMeter.hidden = false;
   }
   function renderUsage(s, usage) {
     const windows = usage?.windows || [];
@@ -1146,6 +1218,7 @@
       case 'options': renderOptions(s, e); break;
       case 'queue': renderQueue(s, e.items); break;
       case 'usage': renderUsage(s, e); break;
+      case 'context': renderContext(s, e); break;
       case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);

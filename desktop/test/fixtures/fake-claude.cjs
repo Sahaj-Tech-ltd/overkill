@@ -51,6 +51,18 @@ if (args.includes('--input-format')) {
           out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue;
         }
         const text = content;
+        if (text === '/compact') {
+          out({type: 'system', subtype: 'compact_boundary'});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'Compacted', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/context please/.test(text)) {
+          out({type: 'stream_event', event: {type: 'message_start', message: {usage: {input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 47000, output_tokens: 1}}}});
+          out({type: 'stream_event', event: {type: 'message_delta', usage: {output_tokens: 500}}});
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'ok'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0, duration_ms: 1, usage: {input_tokens: 9999, output_tokens: 9999}, modelUsage: {'fake-model': {outputTokens: 500, contextWindow: 200000}}});
+          continue;
+        }
         if (/slow/.test(text)) {
           setTimeout(() => {
             out({type: 'assistant', message: {content: [{type: 'text', text: `done: ${text}`}]}});

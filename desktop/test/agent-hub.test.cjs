@@ -185,6 +185,29 @@ test('messages sent mid-answer queue (Claude Code) or steer (Codex), and usage l
   assert.equal(hub.sessionOptions(codex.id).queue.length, 0);
 });
 
+test('context in use is reported and both CLIs can compact', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: claude.id, text: 'context please'});
+  const ctx = await waitFor(sessionEvent('context', e => e.session === claude.id), 'claude context');
+  assert.deepEqual([ctx.event.used, ctx.event.window], [50500, 200000], 'the last call, not the summed result usage');
+  assert.deepEqual(await hub.compact(claude.id), {compacting: true});
+  await waitFor(sessionEvent('message', e => e.session === claude.id && e.text === '/compact'), 'claude gets /compact');
+  await waitFor(sessionEvent('turn_end', e => e.session === claude.id && e.text === 'Compacted'), 'claude compacted');
+  assert.ok(events.some(sessionEvent('info', e => e.session === claude.id && /Context compacted/.test(e.text))));
+  assert.equal(hub.sessionOptions(claude.id).context.used, 0, 'context is unknown until the next turn');
+  const codex = await hub.startSession({name: 'op', workspace});
+  await hub.compact(codex.id);
+  await waitFor(sessionEvent('info', e => e.session === codex.id && /Context compacted/.test(e.text)), 'codex compacted');
+  const cctx = await waitFor(sessionEvent('context', e => e.session === codex.id), 'codex context');
+  assert.deepEqual([cctx.event.used, cctx.event.window], [3200, 272000]);
+  await waitFor(() => hub.listSessions().find(s => s.id === codex.id).status === 'idle', 'codex idle after compact');
+  assert.equal(hub.sessionOptions(codex.id).context.used, 3200);
+  assert.ok(events.some(sessionEvent('turn_end', e => e.session === codex.id)));
+});
+
 test('each turn reports its file changes with a diff, and undo restores them', async t => {
   const snapRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-snap-'));
   t.after(() => fs.rmSync(snapRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
