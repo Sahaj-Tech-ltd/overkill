@@ -118,7 +118,7 @@ class Gateways extends EventEmitter {
     await this.persist();
     return this.state();
   }
-  note(text) { this.log = (this.log + text).slice(-20000); this.emit('event', {type: 'gateway', kind: 'log'}); }
+  note(text) { this.log = (this.log + String(text).replace(/\x1b\[[0-9;]*m/g, '')).slice(-20000); this.emit('event', {type: 'gateway', kind: 'log'}); }
   record(entry) {
     this.traffic.push({at: Date.now(), ...entry, text: String(entry.text || '').slice(0, 400)});
     if (this.traffic.length > 200) this.traffic.splice(0, this.traffic.length - 200);

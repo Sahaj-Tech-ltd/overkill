@@ -833,3 +833,12 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .debate-log li { border: 1px solid #2e2e2e; border-radius: 12px; padding: 8px 14px; background: #1b1b1b; max-width: 88%; font-size: 13.5px; line-height: 1.55; }
 .debate-log li[data-who=b] { align-self: flex-end; background: #18202c; border-color: #2a3a52; }
 .debate-who { margin: 0 0 4px; font-size: 12px; color: #9a9a9a; }
+
+/* Voice */
+.team-view .mic-btn.listening { color: #ff8a7a; background: #3a2220; border-radius: 8px; }
+.voice-heard { font-size: 13px; color: #c9c9c9; min-height: 1.2em; }
+.gw-channel legend { white-space: nowrap; flex-wrap: nowrap; }
+.gw-channel legend label { display: inline; margin: 0; width: auto; font-weight: 600; }
+.gw-channel legend input, .gw-bool input { flex: none; margin: 0; width: auto; }
+.gw-bool { justify-content: flex-start; width: auto; text-align: left; }
+.gw-bool span { flex: 1; }

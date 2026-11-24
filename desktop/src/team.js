@@ -22,6 +22,7 @@
     tool: 'M4 5.5h16v13H4zM8 10l3 2.2L8 14.4M13 15h3',
     close: 'M6 6l12 12M18 6L6 18',
     clip: 'M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
     file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4',
     image: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
     folder: 'M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z',
@@ -594,6 +595,9 @@
     const attach = button('', 'icon-btn attach-btn', () => picker.click(), {'aria-label': 'Attach images or files', title: 'Attach images or files (or paste / drop them here)'});
     attach.append(icon('clip'));
     s.attachButton = attach;
+    const mic = button('', 'icon-btn mic-btn', () => dictateInto(s), {'aria-label': 'Dictate a message', title: 'Dictate a message (speak, then pause)', 'aria-pressed': 'false'});
+    mic.append(icon('mic'));
+    s.micButton = mic;
     textarea.addEventListener('paste', event => {
       const files = [...(event.clipboardData?.files || [])];
       if (!files.length) return;
@@ -604,7 +608,7 @@
       picker, s.attachRow,
       el('label', {for: textarea.id, class: 'sr-only', text: `Message to ${s.info.account}`}), textarea,
       el('div', {class: 'composer-actions'},
-        el('div', {class: 'composer-controls'}, attach, s.pickMode),
+        el('div', {class: 'composer-controls'}, attach, mic, s.pickMode),
         s.hint = el('span', {class: 'composer-hint', id: `team-hint-${id}`}),
         s.pickModel, s.pickEffort, send));
     textarea.addEventListener('keydown', event => {
@@ -1799,6 +1803,8 @@
     add('Panels', 'Source control', () => $('team-git-open').click());
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
     add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
+    add('Panels', 'Phone remote control and push notifications', () => $('team-phone-open').click());
+    add('Panels', 'Voice: dictation, hands-free, read aloud', () => $('team-voice-open').click());
     add('Panels', 'Memory: soul, standing orders, learnings…', () => $('team-memory-open').click());
     add('Panels', 'Extensions, skill store, plugins, health check', () => $('team-ext-open').click());
     add('Panels', 'Workspace rules (CLAUDE.md / AGENTS.md)', () => openRules());
@@ -2347,6 +2353,136 @@
   const closeExt = () => { $('team-ext').close(); (extBack?.isConnected ? extBack : $('team-ext-open')).focus(); };
   $('team-ext-close').addEventListener('click', closeExt);
   $('team-ext').addEventListener('cancel', event => { event.preventDefault(); closeExt(); });
+
+  // ---------------------------------------------------------------- phone --
+  const remoteApi = window.overkill.remote;
+  let phoneBack = null, phoneState = null;
+  const phoneError = m => { $('team-phone-error').textContent = m ? clean(m) : ''; $('team-phone-error').hidden = !m; };
+  async function paintPhone(state) {
+    phoneState = state || await remoteApi.state();
+    $('team-phone-dot').hidden = !phoneState.running;
+    if (!$('team-phone').open) return;
+    $('team-phone-state').textContent = phoneState.running ? `On · port ${phoneState.port}${phoneState.host === '127.0.0.1' ? ' · this computer only' : ''}` : 'Off';
+    $('team-phone-state').dataset.running = String(!!phoneState.running);
+    $('team-phone-toggle').textContent = phoneState.running ? 'Turn off' : 'Turn on';
+    $('team-phone-toggle').classList.toggle('accent', !phoneState.running);
+    const links = phoneState.running ? await remoteApi.links() : [];
+    const list = (Array.isArray(links) ? links : []).map(l => typeof l === 'string' ? {url: l} : l);
+    $('team-phone-links').replaceChildren(...(list.length ? list.map(l => el('li', {'data-kind': 'link'}, el('strong', {text: l.kind === 'tailscale' ? 'Tailscale' : l.kind === 'lan' ? 'Wi-Fi' : 'Link'}), el('span', {class: 'gw-text', text: l.url}), el('span'),
+      button('Copy link', 'subtle', () => copyText(l.url)))) : [el('li', {class: 'side-empty', text: phoneState.running ? 'No network address found. Connect to Wi-Fi or Tailscale.' : 'Turn it on to get a link for your phone.'})]));
+    const devices = phoneState.pairedDevices || [];
+    $('team-phone-devices').replaceChildren(...(Array.isArray(devices) && devices.length ? devices.map(d => el('li', {'data-kind': 'device'}, el('strong', {text: 'Phone'}), el('span', {class: 'gw-chat', text: d.name || d.agent || d.id}), el('span', {class: 'gw-text', text: d.lastSeen ? `last seen ${new Date(d.lastSeen).toLocaleString()}` : d.created ? `paired ${new Date(d.created).toLocaleString()}` : ''}),
+      button('Unpair', 'subtle', () => attempt(async () => paintPhone(await remoteApi.revoke(d.id)))))) : [el('li', {class: 'side-empty', text: typeof devices === 'number' ? `${devices} paired` : 'No phones paired yet.'})]));
+  }
+  $('team-phone-open').addEventListener('click', () => attempt(async () => {
+    phoneBack = document.activeElement; phoneError('');
+    $('team-phone').showModal();
+    await paintPhone();
+    const push = await remoteApi.push();
+    $('team-push-topic').value = push?.ntfyTopic || ''; $('team-push-server').value = push?.ntfyServer || ''; $('team-push-enabled').checked = !!push?.enabled;
+    $('team-phone-toggle').focus();
+  }));
+  const closePhone = () => { $('team-phone').close(); (phoneBack?.isConnected ? phoneBack : $('team-phone-open')).focus(); };
+  $('team-phone-close').addEventListener('click', closePhone);
+  $('team-phone').addEventListener('cancel', event => { event.preventDefault(); closePhone(); });
+  $('team-phone-toggle').addEventListener('click', async () => {
+    try { phoneError(''); await paintPhone(phoneState?.running ? await remoteApi.stop() : await remoteApi.start({lan: $('team-phone-lan').checked})); announce(phoneState.running ? 'Phone access is on.' : 'Phone access is off.'); }
+    catch (error) { phoneError(error); }
+  });
+  $('team-phone-rotate').addEventListener('click', () => attempt(async () => {
+    if (!(await confirmDialog({title: 'Unpair every phone?', body: 'Old links stop working. Open the new link on each phone again.', ok: 'Unpair all'}))) return;
+    await paintPhone(await remoteApi.rotate()); announce('All phones unpaired. A new link is ready.');
+  }));
+  $('team-push-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { await remoteApi.setPush({ntfyTopic: $('team-push-topic').value.trim(), ntfyServer: $('team-push-server').value.trim() || undefined, enabled: $('team-push-enabled').checked}); phoneError(''); announce('Push settings saved.'); }
+    catch (error) { phoneError(error); }
+  });
+  $('team-push-test').addEventListener('click', async () => { try { await remoteApi.testPush(); phoneError(''); announce('Test push sent.'); } catch (error) { phoneError(error); } });
+  hub.onEvent(event => { if (event.type === 'remote') paintPhone(event.state).catch(() => {}); });
+  remoteApi.state().then(state => { phoneState = state; $('team-phone-dot').hidden = !state.running; }).catch(() => {});
+
+  // ---------------------------------------------------------------- voice --
+  const voiceApi = window.overkill.voice;
+  const voicePrefs = (() => { try { return JSON.parse(localStorage.getItem('overkill.voice') || '{}'); } catch { return {}; } })();
+  const saveVoicePrefs = () => localStorage.setItem('overkill.voice', JSON.stringify(voicePrefs));
+  let handsFree = false, dictating = null, voiceBack = null, speakingNow = false;
+  const voiceError = m => { $('team-voice-error').textContent = m ? clean(m) : ''; $('team-voice-error').hidden = !m; };
+  function paintVoice(text) {
+    $('team-voice-dot').hidden = !handsFree && !dictating;
+    $('team-voice-dot').textContent = dictating ? 'listening' : 'hands-free';
+    $('team-voice-state').textContent = text || (dictating ? 'Listening for your message…' : handsFree ? `Hands-free: say “${voicePrefs.wake || 'hey overkill'}”` : 'Off');
+    $('team-voice-state').dataset.running = String(handsFree || !!dictating);
+    $('team-voice-toggle').textContent = handsFree ? 'Stop hands-free' : 'Start hands-free';
+    for (const s of sessions.values()) if (s.micButton) { const on = dictating === s; s.micButton.setAttribute('aria-pressed', String(on)); s.micButton.classList.toggle('listening', on); }
+  }
+  async function dictateInto(s) {
+    try {
+      if (dictating === s) { await voiceApi.stop(); dictating = null; paintVoice(); if (handsFree) await voiceApi.listen({mode: 'wake', wake: voicePrefs.wake}); return; }
+      await voiceApi.start();
+      if (speakingNow) await voiceApi.stopSpeaking();
+      dictating = s; paintVoice();
+      await voiceApi.listen({mode: 'dictate'});
+      announce('Listening. Speak, then pause.');
+    } catch (error) { dictating = null; paintVoice(); showError(error); }
+  }
+  function deliverUtterance(text) {
+    const s = dictating || sessions.get(selected);
+    const wasDictating = !!dictating;
+    dictating = null; paintVoice();
+    if (!s || !text) return;
+    $('team-voice-heard').textContent = `Heard: “${text}”`;
+    s.textarea.value = s.textarea.value.trim() ? `${s.textarea.value.trimEnd()} ${text}` : text;
+    s.textarea.dispatchEvent(new Event('input'));
+    if ((handsFree && !wasDictating) || voicePrefs.autosend !== false) s.textarea.form?.requestSubmit();
+    else s.textarea.focus();
+  }
+  hub.onEvent(event => {
+    if (event.type === 'voice') {
+      const v = event.event || {};
+      if (v.event === 'wake') { dictating = sessions.get(selected) || null; paintVoice('Heard the wake phrase. Listening…'); announce('Listening.'); }
+      else if (v.event === 'partial') paintVoice(`Hearing: ${v.text || ''}`);
+      else if (v.event === 'utterance') { if (v.timeout || !v.text) { dictating = null; paintVoice(); } else deliverUtterance(String(v.text).trim()); }
+      else if (v.event === 'speaking') speakingNow = true;
+      else if (v.event === 'spoken') { speakingNow = false; if (handsFree) voiceApi.listen({mode: 'wake', wake: voicePrefs.wake}).catch(() => {}); }
+      else if (v.event === 'error') { voiceError(v.message); showError(v.message); dictating = null; paintVoice(); }
+      else if (v.event === 'exit') { handsFree = false; dictating = null; paintVoice(); }
+      return;
+    }
+    // Read finished answers aloud for the selected session.
+    if (event.type === 'session_event' && event.event.kind === 'turn_end' && event.event.ok && voicePrefs.read && event.event.session === selected && event.event.text) {
+      voiceApi.stop().catch(() => {}).then(() => voiceApi.speak({text: event.event.text, voice: voicePrefs.voice})).catch(error => showError(error));
+    }
+  });
+  $('team-voice-open').addEventListener('click', () => attempt(async () => {
+    voiceBack = document.activeElement; voiceError('');
+    $('team-voice-wake').value = voicePrefs.wake || 'hey overkill';
+    $('team-voice-read').checked = !!voicePrefs.read; $('team-voice-autosend').checked = voicePrefs.autosend !== false;
+    $('team-voice').showModal(); paintVoice(); $('team-voice-toggle').focus();
+    try {
+      const st = await voiceApi.start();
+      const names = await voiceApi.voices().catch(() => st?.voices || []);
+      $('team-voice-voice').replaceChildren(el('option', {value: '', text: 'System default'}), ...(names || []).map(n => el('option', {value: n, text: n})));
+      $('team-voice-voice').value = voicePrefs.voice || '';
+      if (st && st.available === false) voiceError(st.lastError || 'Voice input is not available on this computer.');
+    } catch (error) { voiceError(error); }
+  }));
+  const closeVoice = () => { $('team-voice').close(); (voiceBack?.isConnected ? voiceBack : $('team-voice-open')).focus(); };
+  $('team-voice-close').addEventListener('click', closeVoice);
+  $('team-voice').addEventListener('cancel', event => { event.preventDefault(); closeVoice(); });
+  for (const [id, key, prop] of [['team-voice-read', 'read', 'checked'], ['team-voice-autosend', 'autosend', 'checked'], ['team-voice-voice', 'voice', 'value'], ['team-voice-wake', 'wake', 'value']]) {
+    $(id).addEventListener('change', () => { voicePrefs[key] = $(id)[prop]; saveVoicePrefs(); });
+  }
+  $('team-voice-toggle').addEventListener('click', async () => {
+    try {
+      voiceError('');
+      if (handsFree) { handsFree = false; dictating = null; await voiceApi.stop(); paintVoice(); announce('Hands-free is off.'); return; }
+      if (!selected) { voiceError('Select a session first; hands-free talks to the selected session.'); return; }
+      await voiceApi.start();
+      await voiceApi.listen({mode: 'wake', wake: voicePrefs.wake || 'hey overkill'});
+      handsFree = true; paintVoice(); announce('Hands-free is on.');
+    } catch (error) { handsFree = false; paintVoice(); voiceError(error); }
+  });
 
   // ------------------------------------------------------------- gateways --
   const gateways = window.overkill.gateways;

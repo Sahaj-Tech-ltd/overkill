@@ -102,7 +102,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if err != nil {
 		return nil, err
 	}
-	base.TagsManager, err = tags.NewManager(filepath.Join(home, "tags"))
+	base.TagsManager, err = tags.NewManager(tagsStorePath(home))
 	if err != nil {
 		return nil, fmt.Errorf("runtime: tags: %w", err)
 	}
@@ -512,4 +512,21 @@ func (s *sessionAlarms) Cancel(id string) bool {
 		}
 	}
 	return false
+}
+
+// tagsStorePath keeps tags in <home>/tags/tags.jsonl. Doctor's directory check
+// creates <home>/tags as a folder; older runtimes wrote a file at that path,
+// which is moved inside on first use.
+func tagsStorePath(home string) string {
+	dir := filepath.Join(home, "tags")
+	file := filepath.Join(dir, "tags.jsonl")
+	if info, err := os.Stat(dir); err == nil && info.Mode().IsRegular() {
+		legacy := dir + ".legacy"
+		if os.Rename(dir, legacy) == nil {
+			if os.MkdirAll(dir, 0o750) == nil {
+				_ = os.Rename(legacy, file)
+			}
+		}
+	}
+	return file
 }

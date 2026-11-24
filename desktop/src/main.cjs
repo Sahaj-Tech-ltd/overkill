@@ -23,6 +23,8 @@ const {Scheduler} = require('./scheduler.cjs');
 const {GitPanel} = require('./git-panel.cjs');
 const {PromptLibrary} = require('./prompts.cjs');
 const {Gateways} = require('./gateways.cjs');
+const {RemoteControl} = require('./remote.cjs');
+const {Voice} = require('./voice.cjs');
 const {ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
@@ -34,7 +36,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool;
+let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool, remote, voice;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -263,6 +265,36 @@ else {
       usage: async days => lastJSON((await ok(['usage', '--json', '--days', String(Math.max(1, Math.min(365, Number(days) || 30)))])).stdout),
     };
     for (const [name, fn] of Object.entries(cliCalls)) register(`desktop:cli:${name}`, fn);
+    // Phone remote control: sessions, approvals and photos from a phone browser, with ntfy push.
+    remote = new RemoteControl({hub, dir: home, saveImage: input => saveImage(attachmentsDir, input)});
+    const sendRemote = () => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'remote', state: remote.state()}); };
+    remote.on('paired', sendRemote);
+    remote.on('push-error', error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Push notification failed: ${error?.message || error}`}); });
+    const remoteCalls = {
+      state: () => remote.state(),
+      start: input => remote.start({host: input?.lan ? '0.0.0.0' : '127.0.0.1'}).then(r => { sendRemote(); return r; }),
+      stop: () => Promise.resolve(remote.stop()).then(() => { sendRemote(); return remote.state(); }),
+      links: () => remote.pairingUrls(),
+      rotate: () => Promise.resolve(remote.rotateToken()).then(() => remote.state()),
+      revoke: id => Promise.resolve(remote.revokeDevice(String(id || ''))).then(() => remote.state()),
+      push: () => remote.pushSettings(),
+      setPush: input => remote.setPush({ntfyTopic: input?.ntfyTopic, ntfyServer: input?.ntfyServer, enabled: input?.enabled}),
+      testPush: () => remote.testPush(),
+    };
+    for (const [name, fn] of Object.entries(remoteCalls)) register(`desktop:remote:${name}`, fn);
+    // Voice: Windows speech recognition (wake word + dictation) and spoken replies.
+    voice = new Voice();
+    voice.on('event', event => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'voice', event}); });
+    const voiceCalls = {
+      state: () => voice.state(),
+      start: () => voice.start(),
+      listen: input => voice.listen({mode: input?.mode === 'wake' ? 'wake' : 'dictate', wake: input?.wake}),
+      stop: () => voice.stop(),
+      speak: input => voice.speak(String(input?.text || ''), {rate: Number(input?.rate) || 0, voice: input?.voice ? String(input.voice).slice(0, 100) : undefined}),
+      stopSpeaking: () => voice.stopSpeaking(),
+      voices: () => voice.voices(),
+    };
+    for (const [name, fn] of Object.entries(voiceCalls)) register(`desktop:voice:${name}`, fn);
     const prompts = new PromptLibrary({file: path.join(home, 'prompts.json')});
     register('desktop:prompts:list', () => prompts.list());
     register('desktop:prompts:save', input => prompts.save({name: input?.name, description: input?.description, text: input?.text, previous: input?.previous}));
@@ -434,6 +466,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop();
-    Promise.all([Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

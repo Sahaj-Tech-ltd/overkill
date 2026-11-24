@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   git: Object.freeze(Object.fromEntries(['status', 'diff', 'discard', 'commit', 'pull', 'push', 'pr', 'draftMessage'].map(name => [name, input => ipcRenderer.invoke(`desktop:git:${name}`, input)]))),
   overkillTools: Object.freeze({call: input => ipcRenderer.invoke('desktop:tools:call', input), list: () => ipcRenderer.invoke('desktop:tools:list'), readSoul: () => ipcRenderer.invoke('desktop:soul:read'), writeSoul: text => ipcRenderer.invoke('desktop:soul:write', text)}),
   cli: Object.freeze(Object.fromEntries(['extensions', 'toggleExtension', 'doctor', 'skillSearch', 'skillInstall', 'skillList', 'pluginList', 'pluginInstall', 'pluginRemove', 'pluginDoctor', 'updateCheck', 'modulesCheck', 'usage'].map(name => [name, input => ipcRenderer.invoke(`desktop:cli:${name}`, input)]))),
+  remote: Object.freeze(Object.fromEntries(['state', 'start', 'stop', 'links', 'rotate', 'revoke', 'push', 'setPush', 'testPush'].map(name => [name, input => ipcRenderer.invoke(`desktop:remote:${name}`, input)]))),
+  voice: Object.freeze(Object.fromEntries(['state', 'start', 'listen', 'stop', 'speak', 'stopSpeaking', 'voices'].map(name => [name, input => ipcRenderer.invoke(`desktop:voice:${name}`, input)]))),
   gateways: Object.freeze(Object.fromEntries(['channels', 'state', 'save', 'start', 'stop', 'pairing', 'approve', 'deny'].map(name => [name, input => ipcRenderer.invoke(`desktop:gateway:${name}`, input)]))),
   schedules: Object.freeze(Object.fromEntries(['list', 'add', 'remove', 'enable', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:schedule:${name}`, input)]))),
   terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']
