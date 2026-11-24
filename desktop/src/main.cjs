@@ -13,6 +13,7 @@ const {StopMarker,haltOwnedWork}=require('./stop-marker.cjs');
 const {validate: coordinationInput, methods: coordinationMethods} = require('./coordination.cjs');
 const {profileDirectory} = require('./profile.cjs');
 const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
+const {Snapshots} = require('./snapshots.cjs');
 
 app.setName(require('../package.json').productName || 'Overkill');
 try {
@@ -80,7 +81,7 @@ else {
     backend = new Backend({executable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), postgresBin: path.join(resources, 'postgres/bin'), home: path.join(home, 'backend'), onExit: () => { backendError = 'The backend stopped. Open settings and reconnect to restart it.'; emit({type: 'backend_exit', message: backendError}); }});
     attachmentsDir = path.join(home, 'attachments');
     void pruneCaptures(attachmentsDir);
-    hub = new AgentHub({attachmentsDir, version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
+    hub = new AgentHub({attachmentsDir, snapshots: new Snapshots({root: path.join(home, 'snapshots')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
     hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
     const hubCalls = {
       roles: () => hub.roles(), accounts: () => hub.accounts(), status: name => hub.status(name),
@@ -92,6 +93,8 @@ else {
       history: input => hub.history({workspace, archived: input?.archived === true}),
       historyUpdate: input => hub.updateHistory({account: input?.account, id: input?.id, name: input?.name, archived: input?.archived}),
       resume: input => hub.resumeSession({name: input?.name, id: input?.id, workspace}),
+      changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
+      undoChanges: input => hub.undoChanges({id: input?.id, force: input?.force === true}),
       send: input => hub.send(input), interrupt: id => hub.interrupt(id), options: id => hub.sessionOptions(id), configure: input => hub.configure(input), decide: input => hub.decide(input), close: id => hub.closeSession(id),
       review: input => hub.review(input), findings: input => hub.sendFindings(input), autoReview: value => hub.setAutoReview(value),
       workspace: () => workspace,

@@ -51,6 +51,12 @@ if (args.includes('--input-format')) {
           out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue;
         }
         const text = content;
+        if (/edit files/.test(text)) {
+          fs.writeFileSync('a.txt', 'one\ntwo\n'); fs.writeFileSync('new.txt', 'fresh\n'); fs.rmSync('gone.txt', {force: true}); fs.writeFileSync('ignored.log', 'noise');
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'edited'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'edited', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
         if (/make a plan/.test(text)) {
           out({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'thinking_delta', thinking: 'Weighing the steps.'}}});
           out({type: 'assistant', message: {content: [{type: 'tool_use', id: 'todo1', name: 'TodoWrite', input: {todos: [{content: 'Read code', activeForm: 'Reading code', status: 'completed'}, {content: 'Fix bug', activeForm: 'Fixing bug', status: 'in_progress'}, {content: 'Test', activeForm: 'Testing', status: 'pending'}]}}]}});

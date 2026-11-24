@@ -147,6 +147,42 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('each turn reports its file changes with a diff, and undo restores them', async t => {
+  const snapRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-snap-'));
+  t.after(() => fs.rmSync(snapRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 100}));
+  const {Snapshots} = require('../src/snapshots.cjs');
+  const {hub, workspace, waitFor} = setup(t, {snapshots: new Snapshots({root: snapRoot})});
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\n');
+  fs.writeFileSync(path.join(workspace, 'gone.txt'), 'bye\n');
+  fs.writeFileSync(path.join(workspace, '.gitignore'), 'ignored.log\n');
+  fs.mkdirSync(path.join(workspace, 'node_modules')); fs.writeFileSync(path.join(workspace, 'node_modules', 'x.js'), '1');
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'hello'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'quiet turn');
+  await hub.send({session: s.id, text: 'edit files please'});
+  const changes = await waitFor(sessionEvent('changes', e => e.session === s.id), 'changes event');
+  assert.equal(changes.event.count, 3, 'only the editing turn reports changes; ignored and generated files are left out');
+  assert.deepEqual(changes.event.files.map(f => [f.path, f.status, f.added, f.removed]).sort(), [['a.txt', 'modified', 1, 0], ['gone.txt', 'deleted', 0, 1], ['new.txt', 'added', 1, 0]]);
+  const diff = await hub.changeDiff({id: changes.event.changeId, path: 'a.txt'});
+  assert.match(diff.text, /^\+two$/m);
+  assert.doesNotMatch(diff.text, /new\.txt/);
+  assert.ok(!fs.existsSync(path.join(workspace, '.git')), 'the workspace gets no .git of its own');
+  // Edited again since the turn: undo asks first.
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'one\ntwo\nmine\n');
+  const blocked = await hub.undoChanges({id: changes.event.changeId});
+  assert.deepEqual(blocked, {undone: false, conflicts: ['a.txt']});
+  assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'one\ntwo\nmine\n', 'nothing touched without force');
+  const done = await hub.undoChanges({id: changes.event.changeId, force: true});
+  assert.deepEqual(done, {undone: true, restored: 3});
+  assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'one\n');
+  assert.equal(fs.readFileSync(path.join(workspace, 'gone.txt'), 'utf8'), 'bye\n');
+  assert.ok(!fs.existsSync(path.join(workspace, 'new.txt')));
+  assert.equal(fs.readFileSync(path.join(workspace, 'ignored.log'), 'utf8'), 'noise', 'ignored files are left alone');
+  await assert.rejects(hub.undoChanges({id: changes.event.changeId}), /already undone/);
+  await assert.rejects(hub.changeDiff({id: 'nope'}), /no longer available/);
+});
+
 test('history lists past Claude Code and Codex sessions, renames, archives and resumes them', async t => {
   const {hub, root, workspace, waitFor, events} = setup(t);
   await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});

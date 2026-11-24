@@ -784,6 +784,77 @@
     const current = e.items.find(i => i.status === 'in_progress');
     if (current && current.text !== card.lastAnnounced) { card.lastAnnounced = current.text; if (selected === s.info.id) announce(`Working on: ${current.text}`); }
   }
+  // ------------------------------------------------------------- changes --
+  const CHANGE = {added: ['A', 'Added'], deleted: ['D', 'Deleted'], modified: ['M', 'Modified']};
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  function renderChanges(s, e) {
+    const id = e.changeId;
+    const diffBox = el('div', {class: 'change-diff', id: `diff-${id}`, hidden: true});
+    const head = el('h3', {class: 'change-title'},
+      el('span', {class: 'change-verb', text: `Edited ${plural(e.count, 'file')}`}),
+      el('span', {class: 'num-add', text: ` +${e.added}`}), el('span', {class: 'num-del', text: ` −${e.removed}`}));
+    const view = button('View changes', 'pill ghost', () => toggleDiff(), {'aria-expanded': 'false', 'aria-controls': diffBox.id});
+    const undo = button('Undo', 'pill ghost', () => undoChanges(), {'aria-label': `Undo the changes to ${plural(e.count, 'file')}`});
+    const files = el('ul', {class: 'change-files'}, ...e.files.map(f => {
+      const [letter, label] = CHANGE[f.status] || CHANGE.modified;
+      const open = button('', 'change-file', () => toggleDiff(f.path), {title: `Show the diff of ${f.path}`});
+      open.append(el('span', {class: 'change-badge', 'data-status': f.status, 'aria-hidden': 'true', text: letter}), el('span', {class: 'sr-only', text: `${label}: `}),
+        el('span', {class: 'change-path', text: f.path}),
+        f.binary ? el('span', {class: 'change-nums', text: 'binary'}) : el('span', {class: 'change-nums'}, el('span', {class: 'num-add', text: `+${f.added}`}), el('span', {class: 'num-del', text: ` −${f.removed}`})));
+      return el('li', {}, open);
+    }));
+    if (e.count > e.files.length) files.append(el('li', {class: 'change-more', text: `and ${e.count - e.files.length} more`}));
+    const card = el('section', {class: 'team-changes', 'aria-label': 'File changes'},
+      el('div', {class: 'change-head'}, head, el('div', {class: 'change-actions'}, view, undo)), files, diffBox);
+    const stick = nearBottom(s); s.log.append(card); if (stick) s.log.scrollTop = s.log.scrollHeight;
+    if (selected === s.info.id) announce(`${s.info.account} edited ${plural(e.count, 'file')}.`);
+    let shown = null; // null: hidden; '': all files; otherwise one path
+    async function toggleDiff(file = '') {
+      if (shown === file) { shown = null; diffBox.hidden = true; view.setAttribute('aria-expanded', 'false'); view.textContent = 'View changes'; return; }
+      shown = file;
+      diffBox.hidden = false; diffBox.replaceChildren(el('p', {class: 'diff-loading', text: 'Loading diff…'}));
+      view.setAttribute('aria-expanded', 'true'); view.textContent = 'Hide changes';
+      const patch = await attempt(() => hub.changeDiff({id, path: file || undefined}));
+      if (shown !== file) return;
+      if (!patch) { diffBox.hidden = true; shown = null; view.setAttribute('aria-expanded', 'false'); view.textContent = 'View changes'; return; }
+      diffBox.replaceChildren(renderDiff(patch.text));
+      if (patch.truncated) diffBox.append(el('p', {class: 'diff-loading', text: 'The diff is too long to show in full.'}));
+    }
+    async function undoChanges() {
+      const ok = await confirmDialog({title: 'Undo these changes?', body: `${plural(e.count, 'file')} will go back to how they were before this turn. The conversation itself is not changed; tell ${s.info.account} if it should know.`, ok: 'Undo changes'});
+      if (!ok) return;
+      let result = await attempt(() => hub.undoChanges({id}));
+      if (result && !result.undone && result.conflicts?.length) {
+        const again = await confirmDialog({title: 'Some files changed since', body: `These were edited after this turn:\n${result.conflicts.slice(0, 12).join('\n')}${result.conflicts.length > 12 ? `\n…and ${result.conflicts.length - 12} more` : ''}\n\nUndoing overwrites those later edits.`, ok: 'Undo anyway'});
+        if (!again) return;
+        result = await attempt(() => hub.undoChanges({id, force: true}));
+      }
+      if (!result?.undone) return;
+      card.dataset.undone = 'true';
+      head.querySelector('.change-verb').textContent = `Undid edits to ${plural(e.count, 'file')}`;
+      undo.disabled = true; undo.textContent = 'Undone';
+      announce(`Undid the changes to ${plural(result.restored, 'file')}.`);
+      view.focus();
+    }
+  }
+  // Unified diff as lines, coloured by kind. Text only.
+  function renderDiff(text) {
+    const box = el('div', {class: 'diff', role: 'region', 'aria-label': 'Diff', tabIndex: 0});
+    let pre = null, count = 0;
+    for (const line of text.split('\n')) {
+      if (++count > 6000) { box.append(el('p', {class: 'diff-loading', text: 'Diff shortened.'})); break; }
+      if (line.startsWith('diff --git ')) {
+        const m = / b\/(.*)$/.exec(line);
+        box.append(el('h4', {class: 'diff-file', text: m ? m[1] : line.slice(11)}));
+        pre = el('pre', {class: 'diff-body'}); box.append(pre); continue;
+      }
+      if (!pre || /^(index |--- |\+\+\+ |new file mode|deleted file mode|similarity |old mode|new mode)/.test(line)) continue;
+      const kind = line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('Binary') ? 'hunk' : 'ctx';
+      pre.append(el('span', {class: `dl dl-${kind}`, text: (line || ' ') + '\n'}));
+    }
+    if (!box.children.length) box.append(el('p', {class: 'diff-loading', text: 'No text changes to show.'}));
+    return box;
+  }
   function onSessionEvent(e) {
     const s = sessions.get(e.session);
     if (!s) return;
@@ -816,6 +887,7 @@
         break;
       }
       case 'plan': renderPlan(s, e); break;
+      case 'changes': renderChanges(s, e); break;
       case 'history': {
         // Earlier messages of a resumed conversation, drawn before anything live.
         for (const item of e.entries || []) {

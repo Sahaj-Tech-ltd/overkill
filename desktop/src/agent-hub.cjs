@@ -654,9 +654,9 @@ function limitHit(text) { return /usage limit|rate limit|hit your limit|limit re
 
 // -------------------------------------------------------------------- hub --
 class AgentHub extends EventEmitter {
-  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = ''} = {}) {
+  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = '', snapshots = null} = {}) {
     super();
-    this.attachmentsDir = attachmentsDir;
+    this.attachmentsDir = attachmentsDir; this.snapshots = snapshots; this.changes = new Map();
     this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
   }
@@ -905,7 +905,49 @@ class AgentHub extends EventEmitter {
     const s = this.session(input?.session);
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
     if (s.role === 'main') this.reviewRounds = 0;
-    return Promise.resolve(s.send(text, images)).then(() => ({sent: true}));
+    return this.sendTo(s, text, images).then(() => ({sent: true}));
+  }
+  // Every message to a session goes through here so the workspace is
+  // snapshotted before the turn; the turn's file changes are computed when it ends.
+  async sendTo(s, text, images = []) {
+    if (this.snapshots && s.role !== 'reviewer' && s.status === 'idle' && !s.turnBase) {
+      s.turnBase = await this.snapshots.snapshot(s.workspace).catch(error => {
+        if (!this.snapshotWarned) { this.snapshotWarned = true; this.event({type: 'notice', text: `File changes will not be tracked: ${clip(String(error.message).split('\n')[0], 200)}`}); }
+        return null;
+      });
+    }
+    try { return await s.send(text, images); } catch (error) { s.turnBase = null; throw error; }
+  }
+  async recordChanges(session, before) {
+    const after = await this.snapshots.snapshot(session.workspace);
+    const files = await this.snapshots.files(session.workspace, before, after);
+    if (!files.length) return;
+    const id = `c${crypto.randomBytes(8).toString('hex')}`;
+    this.changes.set(id, {workspace: session.workspace, before, after, session: session.id, undone: false});
+    while (this.changes.size > 300) this.changes.delete(this.changes.keys().next().value);
+    const added = files.reduce((n, f) => n + (f.added || 0), 0), removed = files.reduce((n, f) => n + (f.removed || 0), 0);
+    this.event({type: 'session_event', event: {session: session.id, kind: 'changes', changeId: id, files: files.slice(0, 300), count: files.length, added, removed}});
+  }
+  change(id) {
+    const record = typeof id === 'string' && this.changes.get(id);
+    if (!record) throw new Error('Those changes are no longer available. They are kept until the app closes.');
+    return record;
+  }
+  async changeDiff(input) {
+    const record = this.change(input?.id);
+    const file = input?.path === undefined ? undefined : String(input.path);
+    if (file !== undefined && (file.length > 4096 || file.includes('\0'))) throw new Error('Invalid file.');
+    return this.snapshots.patch(record.workspace, record.before, record.after, file);
+  }
+  async undoChanges(input) {
+    const record = this.change(input?.id);
+    if (record.undone) throw new Error('These changes were already undone.');
+    const running = [...this.sessions.values()].find(s => s.status === 'running' && path.resolve(s.workspace) === path.resolve(record.workspace));
+    if (running) throw new Error(`Wait for ${running.account.name} to finish before undoing changes.`);
+    const result = await this.snapshots.revert(record.workspace, record.before, record.after, {force: input?.force === true});
+    if (result.conflicts.length && !result.restored.length) return {undone: false, conflicts: result.conflicts.slice(0, 50)};
+    record.undone = true;
+    return {undone: true, restored: result.restored.length};
   }
   interrupt(id) { this.session(id).interrupt(); return {interrupting: true}; }
   sessionOptions(id) { return this.session(id).options(); }
@@ -954,12 +996,16 @@ class AgentHub extends EventEmitter {
   sendFindings(input) {
     const reviewer = this.session(input?.reviewer), lead = this.session(input?.lead);
     if (!reviewer.lastAnswer.trim()) throw new Error('The reviewer has no findings yet.');
-    return Promise.resolve(lead.send(`Findings from the ${reviewer.account.provider === 'codex' ? 'Codex' : 'Claude'} reviewer (${reviewer.account.name}). Verify each one; fix the real problems and explain any you reject as false positives:\n\n${tail(reviewer.lastAnswer, 20000)}`)).then(() => ({sent: true}));
+    return Promise.resolve(this.sendTo(lead, `Findings from the ${reviewer.account.provider === 'codex' ? 'Codex' : 'Claude'} reviewer (${reviewer.account.name}). Verify each one; fix the real problems and explain any you reject as false positives:\n\n${tail(reviewer.lastAnswer, 20000)}`)).then(() => ({sent: true}));
   }
   onSessionEvent(session, event) {
     this.event({type: 'session_event', event});
     if (event.kind === 'status') this.event({type: 'session', session: session.info()});
     if (event.kind !== 'turn_end') return;
+    if (session.turnBase) {
+      const before = session.turnBase; session.turnBase = null;
+      this.recordChanges(session, before).catch(error => this.event({type: 'notice', text: `Could not work out this turn’s file changes: ${clip(String(error.message).split('\n')[0], 200)}`}));
+    }
     const job = session.reviewing;
     if (job && !event.ok && event.limit) {
       session.reviewing = null;
