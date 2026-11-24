@@ -51,6 +51,14 @@ if (args.includes('--input-format')) {
           out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue;
         }
         const text = content;
+        if (/make a plan/.test(text)) {
+          out({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'thinking_delta', thinking: 'Weighing the steps.'}}});
+          out({type: 'assistant', message: {content: [{type: 'tool_use', id: 'todo1', name: 'TodoWrite', input: {todos: [{content: 'Read code', activeForm: 'Reading code', status: 'completed'}, {content: 'Fix bug', activeForm: 'Fixing bug', status: 'in_progress'}, {content: 'Test', activeForm: 'Testing', status: 'pending'}]}}]}});
+          out({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'todo1', content: 'Todos updated'}]}});
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'planned'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'planned', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
         if (/settings/.test(text)) { const t = JSON.stringify(settingsSeen); out({type: 'assistant', message: {content: [{type: 'text', text: t}]}}); out({type: 'result', subtype: 'success', is_error: false, result: t, total_cost_usd: 0, duration_ms: 1}); continue; }
         if (/edit/.test(text)) { pendingTool = true; out({type: 'control_request', request_id: 'perm-1', request: {subtype: 'can_use_tool', tool_name: 'Write', input: {file_path: 'a.txt'}}}); continue; }
         for (const part of ['Hel', 'lo']) out({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: part}}});

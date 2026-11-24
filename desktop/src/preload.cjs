@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:hub-event', listener);
       return () => ipcRenderer.removeListener('desktop:hub-event', listener);
     }]]))),
+  copyText: text => ipcRenderer.invoke('desktop:copy', text),
   browser: Object.freeze(Object.fromEntries(['bounds', 'navigate', 'go', 'close', 'capture', 'state']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:browser:${name}`, input)]).concat([['onEvent', callback => {
       const listener = (_event, value) => callback(value);

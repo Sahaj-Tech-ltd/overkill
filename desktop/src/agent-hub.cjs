@@ -387,10 +387,17 @@ class ClaudeSession extends Session {
     if (m.type === 'stream_event') {
       const e = m.event || {};
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { this.turnText += e.delta.text; this.out({kind: 'text_delta', text: e.delta.text}); }
+      if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta' && e.delta.thinking) this.out({kind: 'reasoning_delta', text: e.delta.thinking});
       return;
     }
     if (m.type === 'assistant') {
       for (const block of m.message?.content || []) {
+        // The to-do list is shown as a checklist rather than a tool call.
+        if (block.type === 'tool_use' && block.name === 'TodoWrite' && Array.isArray(block.input?.todos)) {
+          this.tools.set(block.id, block.name);
+          this.out({kind: 'plan', items: planItems(block.input.todos.map(t => ({text: t.status === 'in_progress' && t.activeForm ? t.activeForm : t.content, status: t.status})))});
+          continue;
+        }
         if (block.type === 'tool_use') { this.tools.set(block.id, block.name); this.out({kind: 'tool', id: block.id, name: block.name, input: summarize(block.input), status: 'running'}); }
         if (block.type === 'text') this.out({kind: 'text_final', text: block.text});
       }
@@ -398,6 +405,7 @@ class ClaudeSession extends Session {
     }
     if (m.type === 'user') {
       for (const block of Array.isArray(m.message?.content) ? m.message.content : []) {
+        if (block.type === 'tool_result' && this.tools.get(block.tool_use_id) === 'TodoWrite') continue;
         if (block.type === 'tool_result') this.out({kind: 'tool', id: block.tool_use_id, name: this.tools.get(block.tool_use_id) || 'Tool', output: tail(flatten(block.content), 4000), status: block.is_error ? 'failed' : 'completed'});
       }
       return;
@@ -533,6 +541,9 @@ class CodexSession extends Session {
     }
     switch (m.method) {
       case 'item/agentMessage/delta': this.turnText += p.delta || ''; this.out({kind: 'text_delta', text: p.delta || ''}); break;
+      case 'item/reasoning/summaryTextDelta': if (p.delta) this.out({kind: 'reasoning_delta', text: p.delta}); break;
+      case 'item/reasoning/summaryPartAdded': if (p.summaryIndex > 0) this.out({kind: 'reasoning_delta', text: '\n\n'}); break;
+      case 'turn/plan/updated': this.out({kind: 'plan', explanation: clip(p.explanation || '', 2000), items: planItems((p.plan || []).map(s => ({text: s.step, status: s.status})))}); break;
       case 'item/started': this.item(p.item, 'running'); break;
       case 'item/completed': this.item(p.item, 'completed'); break;
       case 'error': if (!p.willRetry) { this.lastError = p.error?.message || 'Codex reported an error.'; this.limit = p.error?.codexErrorInfo === 'usageLimitExceeded'; this.fail(this.lastError); } break;
@@ -559,6 +570,11 @@ class CodexSession extends Session {
   }
 }
 
+// Plan steps from either CLI, in one shape: {text, status: pending|in_progress|completed}.
+function planItems(list) {
+  const status = value => value === 'completed' ? 'completed' : value === 'in_progress' || value === 'inProgress' ? 'in_progress' : 'pending';
+  return list.slice(0, 50).map(item => ({text: clip(String(item.text || ''), 500), status: status(item.status)})).filter(item => item.text);
+}
 function summarize(value) {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return tail(value, 1500);

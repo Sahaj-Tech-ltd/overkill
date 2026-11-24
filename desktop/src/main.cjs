@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard} = require('electron');
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -28,7 +28,7 @@ let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -99,6 +99,10 @@ else {
       go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),
     };
     for (const [name, fn] of Object.entries(browserCalls)) register(`desktop:browser:${name}`, fn);
+    register('desktop:copy', text => {
+      if (typeof text !== 'string' || text.length > 1000000) throw new Error('Nothing to copy.');
+      clipboard.writeText(text); return {copied: true};
+    });
     register('desktop:state', state);
     register('desktop:settings', async input => {
       if (quitting) throw new Error('The application is closing.');

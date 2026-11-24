@@ -311,3 +311,70 @@ body.team-open #workspace, body.team-open #workspace-path { display: none; }
   .dock { width: calc(100% - 28px); }
   .team-log { padding-left: 14px; padding-right: 14px; }
 }
+
+/* Markdown answers */
+.md { font-size: 14px; line-height: 1.7; color: var(--t-text); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 12px; white-space: pre-line; }
+.md .md-h { margin: 20px 0 8px; line-height: 1.35; font-weight: 600; color: #f4f4f4; }
+.md h3.md-h { font-size: 16.5px; } .md h4.md-h { font-size: 15px; } .md h5.md-h, .md h6.md-h { font-size: 14px; }
+.md strong { font-weight: 600; color: #f6f6f6; }
+.md del { color: var(--t-muted); }
+.md hr { border: 0; border-top: 1px solid var(--t-line-2); margin: 18px 0; }
+.md-list { margin: 0 0 12px; padding-left: 22px; }
+.md-list li { margin: 3px 0; }
+.md-list li > .md-list { margin: 3px 0 0; }
+.md-list li::marker { color: var(--t-muted); }
+.md-task { list-style: none; margin-left: -20px !important; display: flex; gap: 8px; align-items: baseline; }
+.md-box { flex: 0 0 auto; width: 14px; height: 14px; border: 1.5px solid #6a6a6a; border-radius: 4px; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; position: relative; top: 2px; }
+.md-task[data-done=true] .md-box { background: #e6e6e6; border-color: #e6e6e6; color: #111; }
+.md-task[data-done=true] { color: var(--t-muted); }
+.md blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--t-line-2); color: var(--t-soft); }
+.md code.md-code { font: 12.5px ui-monospace, Consolas, monospace; background: #262626; border: 1px solid #333; border-radius: 6px; padding: 1px 5px; color: #e9e9e9; }
+.md a.md-link { color: #9cc3f5; text-decoration: underline; text-decoration-color: #9cc3f566; text-underline-offset: 2px; cursor: pointer; }
+.md a.md-link:hover { text-decoration-color: currentColor; }
+.md a.md-link:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 1px; border-radius: 3px; }
+.md-pre { margin: 0 0 14px; border: 1px solid var(--t-line-2); border-radius: 12px; overflow: hidden; background: #1c1c1c; }
+.md-pre-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; background: #222; border-bottom: 1px solid var(--t-line); }
+.md-lang { font: 11.5px ui-monospace, Consolas, monospace; color: var(--t-muted); }
+.team-view button.md-copy { padding: 2px 9px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--t-soft); border-radius: 6px; }
+.team-view button.md-copy:hover:not(:disabled) { background: #2e2e2e; border-color: transparent; color: var(--t-text); }
+.team-entry .md-pre pre { margin: 0; padding: 12px 14px; overflow-x: auto; white-space: pre; font: 12.5px/1.6 ui-monospace, Consolas, monospace; color: #e4e4e4; max-height: 520px; }
+.md-pre pre:focus-visible { outline: 2px solid #d6d6d6; outline-offset: -2px; }
+.md-table-wrap { margin: 0 0 14px; overflow-x: auto; border: 1px solid var(--t-line-2); border-radius: 10px; }
+.md-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.md-table th, .md-table td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--t-line); vertical-align: top; }
+.md-table th { font-weight: 600; background: #202020; color: var(--t-text); }
+.md-table tr:last-child td { border-bottom: 0; }
+
+/* Reasoning */
+.team-thinking { max-width: var(--t-col); margin: 0 auto 12px; font-size: 12.5px; color: var(--t-muted); }
+.team-thinking summary { cursor: pointer; width: fit-content; list-style: none; display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 6px; }
+.team-thinking summary::-webkit-details-marker { display: none; }
+.team-thinking summary::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-left: 2px; transition: transform .15s; }
+.team-thinking[open] summary::after { transform: rotate(45deg); }
+.team-thinking summary:hover { color: var(--t-soft); }
+.team-thinking summary:focus-visible { outline: 2px solid #d6d6d6; outline-offset: 2px; }
+.team-thinking[data-live=true] .thinking-label { background: linear-gradient(90deg, #8a8a8a 0%, #e6e6e6 50%, #8a8a8a 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: think-shimmer 1.6s linear infinite; }
+@keyframes think-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .team-thinking[data-live=true] .thinking-label { animation: none; color: var(--t-soft); background: none; } }
+.thinking-body { margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--t-line-2); }
+.thinking-body .md { font-size: 12.5px; line-height: 1.6; color: var(--t-muted); }
+.thinking-body .md strong { color: var(--t-soft); }
+
+/* Plan checklist */
+.team-plan { max-width: var(--t-col); margin: 0 auto 14px; border: 1px solid var(--t-line-2); border-radius: 14px; padding: 12px 14px; background: #1c1c1c; }
+.plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.plan-title { margin: 0; font-size: 13px; font-weight: 600; }
+.plan-count { font-size: 12px; color: var(--t-muted); }
+.plan-note { margin: 0 0 8px; font-size: 12.5px; color: var(--t-soft); line-height: 1.5; }
+.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plan-list li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; line-height: 1.45; color: var(--t-soft); }
+.plan-box { flex: 0 0 auto; width: 14px; height: 14px; border: 1.5px solid #6a6a6a; border-radius: 50%; position: relative; top: 2px; }
+.plan-list li[data-status=in_progress] { color: var(--t-text); font-weight: 500; }
+.plan-list li[data-status=in_progress] .plan-box { border-color: #8fb2e8; box-shadow: inset 0 0 0 3px #181818; background: #8fb2e8; }
+.plan-list li[data-status=completed] { color: var(--t-muted); }
+.plan-list li[data-status=completed] .plan-text { text-decoration: line-through; text-decoration-color: #6a6a6a; }
+.plan-list li[data-status=completed] .plan-box { background: #7fcf97; border-color: #7fcf97; }
+.plan-list li[data-status=completed] .plan-box::after { content: ''; position: absolute; left: 3.5px; top: 1px; width: 3px; height: 6px; border: solid #111; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }

@@ -147,6 +147,26 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('reasoning and plans from both CLIs arrive as reasoning and checklist events', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: claude.id, text: 'make a plan'});
+  await waitFor(sessionEvent('turn_end', e => e.session === claude.id), 'claude plan turn');
+  const mine = kind => events.filter(sessionEvent(kind, e => e.session === claude.id)).map(e => e.event);
+  assert.deepEqual(mine('reasoning_delta').map(e => e.text), ['Weighing the steps.']);
+  assert.deepEqual(mine('plan')[0].items, [{text: 'Read code', status: 'completed'}, {text: 'Fixing bug', status: 'in_progress'}, {text: 'Test', status: 'pending'}]);
+  assert.equal(mine('tool').length, 0, 'the to-do tool is shown as a plan, not a tool call');
+  const codex = await hub.startSession({name: 'op', workspace});
+  await hub.send({session: codex.id, text: 'make a plan'});
+  await waitFor(sessionEvent('turn_end', e => e.session === codex.id), 'codex plan turn');
+  const plan = events.find(sessionEvent('plan', e => e.session === codex.id)).event;
+  assert.equal(plan.explanation, 'Two steps');
+  assert.deepEqual(plan.items, [{text: 'Inspect', status: 'completed'}, {text: 'Patch', status: 'in_progress'}]);
+  assert.equal(events.find(sessionEvent('reasoning_delta', e => e.session === codex.id)).event.text, 'Thinking it over.');
+});
+
 test('images from the attachments folder reach both CLIs; other paths are refused', async t => {
   const attachmentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-att-'));
   t.after(() => fs.rmSync(attachmentsDir, {recursive: true, force: true}));

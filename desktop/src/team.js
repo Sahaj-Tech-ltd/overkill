@@ -411,6 +411,13 @@
       announce('Session ended.');
     }), {'aria-label': 'End session', title: 'End session'}));
     s.log = el('div', {class: 'team-log', role: 'log', 'aria-live': 'off', 'aria-label': `Transcript: ${s.info.account}, ${roleLabel(s.info)}`, tabIndex: 0});
+    // Links in answers open in the built-in browser, never inside the app window.
+    s.log.addEventListener('click', event => {
+      const link = event.target.closest?.('a.md-link');
+      if (!link) return;
+      event.preventDefault();
+      openInBrowser(link.dataset.url);
+    });
     s.approvalsBox = el('div', {class: 'approvals'});
     s.working = el('p', {class: 'team-working', hidden: true, 'aria-hidden': 'true'}, el('span', {class: 'pulse'}), el('span', {text: 'Working…'}));
     const textarea = el('textarea', {id: `team-input-${id}`, rows: 2, maxLength: 64000, placeholder: s.info.role === 'operator' ? 'Ask the operator to use the browser or computer' : s.info.role === 'reviewer' ? 'Ask for a review or a red-team pass' : 'Ask the team to build something', 'aria-describedby': `team-hint-${id}`});
@@ -625,6 +632,46 @@
     if (stick) s.log.scrollTop = s.log.scrollHeight;
     return article;
   }
+  // Answers are re-rendered as Markdown at most once per frame while streaming.
+  const md = window.overkillMarkdown;
+  const copyText = text => window.overkill.copyText(text).then(() => announce('Copied.'));
+  function paintAnswer(s, target, now) {
+    const draw = () => {
+      target.frame = 0;
+      const stick = nearBottom(s);
+      target.node.replaceChildren(md.render(target.text, {onCopy: copyText}));
+      if (stick) s.log.scrollTop = s.log.scrollHeight;
+    };
+    if (now) { cancelAnimationFrame(target.frame); draw(); }
+    else if (!target.frame) target.frame = requestAnimationFrame(draw);
+  }
+  function endThinking(s) {
+    const t = s.thinking;
+    if (!t) return;
+    s.thinking = null;
+    const secs = Math.max(1, Math.round((Date.now() - t.started) / 1000));
+    t.label.textContent = `Thought for ${secs}s`;
+    t.node.dataset.live = 'false';
+  }
+  const PLAN_STATE = {completed: 'Done', in_progress: 'In progress', pending: 'To do'};
+  function renderPlan(s, e) {
+    if (!e.items?.length) return;
+    let card = s.planCard;
+    if (!card || !card.node.isConnected) {
+      card = {title: el('h3', {class: 'plan-title'}), count: el('span', {class: 'plan-count'}), note: el('p', {class: 'plan-note', hidden: true}), list: el('ol', {class: 'plan-list'})};
+      card.node = el('section', {class: 'team-plan', 'aria-label': 'Plan'}, el('div', {class: 'plan-head'}, card.title, card.count), card.note, card.list);
+      const stick = nearBottom(s); s.log.append(card.node); if (stick) s.log.scrollTop = s.log.scrollHeight;
+      s.planCard = card;
+    }
+    const done = e.items.filter(i => i.status === 'completed').length;
+    card.title.textContent = done === e.items.length ? 'Plan complete' : 'Plan';
+    card.count.textContent = `${done} of ${e.items.length} done`;
+    card.note.textContent = e.explanation || ''; card.note.hidden = !e.explanation;
+    card.list.replaceChildren(...e.items.map(item => el('li', {'data-status': item.status},
+      el('span', {class: 'plan-box', 'aria-hidden': 'true'}), el('span', {class: 'sr-only', text: `${PLAN_STATE[item.status]}: `}), el('span', {class: 'plan-text', text: item.text}))));
+    const current = e.items.find(i => i.status === 'in_progress');
+    if (current && current.text !== card.lastAnnounced) { card.lastAnnounced = current.text; if (selected === s.info.id) announce(`Working on: ${current.text}`); }
+  }
   function onSessionEvent(e) {
     const s = sessions.get(e.session);
     if (!s) return;
@@ -633,17 +680,32 @@
       case 'message': s.bubble = null; entry(s, 'user', 'You', el('pre', {text: e.text}),
         e.images ? el('p', {class: 'sent-images'}, icon('image'), el('span', {text: e.images === 1 ? '1 image attached' : `${e.images} images attached`})) : null); break;
       case 'text_delta': {
-        const stick = nearBottom(s);
-        if (!s.bubble) { s.bubble = el('pre'); entry(s, 'assistant', who, s.bubble); }
-        s.bubble.textContent += e.text;
-        if (stick) s.log.scrollTop = s.log.scrollHeight;
+        endThinking(s);
+        if (!s.bubble) { s.bubble = {node: el('div', {class: 'answer'}), text: ''}; entry(s, 'assistant', who, s.bubble.node); }
+        s.bubble.text += e.text;
+        paintAnswer(s, s.bubble);
         break;
       }
       case 'text_final':
-        if (s.bubble) s.bubble.textContent = e.text; else if (e.text) entry(s, 'assistant', who, el('pre', {text: e.text}));
+        endThinking(s);
+        if (s.bubble) { s.bubble.text = e.text; paintAnswer(s, s.bubble, true); }
+        else if (e.text) { const b = {node: el('div', {class: 'answer'}), text: e.text}; entry(s, 'assistant', who, b.node); paintAnswer(s, b, true); }
         s.bubble = null; break;
+      case 'reasoning_delta': {
+        if (!s.thinking) {
+          const body = el('div', {class: 'thinking-body'});
+          const label = el('span', {class: 'thinking-label', text: 'Thinking…'});
+          const node = el('details', {class: 'team-thinking', 'data-live': 'true'}, el('summary', {}, label), body);
+          s.thinking = {node, body, label, text: '', started: Date.now()};
+          const stick = nearBottom(s); s.log.append(node); if (stick) s.log.scrollTop = s.log.scrollHeight;
+        }
+        s.thinking.text += e.text;
+        paintAnswer(s, {node: s.thinking.body, text: s.thinking.text});
+        break;
+      }
+      case 'plan': renderPlan(s, e); break;
       case 'tool': {
-        s.bubble = null;
+        s.bubble = null; endThinking(s);
         let tool = s.tools.get(e.id);
         if (!tool) {
           tool = {verb: el('span', {class: 'tool-verb'}), name: el('span', {class: 'tool-name'}), state: el('span', {class: 'tool-state'}), input: el('pre', {class: 'tool-input'}), output: el('pre', {class: 'tool-output'})};
@@ -692,7 +754,7 @@
         break;
       }
       case 'turn_end': {
-        s.bubble = null;
+        s.bubble = null; endThinking(s); s.planCard = null;
         if (!e.ok && (e.error || '') !== s.lastError) entry(s, 'error', 'Problem', el('p', {text: e.error || 'The answer did not finish.'}));
         s.lastError = '';
         const cost = typeof e.costUsd === 'number' ? ` · $${e.costUsd.toFixed(2)} equivalent` : '';
@@ -770,6 +832,11 @@
       if (event.open && !event.loading && event.url && event.url !== lastAnnounced) { lastAnnounced = event.url; $('team-browser-status').textContent = `Loaded ${event.title || event.url}`; }
     } else if (event.type === 'error') showError(event.message);
   });
+  function openInBrowser(url) {
+    if (!url) return;
+    if (pane.hidden) setBrowserOpen(true);
+    attempt(async () => { const r = await browser.navigate(url); address.value = r.url; });
+  }
   $('team-browser-toggle').addEventListener('click', () => setBrowserOpen(pane.hidden));
   $('team-browser-close').addEventListener('click', () => attempt(async () => { await browser.close(); setBrowserOpen(false); $('team-browser-toggle').focus(); }));
   $('team-browser-bar').addEventListener('submit', event => {
