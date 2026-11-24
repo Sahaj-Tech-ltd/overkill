@@ -615,7 +615,8 @@
       const ok = await confirmDialog({title: 'Compact this conversation?', body: `${s.info.account} will summarise the conversation so far to free up context. Details from early turns may be lost.`, ok: 'Compact'});
       if (ok) { await hub.compact(s.info.id); announce('Compacting the conversation.'); }
     }), {hidden: true});
-    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter,
+    s.mcpChip = button('', 'chip chip-mcp', () => showMcp(s), {hidden: true});
+    const chips = el('div', {class: 'context-chips'}, s.usage, s.contextMeter, s.mcpChip,
       el('span', {class: 'chip', 'data-provider': s.info.provider}, el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: PROVIDER[s.info.provider]})),
       el('span', {class: 'chip chip-folder'}, icon('folder'), el('span', {class: 'sr-only', text: 'Workspace: '}), el('span', {text: folder ? folderName() : 'No folder'})));
     const panel = el('section', {class: 'team-panel', role: 'tabpanel', id: `team-panel-${id}`, 'aria-labelledby': `team-tab-${id}`, hidden: true, 'data-provider': s.info.provider},
@@ -716,6 +717,7 @@
     s.pickMode.dataset.mode = settings.mode;
     if (options.usage) renderUsage(s, options.usage);
     if (options.context) renderContext(s, options.context);
+    if (options.mcp?.length) renderMcp(s, options.mcp);
     if (options.queue) renderQueue(s, options.queue);
     updatePanel(s);
   }
@@ -1219,6 +1221,7 @@
       case 'queue': renderQueue(s, e.items); break;
       case 'usage': renderUsage(s, e); break;
       case 'context': renderContext(s, e); break;
+      case 'mcp': renderMcp(s, e.servers); break;
       case 'status': {
         s.info.status = e.status; updatePanel(s); renderTabs();
         const account = accounts.find(a => a.name === s.info.account); if (account) renderAccountActions(account);
@@ -1239,6 +1242,88 @@
   $('settings-use-accounts').addEventListener('click', () => { $('api-key').value = ''; $('settings').close(); openView(); });
   $('team-pick-workspace').addEventListener('click', () => attempt(async () => { await window.overkill.pickWorkspace(); const chosen = await refreshWorkspace(); if (chosen) announce(`Workspace set to ${chosen}.`); refreshHistory(); }));
   $('team-auto-review').addEventListener('change', event => attempt(async () => { await hub.autoReview(event.target.checked); announce(event.target.checked ? 'Codex will review each lead answer, up to two fix rounds.' : 'Automatic review is off.'); }));
+
+  // --------------------------------------------------------- rules files --
+  const rules = {name: 'CLAUDE.md', saved: '', back: null};
+  const rulesFile = () => document.querySelector('input[name=team-rules-file]:checked').value;
+  const rulesDirty = () => $('team-rules-text').value !== rules.saved;
+  function rulesError(message) { $('team-rules-error').textContent = message ? clean(message) : ''; $('team-rules-error').hidden = !message; }
+  async function loadRules(name) {
+    rulesError('');
+    try {
+      const r = await window.overkill.readRules(name);
+      rules.name = name; rules.saved = r.text;
+      $('team-rules-text').value = r.text;
+      $('team-rules-text').placeholder = r.exists ? '' : `No ${name} yet. Write rules here and save to create it, e.g.\n\n- Run npm test before finishing.\n- Use TypeScript strict mode.`;
+      $('team-rules-state').textContent = r.exists ? `${name} · ${r.text.split('\n').length} lines` : `${name} does not exist yet`;
+      $('team-rules-copy').textContent = `Copy into ${name === 'CLAUDE.md' ? 'AGENTS.md' : 'CLAUDE.md'}`;
+      return true;
+    } catch (error) { rulesError(error); return false; }
+  }
+  async function openRules() {
+    if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    rules.back = document.activeElement;
+    if (!(await loadRules(rulesFile()))) { showError($('team-rules-error').textContent); return; }
+    $('team-rules').showModal();
+    $('team-rules-text').focus();
+  }
+  async function closeRules() {
+    if (rulesDirty() && !(await confirmDialog({title: 'Discard changes?', body: `Your edits to ${rules.name} are not saved.`, ok: 'Discard'}))) return;
+    $('team-rules').close();
+    (rules.back?.isConnected ? rules.back : $('team-rules-open')).focus();
+  }
+  $('team-rules-open').addEventListener('click', openRules);
+  $('team-rules-close').addEventListener('click', closeRules);
+  $('team-rules').addEventListener('cancel', event => { event.preventDefault(); closeRules(); });
+  for (const radio of document.querySelectorAll('input[name=team-rules-file]')) radio.addEventListener('change', async () => {
+    const wanted = rulesFile();
+    if (rulesDirty() && !(await confirmDialog({title: 'Discard changes?', body: `Your edits to ${rules.name} are not saved.`, ok: 'Discard'}))) {
+      document.querySelector(`input[name=team-rules-file][value="${rules.name}"]`).checked = true; return;
+    }
+    await loadRules(wanted);
+  });
+  $('team-rules-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      await window.overkill.writeRules({name: rules.name, text: $('team-rules-text').value});
+      rules.saved = $('team-rules-text').value;
+      $('team-rules-state').textContent = `Saved ${rules.name}`;
+      announce(`Saved ${rules.name}. New sessions read it; tell a running session to re-read it if needed.`);
+    } catch (error) { rulesError(error); }
+  });
+  $('team-rules-copy').addEventListener('click', async () => {
+    const other = rules.name === 'CLAUDE.md' ? 'AGENTS.md' : 'CLAUDE.md';
+    try {
+      const existing = await window.overkill.readRules(other);
+      if (existing.exists && existing.text.trim() && !(await confirmDialog({title: `Replace ${other}?`, body: `${other} already has content. It will be replaced with the text shown here.`, ok: 'Replace'}))) return;
+      await window.overkill.writeRules({name: other, text: $('team-rules-text').value});
+      announce(`Copied into ${other}.`); $('team-rules-state').textContent = `Copied into ${other}`;
+    } catch (error) { rulesError(error); }
+  });
+
+  // ---------------------------------------------------------- MCP servers --
+  const MCP_GOOD = /^(connected|ready|running|starting|pending|configured)$/i;
+  function renderMcp(s, servers) {
+    s.mcpServers = servers || [];
+    s.mcpChip.hidden = !s.mcpServers.length;
+    const bad = s.mcpServers.filter(m => !MCP_GOOD.test(m.status)).length;
+    s.mcpChip.replaceChildren(el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {text: `MCP ${s.mcpServers.length}`}));
+    s.mcpChip.dataset.state = bad ? 'warn' : 'ok';
+    s.mcpChip.setAttribute('aria-label', `${s.mcpServers.length} MCP server${s.mcpServers.length === 1 ? '' : 's'}${bad ? `, ${bad} not connected` : ''}. Show details.`);
+  }
+  function showMcp(s) {
+    $('team-info-title').textContent = `MCP servers · ${s.info.account}`;
+    $('team-info-help').textContent = s.info.provider === 'claude'
+      ? 'Servers Claude Code loaded for this session. Add or remove them with `claude mcp` or your settings files.'
+      : 'Servers Codex loaded for this session. Configure them with `codex mcp` or config.toml.';
+    $('team-info-list').replaceChildren(...[...s.mcpServers].sort((a, b) => MCP_GOOD.test(b.status) - MCP_GOOD.test(a.status)).map(m => el('li', {'data-state': MCP_GOOD.test(m.status) ? 'ok' : 'warn'},
+      el('span', {class: 'chip-dot', 'aria-hidden': 'true'}), el('span', {class: 'info-name', text: m.name}),
+      el('span', {class: 'info-meta', text: [m.status, m.tools ? `${m.tools} tools` : '', m.auth && m.auth !== 'unsupported' && m.auth !== 'unknown' ? `auth: ${m.auth}` : ''].filter(Boolean).join(' · ')}))));
+    const back = document.activeElement;
+    $('team-info-close').onclick = () => { $('team-info').close(); (back?.isConnected ? back : s.textarea).focus(); };
+    $('team-info').showModal();
+    $('team-info-close').focus();
+  }
 
   // ------------------------------------------------------------- browser --
   // The page itself is a native view drawn by the main process over the

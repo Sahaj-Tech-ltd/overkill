@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
     }]]))),
   copyText: text => ipcRenderer.invoke('desktop:copy', text),
   saveText: input => ipcRenderer.invoke('desktop:saveText', input),
+  readRules: name => ipcRenderer.invoke('desktop:rules:read', name),
+  writeRules: input => ipcRenderer.invoke('desktop:rules:write', input),
   browser: Object.freeze(Object.fromEntries(['bounds', 'navigate', 'go', 'close', 'capture', 'state']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:browser:${name}`, input)]).concat([['onEvent', callback => {
       const listener = (_event, value) => callback(value);

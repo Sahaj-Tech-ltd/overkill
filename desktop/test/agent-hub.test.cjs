@@ -147,6 +147,20 @@ test('codex sessions list models and send model, effort and access with each tur
   assert.throws(() => hub.configure({session: reviewer.id, mode: 'full'}), /read-only/);
 });
 
+test('MCP servers loaded by both CLIs are reported with their status', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'op', provider: 'codex', role: 'operator'});
+  await hub.addAccount({name: 'helper', provider: 'claude', role: 'sub'});
+  const claude = await hub.startSession({name: 'lead', workspace});
+  const fromClaude = await waitFor(sessionEvent('mcp', e => e.session === claude.id), 'claude mcp');
+  assert.deepEqual(fromClaude.event.servers.map(s => [s.name, s.status]), [['overkill-accounts', 'connected'], ['broken-server', 'failed']]);
+  assert.equal(hub.sessionOptions(claude.id).mcp.length, 2);
+  const codex = await hub.startSession({name: 'op', workspace});
+  const fromCodex = await waitFor(sessionEvent('mcp', e => e.session === codex.id), 'codex mcp');
+  assert.deepEqual(fromCodex.event.servers, [{name: 'docs', status: 'ready', auth: 'oAuth', tools: 2}]);
+});
+
 test('messages sent mid-answer queue (Claude Code) or steer (Codex), and usage limits are reported', async t => {
   const {hub, workspace, waitFor, events} = setup(t);
   await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});

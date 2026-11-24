@@ -131,6 +131,29 @@ else {
       go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),
     };
     for (const [name, fn] of Object.entries(browserCalls)) register(`desktop:browser:${name}`, fn);
+    // The workspace's agent rules files. Only these names, only the workspace root, never through a link.
+    const RULES = ['CLAUDE.md', 'AGENTS.md'];
+    const rulesPath = async name => {
+      if (!RULES.includes(name)) throw new Error('Unknown rules file.');
+      if (!workspace) throw new Error('Choose a workspace first.');
+      const file = path.join(workspace, name);
+      const stat = await fs.lstat(file).catch(() => null);
+      if (stat && !stat.isFile()) throw new Error(`${name} is not a regular file; edit it outside the app.`);
+      return {file, exists: !!stat};
+    };
+    register('desktop:rules:read', async name => {
+      const {file, exists} = await rulesPath(name);
+      if (!exists) return {name, text: '', exists: false, workspace};
+      const stat = await fs.stat(file);
+      if (stat.size > 512 * 1024) throw new Error(`${name} is too large to edit here.`);
+      return {name, text: await fs.readFile(file, 'utf8'), exists: true, workspace};
+    });
+    register('desktop:rules:write', async input => {
+      const {file} = await rulesPath(input?.name);
+      if (typeof input?.text !== 'string' || input.text.length > 512 * 1024) throw new Error('Rules must be text of at most 512 KB.');
+      await fs.writeFile(file, input.text, 'utf8');
+      return {saved: true};
+    });
     register('desktop:saveText', async input => {
       const text = input?.text, name = String(input?.defaultName || 'transcript.md').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').slice(0, 100);
       if (typeof text !== 'string' || text.length > 20 * 1024 * 1024) throw new Error('Nothing to save.');

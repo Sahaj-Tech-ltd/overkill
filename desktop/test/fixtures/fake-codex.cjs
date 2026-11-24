@@ -73,6 +73,7 @@ process.stdin.on('data', d => {
         if (m.params.expectedTurnId !== `u${turn}`) { out({jsonrpc: '2.0', id: m.id, error: {code: -32600, message: 'turn mismatch'}}); break; }
         steered.push(m.params.input[0].text); reply({turnId: `u${turn}`}); break;
       case 'account/rateLimits/read': reply({rateLimits: {primary: {usedPercent: 40, windowDurationMins: 300, resetsAt: 1890000000}, secondary: {usedPercent: 85, windowDurationMins: 10080, resetsAt: 1900000000}, planType: 'plus'}}); break;
+      case 'mcpServerStatus/list': reply({data: [{name: 'docs', tools: {search: {}, fetch: {}}, authStatus: 'oAuth', runtimeStatus: 'ready'}]}); break;
       case 'account/login/start':
         reply({type: 'chatgpt', authUrl: 'https://auth.openai.com/oauth/authorize?x=1', loginId: 'L1'});
         setTimeout(() => { fs.writeFileSync(path.join(home, 'signed-in'), ''); notify('account/login/completed', {loginId: 'L1', success: true}); }, 20);

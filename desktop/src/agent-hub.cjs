@@ -232,9 +232,14 @@ class Session extends EventEmitter {
   info() { return {id: this.id, account: this.account.name, provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || ''}; }
   out(event) { this.emit('event', {session: this.id, ...event}); }
   // Model, effort and permission mode, with the choices the CLI itself reports.
-  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
+  options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function'}; }
   setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
   setContext(context) { this.context = context; this.out({kind: 'context', ...context}); }
+  setMcp(servers) {
+    const next = servers.slice(0, 100);
+    if (JSON.stringify(next) === JSON.stringify(this.mcp || [])) return;
+    this.mcp = next; this.out({kind: 'mcp', servers: next});
+  }
   emitOptions() { this.out({kind: 'options', ...this.options()}); }
   checkSetting(input) {
     const change = {};
@@ -387,6 +392,7 @@ class ClaudeSession extends Session {
       if (!this.connectedModel && !this.resumeId) this.out({kind: 'info', text: `Connected · ${m.model}${m.mcp_servers?.length ? ` · ${m.mcp_servers.length} MCP server(s)` : ''}`});
       else if (m.model && m.model !== this.connectedModel) this.out({kind: 'info', text: `Now using ${m.model}`});
       this.connectedModel = m.model || this.connectedModel || '?';
+      this.setMcp((m.mcp_servers || []).map(s => ({name: String(s.name || ''), status: String(s.status || 'unknown')})).filter(s => s.name));
       return;
     }
     if (m.type === 'system' && m.subtype === 'compact_boundary') {
@@ -512,6 +518,7 @@ class CodexSession extends Session {
       await this.loadModels(started);
       this.setStatus('idle');
       void this.readLimits();
+      void this.loadMcp();
     } catch (error) { this.fail(`Codex did not start: ${error.message}`); this.close(); throw error; }
     return this;
   }
@@ -553,6 +560,17 @@ class CodexSession extends Session {
     const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
     await this.call('turn/steer', {threadId: this.threadId, expectedTurnId: this.turnId, input}, 20000);
     this.out({kind: 'message', role: 'user', text, images: images.length, steered: true});
+  }
+  async loadMcp() {
+    try {
+      const list = await this.call('mcpServerStatus/list', {threadId: this.threadId, detail: 'toolsAndAuthOnly'}, 30000);
+      this.setMcp((list?.data || []).map(s => ({
+        name: String(s.name || ''),
+        status: String(s.toolsError ? 'failed' : typeof s.runtimeStatus === 'string' ? s.runtimeStatus : s.runtimeStatus?.status || s.runtimeStatus?.type || 'configured'),
+        auth: String(s.authStatus || ''),
+        tools: s.tools && typeof s.tools === 'object' ? Object.keys(s.tools).length : 0,
+      })).filter(s => s.name));
+    } catch {}
   }
   async readLimits() {
     try { this.onLimits((await this.call('account/rateLimits/read', {}, 20000))?.rateLimits); } catch {}
