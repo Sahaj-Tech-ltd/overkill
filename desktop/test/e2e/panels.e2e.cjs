@@ -183,6 +183,14 @@ test('question and plan cards, the resume bar, fan-out and auto-resume settings 
   assert.match(await page.locator('#team-prwatch-error').innerText(), /number/i);
   await page.locator('#team-prwatch-close').click();
 
+  await page.locator('#team-gateways-open').click();
+  await page.locator('#gw-email-imap_tls').waitFor();
+  assert.equal(await page.locator('#gw-email-imap_tls').inputValue(), 'tls');
+  assert.equal(await page.locator('#gw-email-smtp_tls').inputValue(), 'starttls');
+  assert.equal(await page.locator('#gw-email-imap_port').getAttribute('type'), 'number');
+  assert.equal(await page.locator('#gw-email-password').getAttribute('type'), 'password');
+  await page.keyboard.press('Escape');
+
   assert.equal((await page.evaluate(() => window.overkill.hub.policies())).autoResume, true);
   await page.evaluate(() => window.overkill.hub.setAutoResume(false));
   assert.equal((await page.evaluate(() => window.overkill.hub.policies())).autoResume, false);

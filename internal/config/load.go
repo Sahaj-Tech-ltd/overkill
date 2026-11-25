@@ -91,6 +91,7 @@ func Default() *Config {
 			UpdateEveryMs:     750,
 			BackoffInitialSec: 1,
 			BackoffMaxSec:     30,
+			Email:             DefaultEmailConfig(),
 		},
 		LSP: LSPConfig{
 			MaxMessageBytes: 32 * 1024 * 1024,

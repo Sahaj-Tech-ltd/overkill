@@ -25,7 +25,7 @@ var gatewayCmd = &cobra.Command{
 	Use:   "gateway",
 	Short: "Run all configured messaging gateways",
 	Long: `Runs every enabled messaging gateway (Telegram, Discord, Slack,
-Signal, Matrix, Mattermost, WhatsApp) in one foreground process, sharing a
+Signal, Matrix, Mattermost, email, WhatsApp) in one foreground process, sharing a
 single agent and dispatcher. This is the same startup path the daemon uses,
 so do not run it while 'overkill daemon' is up (both would poll the same bot
 accounts); it refuses to start when a daemon is reachable unless --force.
@@ -74,6 +74,9 @@ func configuredGateways(cfg *config.Config) []string {
 	if g.Mattermost.Enabled && g.Mattermost.BotToken != "" {
 		out = append(out, "mattermost")
 	}
+	if g.Email.Enabled && g.Email.Check() == nil {
+		out = append(out, "email")
+	}
 	if g.WhatsApp.Enabled {
 		switch g.WhatsApp.Backend {
 		case "whatsmeow":
@@ -96,7 +99,16 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	}
 
 	available := configuredGateways(cfg)
+	// An enabled but invalid email section (e.g. empty allowed_senders)
+	// is a hard error rather than a silently skipped gateway.
+	var emailErr error
+	if cfg.Gateways.Email.Enabled {
+		emailErr = cfg.Gateways.Email.Check()
+	}
 	if gatewayListOnly {
+		if emailErr != nil {
+			fmt.Printf("Email gateway enabled but not startable: %v\n", emailErr)
+		}
 		if len(available) == 0 {
 			fmt.Println("No gateways enabled. Set enabled = true and tokens under [gateways.*].")
 		} else {
@@ -106,6 +118,9 @@ func runGateway(cmd *cobra.Command, args []string) error {
 			fmt.Println("Bridge sidecar enabled (run separately: overkill bridge).")
 		}
 		return nil
+	}
+	if emailErr != nil {
+		return fmt.Errorf("gateway: email: %w", emailErr)
 	}
 	if len(available) == 0 {
 		return errors.New("gateway: no gateways enabled (set enabled = true and tokens under [gateways.*]; see --list)")

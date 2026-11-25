@@ -20,6 +20,21 @@ const CHANNELS = {
   slack: {label: 'Slack', fields: [{key: 'app_token', label: 'App token (xapp-…)', secret: true, required: true}, {key: 'bot_token', label: 'Bot token (xoxb-…)', secret: true, required: true}]},
   signal: {label: 'Signal', fields: [{key: 'rest_api_url', label: 'signal-cli REST URL', required: true, help: 'e.g. http://localhost:8080'}, {key: 'account', label: 'Phone number', required: true}, {key: 'auth_token', label: 'Auth token', secret: true}]},
   matrix: {label: 'Matrix', fields: [{key: 'homeserver_url', label: 'Homeserver URL', required: true}, {key: 'user_id', label: 'User ID', required: true, help: '@bot:example.org'}, {key: 'access_token', label: 'Access token', secret: true, required: true}]},
+  email: {label: 'Email (IMAP and SMTP)', fields: [
+    {key: 'username', label: 'Mailbox login', required: true, help: 'e.g. agent@example.com'},
+    {key: 'password', label: 'Password or app password', secret: true, required: true, help: 'Use an app password where the provider offers one'},
+    {key: 'imap_host', label: 'IMAP server', required: true, help: 'e.g. imap.fastmail.com'},
+    {key: 'imap_port', label: 'IMAP port', type: 'number', value: 993, min: 1, max: 65535},
+    {key: 'imap_tls', label: 'IMAP security', type: 'select', options: ['tls', 'starttls'], value: 'tls'},
+    {key: 'smtp_host', label: 'SMTP server', required: true, help: 'e.g. smtp.fastmail.com'},
+    {key: 'smtp_port', label: 'SMTP port', type: 'number', value: 587, min: 1, max: 65535},
+    {key: 'smtp_tls', label: 'SMTP security', type: 'select', options: ['starttls', 'tls'], value: 'starttls'},
+    {key: 'from_address', label: 'Send replies from', help: 'Defaults to the mailbox login'},
+    {key: 'allowed_senders', label: 'Only answer these senders', required: true, help: 'Comma-separated: you@example.com, @yourcompany.com'},
+    {key: 'folder', label: 'Folder to watch', help: 'INBOX'},
+    {key: 'poll_seconds', label: 'Check every (seconds)', type: 'number', value: 60, min: 15, max: 3600},
+    {key: 'require_auth', label: 'Only accept mail that passed DMARC, DKIM or SPF at your provider (protects against forged senders)', type: 'bool', value: true},
+  ]},
   mattermost: {label: 'Mattermost', fields: [{key: 'server_url', label: 'Server URL', required: true}, {key: 'bot_token', label: 'Bot token', secret: true, required: true}, {key: 'team_name', label: 'Team name', required: true}]},
 };
 
@@ -34,7 +49,7 @@ function toToml(channels) {
     for (const f of spec.fields) {
       const v = c.values?.[f.key];
       if (v === undefined || v === '') continue;
-      lines.push(`${f.key} = ${f.type === 'bool' ? String(!!v) : tomlString(v)}`);
+      lines.push(`${f.key} = ${f.type === 'bool' ? String(!!v) : f.type === 'number' ? String(Math.trunc(Number(v))) : tomlString(v)}`);
     }
     lines.push('');
   }
@@ -106,7 +121,14 @@ class Gateways extends EventEmitter {
         if (!(f.key in (patch.values || {}))) continue;
         let v = patch.values[f.key];
         if (f.type === 'bool') v = !!v;
-        else { v = String(v ?? '').trim(); if (v.length > 4000) throw new Error(`${spec.label}: ${f.label} is too long.`); }
+        else if (f.type === 'number') {
+          if (v === '' || v === null || v === undefined) { delete values[f.key]; continue; }
+          v = Number(v);
+          if (!Number.isInteger(v) || v < (f.min ?? 0) || v > (f.max ?? 1e9)) throw new Error(`${spec.label}: ${f.label} must be a whole number from ${f.min ?? 0} to ${f.max ?? 1e9}.`);
+        } else if (f.type === 'select') {
+          v = String(v ?? '');
+          if (!f.options.includes(v)) throw new Error(`${spec.label}: choose a ${f.label.toLowerCase()}.`);
+        } else { v = String(v ?? '').trim(); if (v.length > 4000) throw new Error(`${spec.label}: ${f.label} is too long.`); }
         if (f.secret && v === '') continue;
         if (f.secret && v === '••••••••') continue;
         values[f.key] = v;

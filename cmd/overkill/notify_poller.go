@@ -33,6 +33,7 @@ type notifyBots struct {
 	whatsmeowNotifier     gateway.Notifier
 	whatsappCloudNotifier gateway.Notifier
 	mattermostNotifier    gateway.Notifier
+	emailNotifier         gateway.Notifier
 	slackBot              *slackbot.Bot
 	matrixBot             *matrixbot.Bot
 	signalBot             *signalbot.Bot
@@ -170,6 +171,31 @@ func buildNotifySenders(cfg *config.Config, bots notifyBots, logger *log.Logger)
 				},
 			})
 			logger.Printf("notify-poller: mattermost channel %s", channelID)
+		}
+	}
+
+	if em := cfg.Gateways.Email; strings.TrimSpace(em.NotifyAddress) != "" {
+		notifier := bots.emailNotifier
+		if notifier == nil && em.Enabled {
+			// Not in this hub: build a send-only bot from the config
+			// (NewBot does not connect to IMAP).
+			if bot, err := newEmailBot(cfg, nil); err == nil {
+				notifier = bot
+			} else {
+				logger.Printf("notify-poller: email notify_address set but config invalid: %v", err)
+			}
+		}
+		if notifier != nil {
+			addr := strings.TrimSpace(em.NotifyAddress)
+			out = append(out, notifySender{
+				name: "email",
+				send: func(ctx context.Context, text string) error {
+					return notifier.Notify(ctx, addr, text)
+				},
+			})
+			logger.Printf("notify-poller: email to %s", addr)
+		} else if !em.Enabled {
+			logger.Printf("notify-poller: email notify_address set but email gateway disabled; skipping")
 		}
 	}
 

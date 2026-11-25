@@ -108,4 +108,25 @@ func RegisterGatewayEnv(r *doctor.Runner, d Deps) {
 			return skip("Discord gateway not configured")
 		},
 	})
+
+	// Email gateway settings (no network: shape and security rules only).
+	r.Register(doctor.SubsystemCheck{
+		ID:       "gateway.email_config",
+		Name:     "Email gateway settings",
+		Category: doctor.CatBackend,
+		Fn: func(ctx context.Context) doctor.Result {
+			if d.Cfg == nil || !d.Cfg.Gateways.Email.Enabled {
+				return skip("Email gateway not configured")
+			}
+			e := d.Cfg.Gateways.Email
+			if err := e.Check(); err != nil {
+				return warnf("fix [gateways.email] in config.toml; the gateway will not start", "%v", err)
+			}
+			if !e.RequireAuth {
+				return warnf("set require_auth = true unless your mail server cannot add Authentication-Results",
+					"require_auth is off: mail with a forged From address on the allowlist reaches the agent")
+			}
+			return okf("Email gateway configured (%d allowed sender entries)", len(e.AllowedSenderList()))
+		},
+	})
 }

@@ -115,3 +115,20 @@ test('relay refuses turns until an account and workspace are chosen', async t =>
   assert.equal(r.status, 500);
   assert.match(JSON.parse(r.data).error, /No account/);
 });
+
+test('the email gateway saves ports as numbers and security as a fixed choice', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-gw-email-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const gw = new Gateways({dir, hub: null, executable: process.execPath});
+  const email = gw.channels().find(c => c.name === 'email');
+  assert.ok(email, 'email is offered');
+  await assert.rejects(gw.save({channels: {email: {enabled: true, values: {username: 'a@x.org', password: 'pw', imap_host: 'imap.x.org', smtp_host: 'smtp.x.org'}}}}), /only answer these senders first/i);
+  await assert.rejects(gw.save({channels: {email: {values: {imap_port: '99999'}}}}), /whole number from 1 to 65535/);
+  await assert.rejects(gw.save({channels: {email: {values: {imap_tls: 'none'}}}}), /choose a imap security/i);
+  const st = await gw.save({channels: {email: {enabled: true, values: {username: 'a@x.org', password: 'pw', imap_host: 'imap.x.org', imap_port: '993', smtp_host: 'smtp.x.org', smtp_port: '465', smtp_tls: 'tls', allowed_senders: 'me@x.org, @x.org', poll_seconds: '', require_auth: true}}}});
+  assert.equal(st.channels.email.ready, true);
+  assert.equal(st.channels.email.values.password, '••••••••');
+  const toml = toToml(gw.config.channels);
+  assert.match(toml, /\[gateways\.email\]\nenabled = true\nusername = "a@x\.org"\npassword = "pw"\nimap_host = "imap\.x\.org"\nimap_port = 993\nsmtp_host = "smtp\.x\.org"\nsmtp_port = 465\nsmtp_tls = "tls"\nallowed_senders = "me@x\.org, @x\.org"\nrequire_auth = true/);
+  assert.doesNotMatch(toml, /poll_seconds/);
+});

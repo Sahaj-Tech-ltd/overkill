@@ -127,6 +127,11 @@ func (c *Config) Validate() []error {
 	if c.Gateways.UpdateEveryMs < 1 {
 		errs = append(errs, fmt.Errorf("config: gateways.update_every_ms must be >= 1, got %d", c.Gateways.UpdateEveryMs))
 	}
+	if c.Gateways.Email.Enabled {
+		if err := c.Gateways.Email.Check(); err != nil {
+			errs = append(errs, fmt.Errorf("config: %w", err))
+		}
+	}
 
 	if _, err := c.Compaction.ResolveStrategy(true); err != nil {
 		errs = append(errs, err)

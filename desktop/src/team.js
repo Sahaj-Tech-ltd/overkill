@@ -2111,7 +2111,7 @@
     add('Panels', termPane.hidden ? 'Open terminal' : 'Hide terminal', () => setTerminalOpen(termPane.hidden), 'Ctrl+`');
     add('Panels', 'Source control', () => $('team-git-open').click());
     add('Panels', 'Scheduled prompts', () => $('team-schedules-open').click());
-    add('Panels', 'Gateways: Telegram, Discord, Slack…', () => $('team-gateways-open').click());
+    add('Panels', 'Gateways: Telegram, Discord, Slack, email…', () => $('team-gateways-open').click());
     add('Panels', 'Bots: named agents with a persona', () => $('team-bots-open').click());
     add('Panels', 'Automation: alarms, schedules, routines, daemon', () => $('team-auto-open').click());
     add('Panels', 'Runtimes: run sessions over SSH or in Docker', () => $('team-runtimes-open').click());
@@ -3187,8 +3187,15 @@
           const box = el('input', {type: 'checkbox', id: id(f.key), 'data-channel': c.name, 'data-key': f.key}); box.checked = !!st.values[f.key];
           return el('label', {class: 'gw-bool', for: id(f.key)}, box, el('span', {text: f.label}));
         }
-        const input = el('input', {type: f.secret ? 'password' : 'text', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, autocomplete: 'off', maxlength: '4000', placeholder: f.secret && st.values[f.key] ? 'Saved — type to replace' : (f.help || '')});
-        if (!f.secret) input.value = st.values[f.key] || '';
+        if (f.type === 'select') {
+          const select = el('select', {id: id(f.key), 'data-channel': c.name, 'data-key': f.key}, ...f.options.map(o => el('option', {value: o, text: o === 'tls' ? 'TLS' : o === 'starttls' ? 'STARTTLS' : o})));
+          select.value = st.values[f.key] || f.value;
+          return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label}), select);
+        }
+        const input = f.type === 'number'
+          ? el('input', {type: 'number', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, min: String(f.min ?? 0), max: String(f.max ?? 1e9), step: '1', placeholder: String(f.value ?? '')})
+          : el('input', {type: f.secret ? 'password' : 'text', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, autocomplete: 'off', maxlength: '4000', placeholder: f.secret && st.values[f.key] ? 'Saved — type to replace' : (f.help || '')});
+        if (!f.secret) input.value = st.values[f.key] ?? '';
         return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label + (f.required ? '' : ' (optional)')}), input);
       });
       return el('fieldset', {class: 'gw-channel', 'data-enabled': String(st.enabled)},

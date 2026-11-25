@@ -137,6 +137,19 @@ func newGatewayHub(cfg *config.Config, d *gateway.Dispatcher) (*gateway.Hub, not
 		log.Printf("[gateway] mattermost bot configured")
 	}
 
+	// ── Email ──
+	if cfg.Gateways.Email.Enabled {
+		bot, err := newEmailBot(cfg, d)
+		if err != nil {
+			log.Printf("[gateway] email not started: %v", err)
+		} else {
+			bot.Logger = log.New(os.Stderr, "[email] ", log.LstdFlags)
+			nb.emailNotifier = bot
+			channels = append(channels, bot)
+			log.Printf("[gateway] email gateway configured")
+		}
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

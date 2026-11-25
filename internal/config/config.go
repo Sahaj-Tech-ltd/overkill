@@ -394,6 +394,7 @@ type GatewayConfig struct {
 	Signal     SignalConfig     `toml:"signal"`
 	Matrix     MatrixConfig     `toml:"matrix"`
 	Mattermost MattermostConfig `toml:"mattermost"`
+	Email      EmailConfig      `toml:"email"` // see email.go
 
 	// MaxTextLen caps the text per inbound message to prevent OOM from
 	// huge pastes. Default 100000.

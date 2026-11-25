@@ -73,6 +73,7 @@ func (c *Config) credentialFields() []credentialField {
 	add("gateways.matrix.access_token", &c.Gateways.Matrix.AccessToken, true)
 	add("gateways.matrix.password", &c.Gateways.Matrix.Password, true)
 	add("gateways.mattermost.bot_token", &c.Gateways.Mattermost.BotToken, true)
+	add("gateways.email.password", &c.Gateways.Email.Password, true)
 	add("gateways.whatsapp.cloud.access_token", &c.Gateways.WhatsApp.Cloud.AccessToken, true)
 	add("gateways.whatsapp.cloud.app_secret", &c.Gateways.WhatsApp.Cloud.AppSecret, true)
 	add("gateways.whatsapp.cloud.verify_token", &c.Gateways.WhatsApp.Cloud.VerifyToken, true)

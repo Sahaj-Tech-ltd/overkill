@@ -256,6 +256,29 @@ func startGatewaysWithAgent(
 		}()
 	}
 
+	// ── Email ──
+	if cfg.Gateways.Email.Enabled {
+		bot, err := newEmailBot(cfg, disp)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "daemon: email gateway not started: %v\n", err)
+		} else {
+			gwWG.Add(1)
+			go func() {
+				defer gwWG.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("gateway email: panic: %v", r)
+					}
+				}()
+				bot.Logger = log.New(os.Stderr, "[email] ", log.LstdFlags)
+				fmt.Fprintf(os.Stderr, "daemon: starting email gateway\n")
+				if err := bot.Run(ctx); err != nil {
+					fmt.Fprintf(os.Stderr, "daemon: email gateway exited: %v\n", err)
+				}
+			}()
+		}
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {
