@@ -35,6 +35,46 @@ const CHANNELS = {
     {key: 'poll_seconds', label: 'Check every (seconds)', type: 'number', value: 60, min: 15, max: 3600},
     {key: 'require_auth', label: 'Only accept mail that passed DMARC, DKIM or SPF at your provider (protects against forged senders)', type: 'bool', value: true},
   ]},
+  teams: {label: 'Microsoft Teams', help: 'Webhook channel: point a public HTTPS tunnel (cloudflared, ngrok) at http://127.0.0.1:8789/teams and set it as the Azure Bot messaging endpoint.', fields: [
+    {key: 'app_id', label: 'Microsoft App ID', required: true, help: 'Azure Bot resource → Configuration'},
+    {key: 'app_password', label: 'App password (client secret)', secret: true, required: true},
+    {key: 'tenant_id', label: 'Tenant ID (single-tenant bots)', help: 'Leave empty for a multi-tenant bot'},
+    {key: 'require_mention', label: 'Only answer when @mentioned in group chats and channels', type: 'bool', value: true},
+    {key: 'allowed_users', label: 'Only answer these users', help: 'Comma-separated Entra object IDs; empty = anyone who can reach the bot'},
+    {key: 'notify_conversation_id', label: 'Conversation for notifications'},
+  ]},
+  googlechat: {label: 'Google Chat', help: 'Webhook channel: point a public HTTPS tunnel (cloudflared, ngrok) at http://127.0.0.1:8789/googlechat and set it as the Chat app HTTP endpoint.', fields: [
+    {key: 'audience', label: 'Authentication audience', required: true, help: 'The Cloud project number (recommended) or the exact endpoint URL'},
+    {key: 'service_account_json', label: 'Service account JSON key', secret: true, help: 'Optional; needed for answers that take longer than ~25 s and for notifications'},
+    {key: 'addon_email', label: 'Add-on service account email', help: 'Only for Chat apps built as Workspace add-ons'},
+    {key: 'allowed_users', label: 'Only answer these users', help: 'Comma-separated users/<id> names or email addresses'},
+    {key: 'notify_space', label: 'Space for notifications', help: 'spaces/AAAA…'},
+  ]},
+  line: {label: 'LINE', help: 'Webhook channel: point a public HTTPS tunnel (cloudflared, ngrok) at http://127.0.0.1:8789/line and set it as the Messaging API webhook URL.', fields: [
+    {key: 'channel_secret', label: 'Channel secret', secret: true, required: true},
+    {key: 'channel_access_token', label: 'Channel access token', secret: true, required: true},
+    {key: 'require_mention', label: 'Only answer when @mentioned in groups', type: 'bool', value: true},
+    {key: 'allowed_users', label: 'Only answer these users', help: 'Comma-separated LINE user IDs (U…)'},
+    {key: 'notify_to', label: 'User or group for notifications'},
+  ]},
+  feishu: {label: 'Feishu / Lark', help: 'Webhook channel: point a public HTTPS tunnel (cloudflared, ngrok) at http://127.0.0.1:8789/feishu and set it as the event Request URL.', fields: [
+    {key: 'app_id', label: 'App ID', required: true},
+    {key: 'app_secret', label: 'App secret', secret: true, required: true},
+    {key: 'verification_token', label: 'Verification token', secret: true, required: true, help: 'Events & Callbacks → Encryption Strategy'},
+    {key: 'encrypt_key', label: 'Encrypt key (recommended)', secret: true},
+    {key: 'domain', label: 'Service', type: 'select', options: ['feishu', 'lark'], value: 'feishu'},
+    {key: 'require_mention', label: 'Only answer when @mentioned in groups', type: 'bool', value: true},
+    {key: 'allowed_users', label: 'Only answer these users', help: 'Comma-separated open_id (ou_…) values'},
+    {key: 'notify_chat_id', label: 'Chat for notifications', help: 'oc_…'},
+  ]},
+  dingtalk: {label: 'DingTalk', help: 'Connects out over Stream mode; no public URL needed.', fields: [
+    {key: 'client_id', label: 'Client ID (AppKey)', required: true},
+    {key: 'client_secret', label: 'Client secret (AppSecret)', secret: true, required: true},
+    {key: 'robot_code', label: 'Robot code', help: 'Defaults to the client ID'},
+    {key: 'require_mention', label: 'Only answer when @mentioned in groups', type: 'bool', value: true},
+    {key: 'allowed_users', label: 'Only answer these users', help: 'Comma-separated staff or union IDs'},
+    {key: 'notify_to', label: 'User for notifications'},
+  ]},
   mattermost: {label: 'Mattermost', fields: [{key: 'server_url', label: 'Server URL', required: true}, {key: 'bot_token', label: 'Bot token', secret: true, required: true}, {key: 'team_name', label: 'Team name', required: true}]},
 };
 
@@ -66,7 +106,7 @@ class Gateways extends EventEmitter {
     this.child = null; this.log = ''; this.traffic = []; this.chats = new Map(); this.relay = null; this.token = '';
     this.loaded = this.load();
   }
-  channels() { return Object.entries(CHANNELS).map(([name, spec]) => ({name, label: spec.label, fields: spec.fields})); }
+  channels() { return Object.entries(CHANNELS).map(([name, spec]) => ({name, label: spec.label, help: spec.help || '', fields: spec.fields})); }
   async load() {
     try {
       const doc = JSON.parse(await fsp.readFile(this.file, 'utf8'));

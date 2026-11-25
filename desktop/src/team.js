@@ -3650,7 +3650,7 @@
       });
       return el('fieldset', {class: 'gw-channel', 'data-enabled': String(st.enabled)},
         el('legend', {}, on, el('label', {for: id('enabled'), text: ` ${c.label}`}), el('span', {class: 'gw-ready', text: st.ready ? '' : ' · needs setup'})),
-        el('div', {class: 'gw-fields'}, ...rows));
+        c.help ? el('p', {class: 'dialog-help', text: c.help}) : '', el('div', {class: 'gw-fields'}, ...rows));
     }));
   }
   function gatewayInput() {
