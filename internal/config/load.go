@@ -102,6 +102,13 @@ func Default() *Config {
 		Sync: SyncConfig{
 			PushTimeoutSec: 30,
 		},
+		MediaGen: MediaGenConfig{
+			QueueURL:          DefaultFalQueueURL,
+			VideoModel:        DefaultFalVideoModel,
+			ImageToVideoModel: DefaultFalImageToVideoModel,
+			MusicModel:        DefaultFalMusicModel,
+			TimeoutSeconds:    DefaultMediaGenTimeoutSec,
+		},
 	}
 	if dbURL != "" {
 		cfg.secretBindings = map[string]secretBinding{"database_url": {Reference: "${DATABASE_URL}", Resolved: dbURL}}
