@@ -163,6 +163,9 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 	register(NewPatchTool(deps.CWD))
 	register(NewPTYShellTool(deps.CWD))
 	register(NewSliceDecomposeTool())
+	if deps.CWD != "" {
+		register(NewRepoMapTool(deps.CWD))
+	}
 	if deps.Canvas != nil {
 		register(NewCanvasTool(deps.Canvas))
 	}

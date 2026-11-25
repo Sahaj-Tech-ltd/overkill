@@ -79,7 +79,7 @@ func (g *PrivilegeGate) Allow(toolName string, rawInput json.RawMessage) (bool, 
 // This is tool admission, not an OS sandbox for trusted hooks/plugins.
 func IsWriteLikeTool(name string, raw json.RawMessage) bool {
 	switch name {
-	case "grep", "lsp_hover", "lsp_definition", "lsp_references", "lsp_symbols",
+	case "grep", "repo_map", "lsp_hover", "lsp_definition", "lsp_references", "lsp_symbols",
 		"ask_user", "acp_status", "acp_await", "acp_sessions", "agent_inbox",
 		"agent_task_status", "agent_task_graph", "agent_await", "get_goal",
 		"plan_status", "task_list", "checkpoint_list", "tag_list",
