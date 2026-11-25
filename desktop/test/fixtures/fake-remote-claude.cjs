@@ -15,6 +15,7 @@ out({type: 'system', subtype: 'init', session_id: sid, model: 'fake-remote-model
 if (/hang/.test(prompt)) {
   out({type: 'assistant', message: {content: [{type: 'text', text: 'Starting a long job'}]}});
   setInterval(() => out({type: 'assistant', message: {content: [{type: 'text', text: 'still going'}]}}), 150);
+  setTimeout(() => process.exit(4), 10 * 60 * 1000);
   return;
 }
 if (resume) {
@@ -28,7 +29,8 @@ if (resume) {
 // so the test can see output arrive across several polls however slow the machine is.
 const gate = /slow/.test(prompt) ? () => new Promise(resolve => {
   const file = require('node:path').join(process.env.HOME || '.', 'release');
-  const check = () => (require('node:fs').existsSync(file) ? resolve() : setTimeout(check, 50));
+  const giveUp = Date.now() + 10 * 60 * 1000;
+  const check = () => (require('node:fs').existsSync(file) ? resolve() : Date.now() > giveUp ? process.exit(4) : setTimeout(check, 50));
   check();
 }) : () => Promise.resolve();
 out({type: 'assistant', message: {content: [{type: 'text', text: 'Looking at the code'}]}});
