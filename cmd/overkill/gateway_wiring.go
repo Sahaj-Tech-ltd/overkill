@@ -164,6 +164,26 @@ func newGatewayHub(cfg *config.Config, d *gateway.Dispatcher) (*gateway.Hub, not
 		log.Printf("[gateway] %s gateway configured", cg.name)
 	}
 
+	// ── IRC, iMessage, WeCom, QQ, Twilio (more_gateways.go) ──
+	for _, g := range moreGateways {
+		if !g.enabled(cfg.Gateways) {
+			continue
+		}
+		bot, err := g.build(cfg, d)
+		if err != nil {
+			log.Printf("[gateway] %s not started: %v", g.name, err)
+			continue
+		}
+		if n, ok := bot.(gateway.Notifier); ok {
+			if nb.moreNotifiers == nil {
+				nb.moreNotifiers = map[string]gateway.Notifier{}
+			}
+			nb.moreNotifiers[g.name] = n
+		}
+		channels = append(channels, bot)
+		log.Printf("[gateway] %s gateway configured", g.name)
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

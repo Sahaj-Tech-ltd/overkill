@@ -131,4 +131,6 @@ func RegisterGatewayEnv(r *doctor.Runner, d Deps) {
 	})
 
 	registerChatGatewayChecks(r, d)
+	// IRC, iMessage, WeCom, QQ and Twilio settings (more_gateways.go).
+	registerMoreGatewayChecks(r, d)
 }

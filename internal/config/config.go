@@ -407,6 +407,13 @@ type GatewayConfig struct {
 	// (Cloudflare Tunnel, Tailscale Funnel, ngrok, reverse proxy) at it.
 	WebhookListen string `toml:"webhook_listen"`
 
+	// IRC, iMessage (BlueBubbles), WeCom, QQ and Twilio: *_gateway.go.
+	IRC      IRCConfig      `toml:"irc"`
+	IMessage IMessageConfig `toml:"imessage"`
+	WeCom    WeComConfig    `toml:"wecom"`
+	QQ       QQConfig       `toml:"qq"`
+	Twilio   TwilioConfig   `toml:"twilio"`
+
 	// MaxTextLen caps the text per inbound message to prevent OOM from
 	// huge pastes. Default 100000.
 	MaxTextLen int `toml:"max_text_len"`

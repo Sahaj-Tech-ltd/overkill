@@ -97,6 +97,7 @@ func Default() *Config {
 			Line:              LineConfig{RequireMention: true},
 			Feishu:            FeishuConfig{RequireMention: true, Domain: "feishu"},
 			DingTalk:          DingTalkConfig{RequireMention: true},
+			IRC:               DefaultIRCConfig(),
 		},
 		LSP: LSPConfig{
 			MaxMessageBytes: 32 * 1024 * 1024,
