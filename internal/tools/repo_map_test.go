@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/toolsmcp"
 )
@@ -46,16 +49,25 @@ func TestRepoMapToolInRegistryAndMCP(t *testing.T) {
 	}
 	tool.(*RepoMapTool).cacheDir = func() string { return t.TempDir() }
 
-	raw, err := tool.Execute(context.Background(), json.RawMessage(`{"tokens":256,"focus":["a/a.go"]}`))
-	if err != nil {
-		t.Fatal(err)
+	execText := func(in string) string {
+		t.Helper()
+		raw, err := tool.Execute(context.Background(), json.RawMessage(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			t.Fatal(err)
+		}
+		return text
 	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(text, "core/core.go:\n") || !strings.Contains(text, "func CentralThing() int") {
+	if text := execText(`{"tokens":256}`); !strings.HasPrefix(text, "core/core.go:\n") || !strings.Contains(text, "func CentralThing() int") {
 		t.Fatalf("map:\n%s", text)
+	}
+	// Focus personalises the ranking: the focus file, then what it uses.
+	text := execText(`{"tokens":256,"focus":["a/a.go"]}`)
+	if !strings.HasPrefix(text, "a/a.go:\n") || strings.Index(text, "core/core.go:") > strings.Index(text, "b/b.go:") {
+		t.Fatalf("focused map:\n%s", text)
 	}
 	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"tokens":-1}`)); err == nil {
 		t.Fatal("negative budget accepted")
@@ -76,12 +88,42 @@ func TestRepoMapToolInRegistryAndMCP(t *testing.T) {
 	if !found {
 		t.Fatal("repo_map missing from MCP tool list")
 	}
-	var out bytes.Buffer
+	// Keep stdin open until the reply arrives: the server cancels in-flight
+	// calls when its input closes.
+	out := &lockedBuffer{}
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(context.Background(), pr, out) }()
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"repo_map","arguments":{"tokens":256}}}` + "\n"
-	if err := server.Serve(context.Background(), strings.NewReader(call), &out); err != nil {
+	if _, err := io.WriteString(pw, call); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for !strings.Contains(out.String(), "\n") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = pw.Close()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "CentralThing") || strings.Contains(out.String(), `"isError":true`) {
 		t.Fatalf("MCP call result: %s", out.String())
 	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
