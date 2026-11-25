@@ -85,7 +85,9 @@ type Manager struct {
 
 // WorkdirIsolator allocates an isolated working directory for a contract.
 // release is invoked exactly once: with (nil, err) when the spawn fails, or
-// with the child's terminal report/error once it finishes.
+// with the child's terminal report/error once it finishes. In the second case
+// it runs before the report is published to AutonomousWait/Report callers and
+// may set report.Isolation.
 type WorkdirIsolator func(c *Contract) (workdir string, release func(report *FinalReport, err error), err error)
 
 // SetWorkdirIsolator wires the isolation backend used by SpawnFromFactory for
@@ -173,31 +175,26 @@ func (m *Manager) SpawnFromFactory(ctx context.Context, c *Contract, workdir str
 		}
 		return "", fmt.Errorf("subagent: driver build: %w", err)
 	}
-	id, err := m.SpawnContract(ctx, c, d, workdir, nil)
+	// The isolation release runs before the child's terminal state is
+	// published, so AutonomousWait/Report already carry its outcome
+	// (branch, diff summary, merge result) in FinalReport.Isolation.
+	id, err := m.spawnContract(ctx, c, d, workdir, nil, release)
 	if err != nil {
 		if release != nil {
 			release(nil, err)
 		}
 		return "", err
 	}
-	if release != nil {
-		m.mu.RLock()
-		entry := m.autonomous[id]
-		m.mu.RUnlock()
-		go func() {
-			defer func() { _ = recover() }()
-			if entry == nil {
-				release(nil, fmt.Errorf("subagent: contract %q vanished", id))
-				return
-			}
-			<-entry.done
-			m.mu.RLock()
-			rep, runErr := entry.report, entry.runErr
-			m.mu.RUnlock()
-			release(rep, runErr)
-		}()
-	}
 	return id, nil
+}
+
+// runFinalize calls f, if set, without letting a panic escape.
+func runFinalize(f func(*FinalReport, error), rep *FinalReport, err error) {
+	if f == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	f(rep, err)
 }
 
 // autonomousEntry tracks one in-flight or completed contract-based child.
@@ -240,6 +237,13 @@ func NewManager(cfg Config) *Manager {
 // Workdir, if non-empty, is the working directory passed to AcceptanceRunner.
 // Runner overrides the default acceptance runner (useful in tests).
 func (m *Manager) SpawnContract(ctx context.Context, contract *Contract, driver StepDriver, workdir string, runner AcceptanceRunner) (string, error) {
+	return m.spawnContract(ctx, contract, driver, workdir, runner, nil)
+}
+
+// spawnContract is SpawnContract with an optional finalize hook that runs
+// once the child stops and before its result is published. It may annotate
+// the report.
+func (m *Manager) spawnContract(ctx context.Context, contract *Contract, driver StepDriver, workdir string, runner AcceptanceRunner, finalize func(*FinalReport, error)) (string, error) {
 	if contract == nil {
 		return "", fmt.Errorf("subagent: contract is required")
 	}
@@ -301,6 +305,7 @@ func (m *Manager) SpawnContract(ctx context.Context, contract *Contract, driver 
 				entry.runErr = fmt.Errorf("subagent panicked: %v", r)
 				sink := m.failureSink
 				m.mu.Unlock()
+				runFinalize(finalize, entry.report, entry.runErr)
 				close(entry.done)
 				if sink != nil {
 					go func() {
@@ -312,6 +317,7 @@ func (m *Manager) SpawnContract(ctx context.Context, contract *Contract, driver 
 			}
 		}()
 		rep, err := r.Run(cctx)
+		runFinalize(finalize, rep, err)
 		m.mu.Lock()
 		entry.report = rep
 		entry.runErr = err

@@ -107,6 +107,7 @@ type Config struct {
 	RedTeam        RedTeamConfig     `toml:"red_team"`
 	ImageGen       ImageGenConfig    `toml:"image_gen"`
 	MediaGen       MediaGenConfig    `toml:"media_gen"`
+	Delegate       DelegateConfig    `toml:"delegate"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
@@ -210,6 +211,17 @@ type MediaGenConfig struct {
 	TimeoutSeconds int `toml:"timeout_seconds"`
 	// OutputDir receives generated files; default the system temp directory.
 	OutputDir string `toml:"output_dir"`
+}
+
+// DelegateConfig sets defaults for `overkill delegate`. Flags override them.
+type DelegateConfig struct {
+	// Isolate runs each delegated sub-agent in its own git worktree and branch.
+	Isolate bool `toml:"isolate"`
+	// Merge merges an isolated sub-agent's branch back when it finished
+	// cleanly and the merge has no conflicts.
+	Merge bool `toml:"merge"`
+	// Keep leaves a failed sub-agent's worktree and branch in place.
+	Keep bool `toml:"keep"`
 }
 
 // TTSConfig governs text-to-speech settings for the tts.speak tool.
