@@ -12,7 +12,7 @@ if (args[0] === 'login' && args[1] === 'status') {
 }
 if (args[0] !== 'app-server') process.exit(2);
 const limited = fs.existsSync(path.join(home, 'limited'));
-let buf = '', turn = 0, pendingApproval = null;
+let buf = '', turn = 0, pendingApproval = null, pendingInput = null;
 const steered = [];
 const notify = (method, params) => out({jsonrpc: '2.0', method, params});
 const finish = (threadId, ok, text) => {
@@ -25,6 +25,7 @@ process.stdin.on('data', d => {
   while ((i = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
     const m = JSON.parse(line);
+    if (m.id !== undefined && !m.method && pendingInput && m.id === pendingInput.id) { const t = pendingInput.thread; pendingInput = null; finish(t, true, `answers: ${JSON.stringify(m.result.answers)}`); continue; }
     if (m.id !== undefined && !m.method && pendingApproval) { const accepted = m.result.decision === 'accept'; const t = pendingApproval; pendingApproval = null; finish(t, true, accepted ? 'ran it' : 'skipped'); continue; }
     const reply = result => out({jsonrpc: '2.0', id: m.id, result});
     switch (m.method) {
@@ -60,6 +61,7 @@ process.stdin.on('data', d => {
         }
         if (m.params.input.length > 1) { setTimeout(() => finish('t1', true, JSON.stringify(m.params.input)), 5); break; }
         if (/settings/.test(text)) { const {model, effort, approvalPolicy, sandboxPolicy} = m.params; setTimeout(() => finish('t1', true, JSON.stringify({model, effort, approvalPolicy, sandbox: sandboxPolicy?.type})), 5); break; }
+        if (/ask codex/.test(text)) { pendingInput = {id: 800 + turn, thread: 't1'}; out({jsonrpc: '2.0', id: 800 + turn, method: 'item/tool/requestUserInput', params: {threadId: 't1', turnId: `u${turn}`, itemId: 'q1', isBlocking: true, questions: [{id: 'color', header: 'Colour', question: 'Pick a colour', isOther: true, options: [{label: 'Red', description: ''}, {label: 'Blue', description: ''}]}]}}); break; }
         if (/run/.test(text)) { pendingApproval = 't1'; out({jsonrpc: '2.0', id: 900 + turn, method: 'item/commandExecution/requestApproval', params: {command: 'npm test', itemId: 'c', threadId: 't1', turnId: `u${turn}`}}); }
         else setTimeout(() => finish('t1', !limited, 'codex says hi'), 5);
         break;

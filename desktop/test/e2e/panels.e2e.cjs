@@ -82,7 +82,7 @@ test('session limits, goal mode and best of N dialogs (no model turns)', {timeou
   await page.keyboard.press('Control+K');
   await page.keyboard.type('Best of N');
   await page.keyboard.press('Enter');
-  await page.getByText('Add at least two builder accounts first').waitFor({timeout: 10000});
+  await page.locator('#team-error').getByText('Add at least two builder accounts first').waitFor({timeout: 10000});
 
   await page.getByRole('button', {name: 'Start a session as lead'}).click({timeout: 60000});
   const panel = page.locator('.team-panel:not([hidden])');
@@ -114,5 +114,77 @@ test('session limits, goal mode and best of N dialogs (no model turns)', {timeou
   await page.locator('#team-loop-mode').selectOption('word');
   assert.equal(await page.locator('#team-loop-until').isVisible(), true);
   await page.locator('#team-loop-cancel').click();
+  assert.deepEqual(errors, []);
+});
+
+test('question and plan cards, the resume bar, fan-out and auto-resume settings (no model turns)', {timeout: 180000}, async t => {
+  const {app, page, errors} = await launch(t, {prefix: 'ok-e2e-ask'});
+  await page.getByRole('button', {name: 'Start a session as lead'}).click({timeout: 60000});
+  const panel = page.locator('.team-panel:not([hidden])');
+  await panel.getByRole('textbox').waitFor({timeout: 60000});
+  const [s] = await page.evaluate(() => window.overkill.hub.sessions());
+  const emit = event => app.evaluate(({BrowserWindow}, value) => BrowserWindow.getAllWindows()[0].webContents.send('desktop:hub-event', value), event);
+
+  // The events the hub sends when Claude Code calls AskUserQuestion and ExitPlanMode.
+  await emit({type: 'session_event', event: {session: s.id, kind: 'question', requestId: 'ask-x', questions: [
+    {id: '0', header: 'Database', question: 'Which database?', multi: false, other: true, secret: false, options: [{label: 'Postgres', description: 'relational'}, {label: 'SQLite', description: ''}]},
+    {id: '1', header: 'Extras', question: 'Which extras?', multi: true, other: true, secret: false, options: [{label: 'Tests', description: ''}, {label: 'Docs', description: ''}]}]}});
+  const card = panel.locator('.question-card');
+  await card.waitFor();
+  assert.equal(await card.locator('input[type=radio]').count(), 2);
+  assert.equal(await card.locator('input[type=checkbox]').count(), 2);
+  await card.getByRole('button', {name: 'Answer'}).click();
+  await page.locator('#team-error').getByText('Pick an answer, type one, or dismiss the question.').waitFor();
+  await card.getByLabel('Postgres').check();
+  await card.getByLabel('Docs').check();
+  await card.getByRole('button', {name: 'Answer'}).click();
+  // The real session has no such pending question, so the hub refuses; this proves the call reaches it.
+  await page.locator('#team-error').getByText('That question is no longer waiting for an answer.').waitFor();
+  await emit({type: 'session_event', event: {session: s.id, kind: 'approval_resolved', requestId: 'ask-x', decision: 'answered'}});
+  await card.waitFor({state: 'detached'});
+  await panel.getByText('Answered: question: 2 questions').waitFor();
+
+  await emit({type: 'session_event', event: {session: s.id, kind: 'plan_review', requestId: 'plan-x', plan: '## Steps\n\n1. Add the table\n2. Write tests'}});
+  const plan = panel.locator('.plan-card');
+  await plan.waitFor();
+  await plan.getByRole('heading', {name: 'Steps'}).waitFor();
+  for (const name of ['Approve, ask before edits', 'Approve, accept edits', 'Keep planning']) await plan.getByRole('button', {name}).waitFor();
+  await emit({type: 'session_event', event: {session: s.id, kind: 'approval_resolved', requestId: 'plan-x', decision: 'revise'}});
+  await panel.getByText('Sent back for changes: the plan').waitFor();
+
+  await emit({type: 'session_event', event: {session: s.id, kind: 'resume', at: Date.now() + 3600000, known: true}});
+  await panel.locator('.resume-bar').getByText(/Carrying on automatically at/).waitFor();
+  await panel.locator('.resume-bar').getByRole('button', {name: 'Do not resume automatically'}).waitFor();
+  await emit({type: 'session_event', event: {session: s.id, kind: 'resume', at: 0, reason: 'cancelled'}});
+  await panel.locator('.resume-bar').waitFor({state: 'hidden'});
+  await panel.getByText('Automatic resume cancelled.').waitFor();
+
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Fan out');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-fanout[open]').waitFor();
+  await page.locator('#team-fanout-prompt').fill('Summarise the file');
+  await page.locator('#team-fanout-items').fill('a.txt');
+  await page.locator('#team-fanout-setup button[type=submit]').click();
+  assert.match(await page.locator('#team-fanout-error').innerText(), /Put \{\{item\}\} in the prompt/);
+  await page.locator('#team-fanout-close').click();
+
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('PR agent');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-prwatch[open]').waitFor();
+  await page.getByText('Nothing watched yet.').waitFor();
+  await page.locator('#team-prwatch-kind').selectOption('repo');
+  assert.equal(await page.locator('#team-prwatch-number').isHidden(), true, 'a repository watch has no PR number');
+  await page.locator('#team-prwatch-kind').selectOption('pr');
+  await page.locator('#team-prwatch-number').fill('');
+  await page.locator('#team-prwatch-form button[type=submit]').click();
+  await page.locator('#team-prwatch-error').waitFor();
+  assert.match(await page.locator('#team-prwatch-error').innerText(), /number/i);
+  await page.locator('#team-prwatch-close').click();
+
+  assert.equal((await page.evaluate(() => window.overkill.hub.policies())).autoResume, true);
+  await page.evaluate(() => window.overkill.hub.setAutoResume(false));
+  assert.equal((await page.evaluate(() => window.overkill.hub.policies())).autoResume, false);
   assert.deepEqual(errors, []);
 });

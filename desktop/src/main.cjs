@@ -20,6 +20,7 @@ const {searchFiles} = require('./file-search.cjs');
 const {Terminals} = require('./terminal.cjs');
 const {Worktrees} = require('./worktrees.cjs');
 const {Scheduler} = require('./scheduler.cjs');
+const {PrWatcher} = require('./pr-watch.cjs');
 const {GitPanel} = require('./git-panel.cjs');
 const {PromptLibrary} = require('./prompts.cjs');
 const {Gateways} = require('./gateways.cjs');
@@ -39,7 +40,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, gateways, toolsPool, remote, voice, database, daemon;
+let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -150,6 +151,11 @@ else {
       startLoop: input => hub.startLoop({session: input?.session, prompt: input?.prompt, until: input?.until, max: input?.max, follow: input?.follow}), stopLoop: id => hub.stopLoop(id), loopState: id => hub.loopState(id),
       startGoal: input => hub.startGoal({session: input?.session, goal: input?.goal, max: input?.max}),
       sessionLimits: id => hub.sessionLimits(id), setSessionLimits: input => hub.setSessionLimits({session: input?.session, usd: input?.usd, toolCalls: input?.toolCalls}),
+      answer: input => hub.answer({session: input?.session, requestId: input?.requestId, answers: input?.answers, dismiss: input?.dismiss === true}),
+      reviewPlan: input => hub.reviewPlan({session: input?.session, requestId: input?.requestId, approve: input?.approve === true, feedback: input?.feedback, mode: input?.mode}),
+      setAutoResume: on => hub.setAutoResume(on !== false), cancelResume: id => hub.cancelResume(id), setSafetyHooks: on => hub.setSafetyHooks(on !== false),
+      startFanOut: input => hub.startFanOut({prompt: input?.prompt, items: input?.items, accounts: input?.accounts, concurrency: input?.concurrency, worktrees: input?.worktrees === true, workspace}),
+      fanOutState: id => hub.fanOutState(id), stopFanOut: id => hub.stopFanOut(id), fanOutMarkdown: id => hub.fanOutMarkdown(id),
       startBestOf: input => hub.startBestOf({prompt: input?.prompt, accounts: input?.accounts, workspace}), bestOfState: id => hub.bestOfState(id), pickBestOf: input => hub.pickBestOf({id: input?.id, session: input?.session}), discardBestOf: id => hub.discardBestOf(id),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
       changeDiff: input => hub.changeDiff({id: input?.id, path: input?.path}),
@@ -206,6 +212,38 @@ else {
       run: id => scheduler.runNow(scheduleId(id)),
     };
     for (const [name, fn] of Object.entries(scheduleCalls)) register(`desktop:schedule:${name}`, fn);
+    // PR agent: GitHub events (red CI, review comments, conflicts, new PRs) become
+    // prompts for an account's open session in that workspace, or a new one.
+    prWatcher = new PrWatcher({file: path.join(home, 'pr-watches.json')});
+    prWatcher.on('change', items => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'pr_watches', items}); });
+    prWatcher.on('trigger', async e => {
+      const say = text => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text}); };
+      if (!['checks_failed', 'review_comments', 'conflict', 'new_pr'].includes(e.event)) { say(`PR #${e.pr?.number} was ${e.event}. Stopped watching it.`); return; }
+      try {
+        const same = s => s.account.name === e.account && s.status !== 'closed' && path.resolve(s.workspace) === path.resolve(e.workspace);
+        let id = [...hub.sessions.values()].find(same)?.id;
+        if (!id) id = (await hub.startSession({name: e.account, workspace: e.workspace})).id;
+        await hub.send({session: id, text: e.text});
+        const what = {checks_failed: 'CI failed', review_comments: 'new review comments', conflict: 'a merge conflict', new_pr: 'a new PR to review'}[e.event];
+        say(`PR #${e.pr?.number}: ${what}. Sent to ${e.account}.`);
+        if (Notification.isSupported() && window && !window.isDestroyed() && !window.isFocused()) {
+          const note = new Notification({title: `PR #${e.pr?.number}: ${what}`, body: `Sent to ${e.account}. ${e.pr?.title || ''}`.slice(0, 160), silent: true});
+          note.on('click', () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); window.webContents.send('desktop:hub-event', {type: 'focus_session', session: id}); } });
+          note.show();
+        }
+      } catch (error) { say(`PR #${e.pr?.number}: could not hand it to ${e.account}: ${error.message}`); }
+    });
+    await prWatcher.load();
+    prWatcher.start();
+    const watchId = id => { if (typeof id !== 'string' || !prWatcher.get(id)) throw new Error('Unknown watch.'); return id; };
+    const prCalls = {
+      list: () => prWatcher.list(),
+      add: input => prWatcher.add({kind: input?.kind === 'repo' ? 'repo' : 'pr', workspace, account: input?.account, number: input?.number === undefined ? undefined : Number(input.number), allowPush: input?.allowPush === true, includeDrafts: input?.includeDrafts === true}),
+      update: input => prWatcher.update(watchId(input?.id), {...(typeof input?.enabled === 'boolean' ? {enabled: input.enabled} : {}), ...(typeof input?.allowPush === 'boolean' ? {allowPush: input.allowPush} : {}), ...(typeof input?.account === 'string' ? {account: input.account} : {})}),
+      remove: id => prWatcher.remove(watchId(id)),
+      poll: id => prWatcher.pollNow(watchId(id)),
+    };
+    for (const [name, fn] of Object.entries(prCalls)) register(`desktop:prwatch:${name}`, fn);
     // Source control for the workspace, or the selected session's worktree.
     const gitPanel = new GitPanel();
     const gitDir = input => input?.session ? hub.session(String(input.session)).workspace : workspace;
@@ -574,7 +612,7 @@ else {
     if (quitting) return;
     quitting = true;
     cancelCanvasSnapshots();
-    scheduler?.stop();
+    scheduler?.stop(); prWatcher?.stop();
     Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

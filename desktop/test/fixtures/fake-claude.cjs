@@ -33,7 +33,7 @@ if (args[0] === '-p' && args.includes('--output-format') && args[args.indexOf('-
   return;
 }
 if (args.includes('--input-format')) {
-  let buf = '', pendingTool = null;
+  let buf = '', pendingTool = null, pendingAsk = null;
   const settingsSeen = [];
   process.stdin.on('data', d => {
     buf += d; let i;
@@ -52,6 +52,15 @@ if (args.includes('--input-format')) {
         const bad = m.request.subtype === 'set_permission_mode' && m.request.mode === 'auto';
         out({type: 'control_response', response: bad ? {subtype: 'error', request_id: m.request_id, error: 'auto mode unavailable'} : {subtype: 'success', request_id: m.request_id, response: {}}});
         settingsSeen.push(m.request);
+      }
+      if (m.type === 'control_response' && pendingAsk) {
+        const r = m.response.response, kind = pendingAsk; pendingAsk = null;
+        const reply = kind === 'question'
+          ? (r.behavior === 'allow' ? `answers: ${JSON.stringify(r.updatedInput.answers)}` : `no answer: ${r.message}`)
+          : (r.behavior === 'allow' ? 'building the plan' : `revising: ${r.message}`);
+        out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+        out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+        continue;
       }
       if (m.type === 'control_response' && pendingTool) {
         const allowed = m.response.response.behavior === 'allow';
@@ -97,6 +106,46 @@ if (args.includes('--input-format')) {
           const reply = `persona: ${sp.split('\n').pop()}`;
           out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
           out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^show args/.test(text)) {
+          const at = args.indexOf('--settings'), file = at >= 0 ? args[at + 1] : '';
+          const reply = JSON.stringify({settings: file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null});
+          out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^ask me a question/.test(text)) {
+          pendingAsk = 'question';
+          out({type: 'control_request', request_id: 'ask-1', request: {subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: {questions: [
+            {question: 'Which database?', header: 'Database', multiSelect: false, options: [{label: 'Postgres', description: 'relational'}, {label: 'SQLite', description: 'file'}]},
+            {question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{label: 'Tests', description: ''}, {label: 'Docs', description: ''}]},
+          ]}}});
+          continue;
+        }
+        if (/^plan it/.test(text)) {
+          pendingAsk = 'plan';
+          out({type: 'control_request', request_id: 'plan-1', request: {subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: {plan: '1. Add the table\n2. Write tests'}}});
+          continue;
+        }
+        if (/^limit resets soon/.test(text)) {
+          const at = Math.floor(Date.now() / 1000) + 1;
+          out({type: 'rate_limit_event', rate_limit_info: {status: 'rejected', resetsAt: at, rateLimitType: 'five_hour', unifiedWindows: {five_hour: {utilization: 1, resetsAt: at, status: 'rejected'}}}});
+          out({type: 'result', subtype: 'error_during_execution', is_error: true, result: 'You have hit your usage limit.', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^Your usage limit has reset/.test(text)) {
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'resumed the task'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'resumed the task', total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^fan item /.test(text)) {
+          const item = text.slice('fan item '.length);
+          if (item === 'boom') { out({type: 'result', subtype: 'error_during_execution', is_error: true, result: 'item failed', total_cost_usd: 0, duration_ms: 1}); continue; }
+          setTimeout(() => {
+            out({type: 'assistant', message: {content: [{type: 'text', text: `did ${item}`}]}});
+            out({type: 'result', subtype: 'success', is_error: false, result: `did ${item}`, total_cost_usd: 0, duration_ms: 1});
+          }, 40);
           continue;
         }
         if (/^please hit the limit/.test(text)) {

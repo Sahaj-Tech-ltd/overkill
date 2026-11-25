@@ -275,6 +275,34 @@ async function accountStatus(account, binaries) {
   return {signedIn: result.code === 0 && /logged in/i.test(text) && !/not logged in/i.test(text), detail: text || 'Unknown'};
 }
 
+// Questions an agent asks the user (Claude Code AskUserQuestion, Codex
+// request_user_input), in one shape for the renderer.
+function questionView(q, i, provider) {
+  const options = (Array.isArray(q?.options) ? q.options : []).slice(0, 12).map(o => ({label: clip(String(o?.label || ''), 200), description: clip(String(o?.description || ''), 400)})).filter(o => o.label);
+  return {
+    id: provider === 'codex' ? clip(String(q?.id || i), 200) : String(i),
+    header: clip(String(q?.header || ''), 60), question: clip(String(q?.question || ''), 2000), options,
+    multi: provider === 'claude' && q?.multiSelect === true,
+    other: provider === 'claude' ? true : q?.isOther === true || !options.length,
+    secret: provider === 'codex' && q?.isSecret === true,
+  };
+}
+// {questionId: [answer, …]} from the renderer, trimmed and bounded.
+function validAnswers(answers, questions) {
+  if (!answers || typeof answers !== 'object') throw new Error('Answer the question first.');
+  const out = {};
+  for (const q of questions) {
+    const list = [].concat(answers[q.id] ?? []).map(a => String(a).trim().slice(0, 2000)).filter(Boolean).slice(0, 12);
+    if (list.length) out[q.id] = list;
+  }
+  if (!Object.keys(out).length) throw new Error('Answer at least one question, or dismiss it.');
+  return out;
+}
+
+// Tools the `overkill hook` checks cover (Claude Code hook matchers are regexes).
+const HOOK_PRE_TOOLS = 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit';
+const HOOK_POST_TOOLS = 'WebFetch|WebSearch|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|mcp__.*';
+
 // ---------------------------------------------------------------- sessions --
 let counter = 0;
 class Session extends EventEmitter {
@@ -387,7 +415,7 @@ const CODEX_POLICY = {
 class ClaudeSession extends Session {
   constructor(account, options) {
     super(account, options);
-    this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt;
+    this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt; this.hookSettings = options.hookSettings || '';
     this.resumeId = options.resumeId || ''; this.fork = !!options.fork; this.sessionId = this.fork ? '' : this.resumeId;
     this.permissionMode = options.permissionMode || account.permission_mode || 'default';
     this.turnText = ''; this.tools = new Map(); this.controlId = 0;
@@ -418,6 +446,7 @@ class ClaudeSession extends Session {
     if (this.resumeId) args.push('--resume', this.resumeId);
     if (this.resumeId && this.fork) args.push('--fork-session');
     if (this.mcpConfig && !this.runtime) args.push('--mcp-config', this.mcpConfig);
+    if (this.hookSettings && !this.runtime) args.push('--settings', this.hookSettings);
     if (this.systemPrompt) args.push('--append-system-prompt', this.systemPrompt);
     const spec = runtimeLaunch(this.runtime, {provider: 'claude', binary: this.binary, args, workspace: this.workspace, account: this.account, binaries: this.runtimeBinaries});
     spec.env.MCP_TOOL_TIMEOUT = String(31 * 60 * 1000);
@@ -449,9 +478,45 @@ class ClaudeSession extends Session {
     this.write({type: 'user', message: {role: 'user', content}});
   }
   interrupt() { if (this.status === 'running') this.write({type: 'control_request', request_id: `int-${Date.now()}`, request: {subtype: 'interrupt'}}); }
+  respond(requestId, response) { this.write({type: 'control_response', response: {subtype: 'success', request_id: requestId, response}}); }
+  // answers: {questionId: [labels or typed text]}, or null to dismiss.
+  answer(requestId, answers) {
+    const request = this.pending.get(requestId);
+    if (!request || request.kind !== 'question') throw new Error('That question is no longer waiting for an answer.');
+    if (answers === null) {
+      this.pending.delete(requestId);
+      this.respond(requestId, {behavior: 'deny', message: 'The user dismissed the question without answering. Carry on with your best judgement, or ask again in plain text.'});
+      this.out({kind: 'approval_resolved', requestId, decision: 'dismissed'});
+      return;
+    }
+    const picked = validAnswers(answers, request.questions);
+    this.pending.delete(requestId);
+    const map = {};
+    request.questions.forEach((q, i) => { if (picked[q.id]) map[String(request.input.questions[i]?.question || q.question)] = picked[q.id].join(', '); });
+    this.respond(requestId, {behavior: 'allow', updatedInput: {...request.input, answers: map}});
+    this.out({kind: 'approval_resolved', requestId, decision: 'answered'});
+  }
+  // Approve the plan (optionally switching permission mode for the build), or send it back with feedback.
+  reviewPlan(requestId, approve, feedback = '', mode = '') {
+    const request = this.pending.get(requestId);
+    if (!request || request.kind !== 'plan') throw new Error('That plan is no longer waiting for review.');
+    this.pending.delete(requestId);
+    if (approve) {
+      this.respond(requestId, {behavior: 'allow', updatedInput: request.input || {}});
+      if (mode && CLAUDE_MODES.some(m => m.value === mode) && mode !== 'plan') {
+        this.control('set_permission_mode', {mode}); this.settings.mode = mode; this.emitOptions();
+      }
+      this.out({kind: 'approval_resolved', requestId, decision: 'approved'});
+    } else {
+      const note = String(feedback || '').trim().slice(0, 4000);
+      this.respond(requestId, {behavior: 'deny', message: note ? `The user wants changes to the plan before you start. Their feedback:\n\n${note}\n\nRevise the plan and present it again.` : 'The user did not approve the plan yet. Stay in plan mode and ask what they want changed.'});
+      this.out({kind: 'approval_resolved', requestId, decision: 'revise'});
+    }
+  }
   decide(requestId, allow, always = false) {
     const request = this.pending.get(requestId);
     if (!request) throw new Error('That approval is no longer pending.');
+    if (request.kind) throw new Error('Answer this one in its own card.');
     this.pending.delete(requestId);
     if (allow && always) this.addRule(request.rule);
     const response = allow ? {behavior: 'allow', updatedInput: request.input || {}} : {behavior: 'deny', message: 'The user declined this action in Overkill.'};
@@ -468,8 +533,19 @@ class ClaudeSession extends Session {
     if (m.type === 'control_request') {
       const req = m.request || {};
       if (req.subtype === 'can_use_tool') {
-        this.pending.set(m.request_id, {input: req.input});
         const tool = String(req.tool_name || 'tool');
+        if (tool === 'AskUserQuestion' && Array.isArray(req.input?.questions) && req.input.questions.length) {
+          const questions = req.input.questions.slice(0, 8).map((q, i) => questionView(q, i, 'claude'));
+          this.pending.set(m.request_id, {input: req.input, kind: 'question', questions});
+          this.out({kind: 'question', requestId: m.request_id, questions});
+          return;
+        }
+        if (tool === 'ExitPlanMode') {
+          this.pending.set(m.request_id, {input: req.input, kind: 'plan'});
+          this.out({kind: 'plan_review', requestId: m.request_id, plan: clip(String(req.input?.plan || ''), 40000)});
+          return;
+        }
+        this.pending.set(m.request_id, {input: req.input});
         const rule = tool === 'Bash' ? commandRule(req.input?.command) : {key: `tool:${tool}`, label: `every ${tool} call`};
         this.askApproval(m.request_id, rule, {title: `Allow ${tool}?`, detail: summarize(req.input)});
       } else this.write({type: 'control_response', response: {subtype: 'error', request_id: m.request_id, error: `Unsupported request: ${req.subtype}`}});
@@ -686,9 +762,19 @@ class CodexSession extends Session {
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
   }
   interrupt() { if (this.status === 'running' && this.turnId) this.call('turn/interrupt', {threadId: this.threadId, turnId: this.turnId}).catch(() => {}); }
+  answer(requestId, answers) {
+    const request = this.pending.get(requestId);
+    if (!request || request.kind !== 'question') throw new Error('That question is no longer waiting for an answer.');
+    const picked = answers === null ? {} : validAnswers(answers, request.questions);
+    this.pending.delete(requestId);
+    this.write({jsonrpc: '2.0', id: request.rpcId, result: {answers: Object.fromEntries(Object.entries(picked).map(([id, list]) => [id, {answers: list}]))}});
+    this.out({kind: 'approval_resolved', requestId, decision: answers === null ? 'dismissed' : 'answered'});
+  }
+  reviewPlan() { throw new Error('Codex does not ask for plan approval.'); }
   decide(requestId, allow, always = false) {
     const request = this.pending.get(requestId);
     if (!request) throw new Error('That approval is no longer pending.');
+    if (request.kind) throw new Error('Answer this one in its own card.');
     this.pending.delete(requestId);
     if (allow && always) this.addRule(request.rule);
     const legacy = request.method === 'applyPatchApproval' || request.method === 'execCommandApproval';
@@ -711,6 +797,11 @@ class CodexSession extends Session {
         const detail = p.command ? [].concat(p.command).join(' ') : (p.reason || summarize(p.fileChanges || p.changes || p));
         const rule = /fileChange|applyPatch/.test(m.method) ? {key: 'files', label: 'file changes'} : commandRule(p.command);
         this.askApproval(requestId, rule, {title: approvals[m.method], detail: tail(detail, 1500)});
+      } else if (m.method === 'item/tool/requestUserInput' && Array.isArray(p.questions) && p.questions.length) {
+        const requestId = `c${m.id}`;
+        const questions = p.questions.slice(0, 8).map((q, i) => questionView(q, i, 'codex'));
+        this.pending.set(requestId, {rpcId: m.id, method: m.method, kind: 'question', questions});
+        this.out({kind: 'question', requestId, questions});
       } else this.write({jsonrpc: '2.0', id: m.id, error: {code: -32601, message: 'Not supported by Overkill'}});
       return;
     }
@@ -1019,6 +1110,7 @@ class AgentHub extends EventEmitter {
       const prompt = [lead.systemPrompt, bot ? botPrompt(bot) : ''].filter(Boolean).join('\n\n');
       if (prompt) options.systemPrompt = prompt;
       if (Object.keys(servers).length) options.mcpConfig = await this.writeMcpConfig(`${account.name}-${Date.now().toString(36)}`, servers);
+      if (!runtime) options.hookSettings = await this.hookSettingsFile();
       session = new ClaudeSession(account, options);
     } else {
       const tools = runtime ? null : this.toolsServer(account, workspace, bot);
@@ -1172,6 +1264,22 @@ class AgentHub extends EventEmitter {
     }
     return this.startSession({name, workspace, resumeId: id, transcript});
   }
+  // Overkill's safety checks as Claude Code hooks: before a tool runs, risky
+  // commands need your approval and protected paths are refused; after it runs,
+  // prompt injections in its output are flagged and edited files are syntax-checked.
+  setSafetyHooks(on) { this.safetyHooks = on !== false; return {safetyHooks: this.safetyHooks}; }
+  async hookSettingsFile() {
+    if (this.safetyHooks === false || !this.overkillExecutable || !isFile(this.overkillExecutable)) return '';
+    // Claude Code runs hook commands through a shell (Git Bash on Windows): quote the path, forward slashes.
+    const exe = `"${this.overkillExecutable.replace(/\\/g, '/').replace(/"/g, '\\"')}"`;
+    // Only the tools each check looks at, so other calls pay nothing (each hook run costs ~0.2 s).
+    const hook = (event, matcher) => [{matcher, hooks: [{type: 'command', command: `${exe} hook ${event}`, timeout: 15}]}];
+    const dir = path.join(this.store.root, 'mcp');
+    await fsp.mkdir(dir, {recursive: true, mode: 0o700});
+    const file = path.join(dir, 'safety-hooks.json');
+    await fsp.writeFile(file, JSON.stringify({hooks: {PreToolUse: hook('pre-tool', HOOK_PRE_TOOLS), PostToolUse: hook('post-tool', HOOK_POST_TOOLS)}}, null, 2), {mode: 0o600});
+    return file;
+  }
   async writeMcpConfig(key, servers) {
     const dir = path.join(this.store.root, 'mcp');
     await fsp.mkdir(dir, {recursive: true, mode: 0o700});
@@ -1194,6 +1302,7 @@ class AgentHub extends EventEmitter {
   async send(input) {
     const s = this.session(input?.session);
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
+    if (!input?.resuming) this.clearResume(s, 'you sent a message');
     if (s.status === 'closed') throw new Error('This session has ended. Start a new one.');
     await this.checkCap(s.account);
     const over = this.overSessionLimit(s);
@@ -1349,6 +1458,8 @@ class AgentHub extends EventEmitter {
     return this.session(input?.session).configure(pick);
   }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
+  answer(input) { this.session(input?.session).answer(String(input?.requestId || ''), input?.dismiss === true ? null : input?.answers); return {answered: true}; }
+  reviewPlan(input) { this.session(input?.session).reviewPlan(String(input?.requestId || ''), input?.approve === true, typeof input?.feedback === 'string' ? input.feedback : '', typeof input?.mode === 'string' ? input.mode : ''); return {reviewed: true}; }
   loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
   // ----------------------------------------------------------- runtimes --
@@ -1452,14 +1563,160 @@ class AgentHub extends EventEmitter {
     return {written};
   }
   setAutoSkills(on) { this.autoSkills = on === true; return {autoSkills: this.autoSkills}; }
+  // --------------------------------------------------------- auto-resume --
+  // When an account hits its usage limit and no failover account takes over,
+  // wait for the limit window to reset, then tell the same session to carry on.
+  async setAutoResume(on) {
+    const p = await this.policies();
+    p.autoResume = on !== false;
+    if (!p.autoResume) for (const s of this.sessions.values()) this.clearResume(s, 'auto-resume was turned off');
+    await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
+    await fsp.writeFile(this.policiesFile(), JSON.stringify(p, null, 2), {mode: 0o600});
+    this.event({type: 'policies', policies: p});
+    return {autoResume: p.autoResume};
+  }
+  resetTime(session) {
+    const u = session.usage || {};
+    const times = [u.resetsAt, ...(u.windows || []).filter(w => w.limited || w.usedPercent >= 100).map(w => w.resetsAt)].map(Number).filter(t => t > 0);
+    return times.length ? Math.max(...times) : 0;
+  }
+  async scheduleResume(session) {
+    if ((await this.policies()).autoResume === false || session.status === 'closed' || session.role === 'reviewer' || session.bestOf || session.fanOut) return false;
+    if (typeof session.readLimits === 'function') await session.readLimits().catch(() => {});
+    this.clearResume(session, '');
+    const now = Date.now(), grace = this.resumeGraceMs ?? 60000, retry = this.resumeRetryMs ?? 30 * 60000;
+    session.resumeTries = (session.resumeTries || 0) + 1;
+    if (session.resumeTries > 12) { session.out({kind: 'info', text: 'Still over the usage limit after 12 tries. Not resuming automatically any more.'}); session.resumeTries = 0; return false; }
+    const reset = this.resetTime(session);
+    // A reset time we can trust (in the future, under 8 days away), else check back every half hour.
+    const at = reset > now && reset - now < 8 * 86400000 ? reset + grace : now + retry;
+    session.resumeAt = at;
+    session.resumeTimer = setTimeout(() => this.fireResume(session), Math.max(0, at - now));
+    session.resumeTimer.unref?.();
+    session.out({kind: 'resume', at, known: reset > now});
+    return true;
+  }
+  clearResume(session, reason) {
+    if (!session?.resumeTimer) return;
+    clearTimeout(session.resumeTimer); session.resumeTimer = null; session.resumeAt = 0;
+    if (reason) { session.resumeTries = 0; session.out({kind: 'resume', at: 0, reason}); }
+  }
+  cancelResume(id) { this.clearResume(this.session(id), 'cancelled'); return {cancelled: true}; }
+  async fireResume(session) {
+    session.resumeTimer = null; session.resumeAt = 0;
+    if (session.status === 'closed' || !this.sessions.has(session.id)) return;
+    if (session.status !== 'idle') { session.out({kind: 'resume', at: 0, reason: 'the session was busy'}); return; }
+    session.out({kind: 'resume', at: 0, reason: ''});
+    try {
+      await this.send({session: session.id, resuming: true, text: 'Your usage limit has reset. Continue the task from where you stopped. If it was already finished, say so briefly.'});
+    } catch (error) {
+      session.out({kind: 'info', text: `Could not resume: ${error.message}`});
+    }
+  }
+  // ------------------------------------------------------------- fan-out --
+  // One prompt template run over a list of items, a few sessions at a time.
+  // {{item}} in the prompt is replaced by each item. With worktrees, each item
+  // gets its own branch and its session stays open so its changes can be merged.
+  async startFanOut(input) {
+    const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
+    if (!prompt) throw new Error('Write the prompt.');
+    if (!prompt.includes('{{item}}')) throw new Error('Put {{item}} in the prompt where each item should go.');
+    if (prompt.length > 20000) throw new Error('Keep the prompt under 20,000 characters.');
+    const worktree = input?.worktrees === true;
+    const items = (Array.isArray(input?.items) ? input.items : []).map(i => String(i).trim()).filter(Boolean);
+    const maxItems = worktree ? 12 : 50;
+    if (!items.length) throw new Error('Add at least one item, one per line.');
+    if (items.length > maxItems) throw new Error(`At most ${maxItems} items${worktree ? ' with worktrees' : ''}.`);
+    if (items.some(i => i.length > 4000)) throw new Error('Keep each item under 4,000 characters.');
+    const names = [...new Set((Array.isArray(input?.accounts) ? input.accounts : []).map(n => validName(n)))];
+    if (!names.length) throw new Error('Pick at least one account.');
+    for (const name of names) {
+      const account = await this.store.get(name);
+      if (worktree && account.role === 'reviewer') throw new Error(`${name} is a reviewer and cannot work in a worktree.`);
+      await this.checkCap(account);
+    }
+    if (worktree && !this.worktrees) throw new Error('Worktrees are not available.');
+    const workspace = input?.workspace;
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) throw new Error('Choose a workspace folder first.');
+    const concurrency = Math.min(6, Math.max(1, Math.floor(Number(input?.concurrency) || 3)));
+    const fan = {id: `fo-${crypto.randomBytes(4).toString('hex')}`, prompt: clip(prompt, 300), template: prompt, workspace, worktree, accounts: names, concurrency, next: 0, active: true, started: Date.now(),
+      items: items.map((text, i) => ({i, text: clip(text, 4000), status: 'waiting', account: '', session: '', answer: '', branch: ''}))};
+    (this.fanOuts ||= new Map()).set(fan.id, fan);
+    this.emitFanOut(fan);
+    this.pumpFanOut(fan);
+    return this.fanOutView(fan);
+  }
+  fanOutView(f) { return {id: f.id, prompt: f.prompt, worktree: f.worktree, concurrency: f.concurrency, active: f.active, items: f.items.map(i => ({...i}))}; }
+  emitFanOut(f) { this.event({type: 'fanout', fanout: this.fanOutView(f)}); }
+  fanOutState(id) { const f = this.fanOuts?.get(id); if (!f) throw new Error('That run has ended.'); return this.fanOutView(f); }
+  pumpFanOut(f) {
+    if (!f.active) return;
+    while (f.items.filter(i => i.status === 'starting' || i.status === 'running').length < f.concurrency) {
+      const item = f.items.find(i => i.status === 'waiting');
+      if (!item) break;
+      item.status = 'starting';
+      item.account = f.accounts[f.next++ % f.accounts.length];
+      this.runFanOutItem(f, item).catch(error => { item.status = 'failed'; item.answer = clip(String(error.message), 500); this.finishFanOutItem(f, item); });
+    }
+    if (f.active && f.items.every(i => !['waiting', 'starting', 'running'].includes(i.status))) { f.active = false; this.event({type: 'notice', text: `Fan-out finished: ${f.items.filter(i => i.status === 'done').length} of ${f.items.length} items done.`}); }
+    this.emitFanOut(f);
+  }
+  async runFanOutItem(f, item) {
+    const info = await this.startSession({name: item.account, workspace: f.workspace, worktree: f.worktree});
+    item.session = info.id; item.branch = info.worktree?.branch || '';
+    const s = this.session(info.id); s.fanOut = {id: f.id, item: item.i};
+    if (!f.active) { item.status = 'skipped'; await this.closeFanOutSession(f, item); return; }
+    item.status = 'running'; this.emitFanOut(f);
+    await this.send({session: info.id, text: f.template.split('{{item}}').join(item.text)});
+  }
+  async closeFanOutSession(f, item) {
+    if (f.worktree || !item.session || !this.sessions.has(item.session)) return;
+    await this.closeSession(item.session).catch(() => {});
+  }
+  finishFanOutItem(f, item) {
+    this.closeFanOutSession(f, item).finally(() => this.pumpFanOut(f));
+  }
+  onFanOutEvent(session, event) {
+    if (!session.fanOut) return;
+    const f = this.fanOuts?.get(session.fanOut.id), item = f?.items[session.fanOut.item];
+    if (!item || item.status !== 'running') return;
+    if (event.kind === 'status' && event.status === 'closed') { item.status = 'failed'; item.answer = item.answer || 'The session ended before answering.'; this.finishFanOutItem(f, item); return; }
+    if (event.kind !== 'turn_end') return;
+    item.status = event.ok ? 'done' : 'failed';
+    item.answer = clip(String(event.ok ? event.text || '' : event.error || 'the turn did not finish'), 8000);
+    this.finishFanOutItem(f, item);
+  }
+  async stopFanOut(id) {
+    const f = this.fanOuts?.get(id);
+    if (!f || !f.active) throw new Error('That run has already finished.');
+    f.active = false;
+    for (const item of f.items) {
+      if (item.status === 'waiting') item.status = 'skipped';
+      else if (item.status === 'running' || item.status === 'starting') {
+        item.status = 'stopped';
+        const s = this.sessions.get(item.session);
+        if (s) { s.interrupt?.(); await this.closeFanOutSession(f, item); }
+      }
+    }
+    this.emitFanOut(f);
+    return this.fanOutView(f);
+  }
+  // Results as a Markdown table (item, account, status, answer).
+  fanOutMarkdown(id) {
+    const f = this.fanOuts?.get(id);
+    if (!f) throw new Error('That run has ended.');
+    const cell = t => String(t || '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+    return [`# Fan-out: ${f.prompt}`, '', '| # | Item | Account | Status | Answer |', '|---|---|---|---|---|',
+      ...f.items.map(i => `| ${i.i + 1} | ${cell(clip(i.text, 300))} | ${cell(i.account)}${i.branch ? ` (${cell(i.branch)})` : ''} | ${i.status} | ${cell(i.answer)} |`)].join('\n') + '\n';
+  }
 
   // ----------------------------------------------------------- policies --
   // Daily spending caps and usage-limit failover, per account.
   policiesFile() { return path.join(this.store.root, 'policies.json'); }
   async policies() {
     if (this.policyCache) return this.policyCache;
-    try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}}; }
-    catch { this.policyCache = {accounts: {}}; }
+    try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}, autoResume: d?.autoResume !== false}; }
+    catch { this.policyCache = {accounts: {}, autoResume: true}; }
     return this.policyCache;
   }
   async setPolicy(input) {
@@ -1716,9 +1973,11 @@ class AgentHub extends EventEmitter {
     await new Promise(resolve => setTimeout(resolve, process.platform === 'win32' ? 400 : 0));
     return this.worktrees.remove(wt, {force: input?.force === true});
   }
-  async closeSession(id) { const s = this.session(id); this.sessions.delete(id); await s.close(); return {closed: true}; }
+  async closeSession(id) { const s = this.session(id); this.clearResume(s, ''); this.sessions.delete(id); await s.close(); return {closed: true}; }
   closeAll() {
     clearTimeout(this.ledgerTimer); this.flushLedger().catch(() => {});
+    for (const s of this.sessions.values()) this.clearResume(s, '');
+    for (const f of this.fanOuts?.values() || []) f.active = false;
     const closing = [...this.sessions.values()].map(s => s.close());
     this.sessions.clear();
     for (const l of this.logins.values()) { l.cancelled = true; l.cancel(); }
@@ -1966,6 +2225,7 @@ Work through this step by step across several turns if needed. When it is comple
     this.logEvent(session, event);
     this.trackSessionLimits(session, event);
     this.onBestOfEvent(session, event).catch(() => {});
+    this.onFanOutEvent(session, event);
     this.onDebateEvent(session, event);
     this.onRoomEvent(session, event);
     if (event.kind === 'stats' && event.turn) this.addToLedger(session, event.turn);
@@ -1979,8 +2239,11 @@ Work through this step by step across several turns if needed. When it is comple
       this.recordChanges(session, before).catch(error => this.event({type: 'notice', text: `Could not work out this turn’s file changes: ${clip(String(error.message).split('\n')[0], 200)}`}));
     }
     if (event.ok) this.warnCap(session).catch(() => {});
-    if (!event.ok && event.limit && !session.reviewing && session.role !== 'reviewer') {
-      this.failover(session, event).catch(error => this.event({type: 'notice', text: `Could not fail over: ${error.message}`}));
+    if (!event.ok && event.limit && !session.reviewing && session.role !== 'reviewer' && !session.fanOut) {
+      this.failover(session, event)
+        .catch(error => { this.event({type: 'notice', text: `Could not fail over: ${error.message}`}); return false; })
+        .then(moved => { if (!moved) return this.scheduleResume(session); })
+        .catch(error => this.event({type: 'notice', text: `Could not schedule a resume: ${error.message}`}));
     }
     const job = session.reviewing;
     if (job && !event.ok && event.limit) {
@@ -1995,7 +2258,7 @@ Work through this step by step across several turns if needed. When it is comple
       if (this.autoReview && this.reviewRounds < 2) { this.reviewRounds++; this.sendFindings({reviewer: session.id, lead: job.lead}).catch(error => this.event({type: 'notice', text: error.message})); }
       return;
     }
-    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length && !this.loops?.get(session.id)?.active && !session.bestOf) {
+    if (session.role === 'main' && event.ok && this.autoReview && this.reviewRounds < 2 && !session.queue?.length && !this.loops?.get(session.id)?.active && !session.bestOf && !session.fanOut) {
       this.review({lead: session.id, mode: 'check'}).catch(error => this.event({type: 'notice', text: `Automatic review skipped: ${error.message}`}));
     }
   }

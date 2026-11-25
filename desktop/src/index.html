@@ -284,6 +284,39 @@
     <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
   </dialog>
+  <dialog id="team-prwatch" class="wide-dialog" aria-labelledby="team-prwatch-title">
+    <h2 id="team-prwatch-title">PR agent</h2>
+    <p class="dialog-help">Watches GitHub through the <code>gh</code> CLI you are signed in to, for this workspace's repository. When CI fails, review comments arrive or the branch conflicts, the details go to the account you pick, in its open session here or a new one. A repository watch sends each new pull request to an account for review. Checks run every minute while Overkill is open.</p>
+    <ul id="team-prwatch-list" class="schedule-list" aria-label="Watches"></ul>
+    <p id="team-prwatch-empty" class="dialog-help">Nothing watched yet.</p>
+    <form id="team-prwatch-form" class="schedule-grid">
+      <label for="team-prwatch-kind">Watch</label><select id="team-prwatch-kind"><option value="pr">One pull request: fix CI, answer reviews, resolve conflicts</option><option value="repo">The repository: review every new pull request</option></select>
+      <label for="team-prwatch-number" class="prwatch-pr">PR number</label><input id="team-prwatch-number" class="prwatch-pr" type="number" min="1" step="1" placeholder="e.g. 42">
+      <label for="team-prwatch-account">Send to</label><select id="team-prwatch-account"></select>
+      <span></span><label class="gw-bool prwatch-pr"><input id="team-prwatch-push" type="checkbox"> Let the agent push its fixes to the PR branch</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Watch</button></div>
+    </form>
+    <p id="team-prwatch-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-prwatch-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-fanout" class="wide-dialog compare-dialog" aria-labelledby="team-fanout-title">
+    <h2 id="team-fanout-title">Fan out</h2>
+    <form id="team-fanout-setup">
+      <p class="dialog-help">Runs one prompt once per item, a few sessions at a time, and collects every answer in a table. Write {{item}} in the prompt where each item goes. Use worktrees when the items change files, so each one works on its own branch.</p>
+      <div class="schedule-grid">
+        <label for="team-fanout-prompt">Prompt</label><textarea id="team-fanout-prompt" rows="4" maxlength="20000" placeholder="e.g. Read {{item}} and list any function longer than 80 lines. Do not edit files."></textarea>
+        <label for="team-fanout-items">Items, one per line</label><textarea id="team-fanout-items" rows="6" maxlength="200000" placeholder="src/api/orders.go&#10;src/api/users.go"></textarea>
+        <label for="team-fanout-concurrency">At the same time</label><input id="team-fanout-concurrency" type="number" min="1" max="6" value="3">
+      </div>
+      <fieldset class="room-members"><legend>Accounts (items are shared out in turn)</legend><div id="team-fanout-accounts"></div></fieldset>
+      <label class="gw-bool"><input id="team-fanout-worktrees" type="checkbox"> Give each item its own Git worktree (up to 12 items; sessions stay open so you can merge)</label>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-fanout-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-fanout-status" class="dialog-help" role="status"></p>
+    <table class="usage-table fanout-table" id="team-fanout-table" hidden><thead><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Answer</th></tr></thead><tbody></tbody></table>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-fanout-copy" type="button" hidden>Copy as Markdown</button><button id="team-fanout-stop" type="button" hidden>Stop</button><button id="team-fanout-new" type="button" hidden>New run</button><button id="team-fanout-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-handoff" class="handoff-dialog" aria-labelledby="team-handoff-title">
     <h2 id="team-handoff-title">Send this answer to…</h2>
     <p class="dialog-help">It is quoted into that session’s message box, so you can add what you want done with it before sending.</p>
@@ -302,6 +335,7 @@
     </div>
     <h3 class="usage-sub">Limits and failover</h3>
     <p class="dialog-help">A daily cap stops new messages to that account for the rest of the day (UTC). Failover moves a conversation to another account when this one hits its usage limit.</p>
+    <label class="gw-bool"><input id="team-auto-resume" type="checkbox" checked> With no failover account, wait for the usage limit to reset, then tell the session to carry on</label>
     <table class="usage-table" id="team-usage-policies"><thead><tr><th scope="col">Account</th><th scope="col">Today</th><th scope="col">Daily cap ($)</th><th scope="col">Daily cap (tokens)</th><th scope="col">On usage limit, continue on</th></tr></thead><tbody></tbody></table>
     <table class="usage-table" id="team-usage-days-table"><thead><tr><th scope="col">Day</th><th scope="col">Account</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cost</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-usage-close" type="button">Close</button></div>

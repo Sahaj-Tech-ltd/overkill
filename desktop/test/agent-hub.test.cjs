@@ -837,3 +837,119 @@ test('best of N runs one task on several accounts in worktrees, merges the pick 
   await assert.rejects(hub.pickBestOf({id: started.id, session: loser.session}), /ended/);
   await hub.removeWorktree({session: started.entries.find(e => e.account === 'lead').session, force: true});
 });
+
+test('questions and plans from the agent are answered in the app, not as tool approvals', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'cx', provider: 'codex', role: 'operator'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'ask me a question'});
+  const q = (await waitFor(sessionEvent('question', e => e.session === s.id), 'question')).event;
+  assert.deepEqual(q.questions.map(x => [x.id, x.header, x.multi, x.other, x.options.map(o => o.label)]), [['0', 'Database', false, true, ['Postgres', 'SQLite']], ['1', 'Extras', true, true, ['Tests', 'Docs']]]);
+  assert.throws(() => hub.decide({session: s.id, requestId: q.requestId, allow: true}), /own card/);
+  assert.throws(() => hub.answer({session: s.id, requestId: q.requestId, answers: {}}), /at least one/);
+  hub.answer({session: s.id, requestId: q.requestId, answers: {0: ['Postgres'], 1: ['Tests', 'Docs', 'Lint too']}});
+  await waitFor(sessionEvent('approval_resolved', e => e.requestId === q.requestId && e.decision === 'answered'), 'answered');
+  const a = await waitFor(sessionEvent('turn_end', e => e.session === s.id && /^answers:/.test(e.text)), 'answers reached the CLI');
+  assert.deepEqual(JSON.parse(a.event.text.slice('answers: '.length)), {'Which database?': 'Postgres', 'Which extras?': 'Tests, Docs, Lint too'});
+  assert.throws(() => hub.answer({session: s.id, requestId: q.requestId, answers: {0: ['x']}}), /no longer waiting/);
+
+  await hub.send({session: s.id, text: 'ask me a question'});
+  const q2 = (await waitFor(sessionEvent('question', e => e.session === s.id && e.requestId === 'ask-1' && e !== q), 'second question'));
+  hub.answer({session: s.id, requestId: q2.event.requestId, dismiss: true});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id && /^no answer: The user dismissed/.test(e.text)), 'dismissed');
+
+  await hub.send({session: s.id, text: 'plan it'});
+  const p = (await waitFor(sessionEvent('plan_review', e => e.session === s.id), 'plan')).event;
+  assert.equal(p.plan, '1. Add the table\n2. Write tests');
+  hub.reviewPlan({session: s.id, requestId: p.requestId, approve: false, feedback: 'Add a migration step.'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id && /^revising: .*Add a migration step\./s.test(e.text)), 'sent back');
+  await hub.send({session: s.id, text: 'plan it'});
+  const p2 = (await waitFor(sessionEvent('plan_review', e => e.session === s.id && e !== p), 'second plan')).event;
+  hub.reviewPlan({session: s.id, requestId: p2.requestId, approve: true, mode: 'acceptEdits'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id && e.text === 'building the plan'), 'approved');
+  assert.equal(hub.session(s.id).settings.mode, 'acceptEdits');
+
+  const c = await hub.startSession({name: 'cx', workspace});
+  await waitFor(sessionEvent('status', e => e.session === c.id && e.status === 'idle'), 'codex ready');
+  await hub.send({session: c.id, text: 'ask codex'});
+  const cq = (await waitFor(sessionEvent('question', e => e.session === c.id), 'codex question')).event;
+  assert.deepEqual(cq.questions.map(x => [x.id, x.other, x.multi]), [['color', true, false]]);
+  assert.throws(() => hub.reviewPlan({session: c.id, requestId: cq.requestId, approve: true}), /does not ask/);
+  hub.answer({session: c.id, requestId: cq.requestId, answers: {color: ['Blue']}});
+  const ca = await waitFor(sessionEvent('turn_end', e => e.session === c.id && /^answers:/.test(e.text)), 'codex answer');
+  assert.deepEqual(JSON.parse(ca.event.text.slice('answers: '.length)), {color: {answers: ['Blue']}});
+});
+
+test('a usage limit with no failover resumes the same session when the limit resets', async t => {
+  const {hub, root, workspace, waitFor, events} = setup(t);
+  hub.resumeGraceMs = 50;
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  signIn(root, 'lead');
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'limit resets soon'});
+  const r = (await waitFor(sessionEvent('resume', e => e.session === s.id && e.at > 0), 'resume scheduled')).event;
+  assert.equal(r.known, true);
+  assert.ok(r.at - Date.now() < 3000, 'waits for the reset, not the half-hour fallback');
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id && e.text === 'resumed the task'), 'resumed', 10000);
+
+  // Cancel, and your own message, both stop a pending resume; turning it off stops scheduling.
+  await hub.send({session: s.id, text: 'limit resets soon'});
+  await waitFor(sessionEvent('resume', e => e.session === s.id && e.at > 0 && e !== r), 'second schedule');
+  hub.cancelResume(s.id);
+  await waitFor(sessionEvent('resume', e => e.session === s.id && e.reason === 'cancelled'), 'cancelled');
+  assert.equal((await hub.setAutoResume(false)).autoResume, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'policies.json'), 'utf8')).autoResume, false);
+  const before = events.filter(sessionEvent('resume', e => e.at > 0)).length;
+  await hub.send({session: s.id, text: 'limit resets soon'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id && !e.ok), 'limited again');
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(events.filter(sessionEvent('resume', e => e.at > 0)).length, before, 'no resume while turned off');
+  await hub.setAutoResume(true);
+});
+
+test('fan-out runs one prompt over a list of items a few at a time and collects the answers', async t => {
+  const {hub, root, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'helper', provider: 'claude', role: 'sub'});
+  for (const n of ['lead', 'helper']) signIn(root, n);
+  await assert.rejects(hub.startFanOut({prompt: 'no placeholder', items: ['a'], accounts: ['lead'], workspace}), /\{\{item\}\}/);
+  await assert.rejects(hub.startFanOut({prompt: 'x {{item}}', items: [' ', ''], accounts: ['lead'], workspace}), /at least one item/);
+  await assert.rejects(hub.startFanOut({prompt: 'x {{item}}', items: ['a'], accounts: [], workspace}), /at least one account/);
+  await assert.rejects(hub.startFanOut({prompt: 'x {{item}}', items: Array.from({length: 13}, (_, i) => `i${i}`), accounts: ['lead'], workspace, worktrees: true}), /At most 12 items with worktrees/);
+  const f = await hub.startFanOut({prompt: 'fan item {{item}}', items: ['alpha', 'beta', 'boom', 'delta', 'eps'], accounts: ['lead', 'helper'], concurrency: 2, workspace});
+  assert.equal(f.items.length, 5);
+  let peak = 0;
+  hub.on('event', e => { if (e.type === 'fanout' && e.fanout.id === f.id) peak = Math.max(peak, e.fanout.items.filter(i => i.status === 'running' || i.status === 'starting').length); });
+  const done = await waitFor(e => e.type === 'fanout' && e.fanout.id === f.id && !e.fanout.active, 'fan-out finished', 20000);
+  assert.ok(peak <= 2, `at most 2 at once (saw ${peak})`);
+  assert.deepEqual(done.fanout.items.map(i => [i.status, i.answer]), [['done', 'did alpha'], ['done', 'did beta'], ['failed', 'item failed'], ['done', 'did delta'], ['done', 'did eps']]);
+  assert.deepEqual(done.fanout.items.map(i => i.account), ['lead', 'helper', 'lead', 'helper', 'lead']);
+  assert.equal([...hub.sessions.values()].filter(s => s.fanOut).length, 0, 'finished item sessions are closed');
+  const md = hub.fanOutMarkdown(f.id);
+  assert.match(md, /\| 3 \| boom \| lead \| failed \| item failed \|/);
+  await assert.rejects(hub.stopFanOut(f.id), /already finished/);
+
+  const g = await hub.startFanOut({prompt: 'fan item {{item}}', items: ['one', 'two', 'three'], accounts: ['lead'], concurrency: 1, workspace});
+  await waitFor(e => e.type === 'fanout' && e.fanout.id === g.id && e.fanout.items[0].status === 'running', 'first running');
+  const stopped = await hub.stopFanOut(g.id);
+  assert.deepEqual(stopped.items.map(i => i.status), ['stopped', 'skipped', 'skipped']);
+});
+
+test('Claude Code sessions get Overkill safety checks as pre- and post-tool hooks', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'show args'});
+  const done = await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'args');
+  const {settings} = JSON.parse(done.event.text);
+  const exe = `"${process.execPath.replace(/\\/g, '/')}"`;
+  assert.deepEqual(settings.hooks.PreToolUse, [{matcher: 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit', hooks: [{type: 'command', command: `${exe} hook pre-tool`, timeout: 15}]}]);
+  assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, `${exe} hook post-tool`);
+  assert.match(settings.hooks.PostToolUse[0].matcher, /^WebFetch\|.*\|mcp__\.\*$/);
+  hub.setSafetyHooks(false);
+  const off = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: off.id, text: 'show args'});
+  const plain = await waitFor(sessionEvent('turn_end', e => e.session === off.id), 'args without hooks');
+  assert.equal(JSON.parse(plain.event.text).settings, null);
+});

@@ -1370,12 +1370,15 @@
         if (selected === s.info.id && s.panel.contains(document.activeElement)) allow.focus();
         break;
       }
+      case 'question': renderQuestion(s, e, who); break;
+      case 'plan_review': renderPlanReview(s, e, who); break;
+      case 'resume': renderResume(s, e); break;
       case 'approval_resolved': {
         const pending = s.approvals.get(e.requestId);
         if (pending) {
           const hadFocus = pending.card.contains(document.activeElement);
           s.approvals.delete(e.requestId);
-          const verb = {allowed: 'Allowed', denied: 'Denied', cancelled: 'Cancelled'}[e.decision] || e.decision;
+          const verb = {allowed: 'Allowed', denied: 'Denied', cancelled: 'Cancelled', answered: 'Answered', dismissed: 'Dismissed', approved: 'Plan approved', revise: 'Sent back for changes'}[e.decision] || e.decision;
           pending.card.remove();
           entry(s, 'note', null, el('p', {'data-decision': e.decision, text: `${verb}: ${String(pending.title).replace(/^Allow\s+/i, '').replace(/\?$/, '')}`}));
           updatePanel(s); renderTabs();
@@ -1542,6 +1545,83 @@
       announce(`${judge ? 'Goal' : 'Loop'} started in ${s.info.account}.`);
     } catch (error) { $('team-loop-error').textContent = clean(error); $('team-loop-error').hidden = false; }
   });
+  // ------------------------------------------- questions and plan review --
+  // The agent asks multiple-choice questions (Claude Code AskUserQuestion,
+  // Codex request_user_input) or asks to leave plan mode with a plan.
+  function renderQuestion(s, e, who) {
+    const fields = e.questions.map((q, qi) => {
+      const name = `q-${e.requestId}-${qi}`;
+      const inputs = q.options.map((o, oi) => {
+        const id = `${name}-${oi}`;
+        const box = el('input', {type: q.multi ? 'checkbox' : 'radio', name, id, value: o.label});
+        return el('label', {class: 'question-option', for: id}, box, el('span', {}, el('span', {text: o.label}), o.description ? el('small', {text: o.description}) : null));
+      });
+      const other = q.other ? el('input', {type: q.secret ? 'password' : 'text', class: 'question-other', maxlength: '2000', placeholder: q.options.length ? 'Or type your own answer' : 'Your answer', 'aria-label': `Your own answer to: ${q.question}`}) : null;
+      other?.addEventListener('input', () => { if (other.value && !q.multi) for (const box of inputs.map(l => l.querySelector('input'))) box.checked = false; });
+      for (const l of inputs) l.querySelector('input').addEventListener('change', () => { if (!q.multi && other) other.value = ''; });
+      return {q, other, boxes: inputs.map(l => l.querySelector('input')),
+        node: el('fieldset', {class: 'question-block'}, el('legend', {}, q.header ? el('span', {class: 'question-chip', text: q.header}) : null, document.createTextNode(q.question)), ...inputs, other)};
+    });
+    const send = el('button', {type: 'button', class: 'primary', text: 'Answer'});
+    const skip = el('button', {type: 'button', text: 'Dismiss'});
+    const title = e.questions.length === 1 ? e.questions[0].header || 'A question' : `${e.questions.length} questions`;
+    const card = el('div', {class: 'approval-card question-card', role: 'group', 'aria-labelledby': `appr-${e.requestId}`},
+      el('h3', {id: `appr-${e.requestId}`, text: `${who} asks: ${title}`}), ...fields.map(f => f.node),
+      el('div', {class: 'approval-actions'}, skip, send));
+    const busy = on => { send.disabled = skip.disabled = on; };
+    send.addEventListener('click', () => {
+      const answers = {};
+      for (const f of fields) {
+        const list = f.boxes.filter(b => b.checked).map(b => b.value);
+        if (f.other?.value.trim()) list.push(f.other.value.trim());
+        if (list.length) answers[f.q.id] = list;
+      }
+      if (!Object.keys(answers).length) { showError('Pick an answer, type one, or dismiss the question.'); return; }
+      busy(true); hub.answer({session: s.info.id, requestId: e.requestId, answers}).catch(error => { showError(error); busy(false); });
+    });
+    skip.addEventListener('click', () => { busy(true); hub.answer({session: s.info.id, requestId: e.requestId, dismiss: true}).catch(error => { showError(error); busy(false); }); });
+    s.approvals.set(e.requestId, {card, title: `question: ${title}`});
+    s.approvalsBox.append(card);
+    updatePanel(s); renderTabs();
+    announce(`${who} has a question: ${e.questions[0]?.question || title}`);
+    if (selected === s.info.id && s.panel.contains(document.activeElement)) (fields[0]?.boxes[0] || fields[0]?.other || send).focus();
+  }
+  function renderPlanReview(s, e, who) {
+    const body = el('div', {class: 'plan-body'});
+    body.replaceChildren(md.render(e.plan || '(The plan is empty.)', {onCopy: copyText}));
+    const feedback = el('textarea', {class: 'plan-feedback', rows: '2', maxlength: '4000', placeholder: 'What should change? (only for “Keep planning”)', 'aria-label': 'Feedback on the plan'});
+    const approveAsk = el('button', {type: 'button', class: 'primary', text: 'Approve, ask before edits'});
+    const approveAuto = el('button', {type: 'button', text: 'Approve, accept edits'});
+    const keep = el('button', {type: 'button', text: 'Keep planning'});
+    const all = [approveAsk, approveAuto, keep];
+    const review = input => { for (const b of all) b.disabled = true; hub.reviewPlan({session: s.info.id, requestId: e.requestId, ...input}).catch(error => { showError(error); for (const b of all) b.disabled = false; }); };
+    approveAsk.addEventListener('click', () => review({approve: true, mode: 'default'}));
+    approveAuto.addEventListener('click', () => review({approve: true, mode: 'acceptEdits'}));
+    keep.addEventListener('click', () => review({approve: false, feedback: feedback.value}));
+    const card = el('div', {class: 'approval-card plan-card', role: 'group', 'aria-labelledby': `appr-${e.requestId}`},
+      el('h3', {id: `appr-${e.requestId}`, text: `${who} has a plan and asks to start`}), body, feedback,
+      el('div', {class: 'approval-actions'}, keep, approveAuto, approveAsk));
+    s.approvals.set(e.requestId, {card, title: 'the plan'});
+    s.approvalsBox.append(card);
+    updatePanel(s); renderTabs();
+    announce(`${who} finished a plan and is waiting for your approval.`);
+    if (selected === s.info.id && s.panel.contains(document.activeElement)) approveAsk.focus();
+  }
+  // Waiting for a usage limit to reset before carrying on.
+  function renderResume(s, e) {
+    if (!s.resumeBar) {
+      s.resumeText = el('span');
+      s.resumeBar = el('div', {class: 'resume-bar', role: 'status'}, s.resumeText, button('Cancel', 'subtle', () => attempt(() => hub.cancelResume(s.info.id)), {'aria-label': 'Do not resume automatically'}));
+      s.approvalsBox.before(s.resumeBar);
+    }
+    s.resumeBar.hidden = !e.at;
+    if (e.at) {
+      const when = new Date(e.at).toLocaleString(undefined, {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+      s.resumeText.textContent = e.known ? `Usage limit reached. Carrying on automatically at ${when}, when it resets.` : `Usage limit reached and the reset time is unknown. Trying again at ${when}.`;
+      announce(s.resumeText.textContent);
+    } else if (e.reason) entry(s, 'note', null, el('p', {text: `Automatic resume ${e.reason === 'cancelled' ? 'cancelled' : `stopped: ${e.reason}`}.`}));
+  }
+
   function renderLoop(s, e) {
     if (!s.loopBar) {
       s.loopText = el('span', {class: 'loop-text'});
@@ -1641,6 +1721,106 @@
     bestof = event.bestof;
     if ($('team-bestof').open) paintBestOf(bestof);
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
+  });
+
+  // ------------------------------------------------------------- PR agent --
+  const prWatch = window.overkill.prWatch;
+  let prBack = null;
+  const prError = message => { $('team-prwatch-error').textContent = message || ''; $('team-prwatch-error').hidden = !message; };
+  const PR_EVENT = {checks_failed: 'CI failed', review_comments: 'review comments', conflict: 'conflict', new_pr: 'new PR', merged: 'merged', closed: 'closed'};
+  function paintPrWatches(items) {
+    const list = items || [];
+    $('team-prwatch-empty').hidden = list.length > 0;
+    $('team-prwatch-list').replaceChildren(...list.map(w => {
+      const label = w.kind === 'repo' ? 'New pull requests in this repository' : `PR #${w.number}${w.pr?.title ? ` · ${w.pr.title}` : ''}`;
+      const state = w.finished ? `finished (${w.finished})` : !w.enabled ? 'paused' : w.lastError ? `error: ${w.lastError}` : w.lastPoll ? `checked ${new Date(w.lastPoll).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}` : 'waiting for the first check';
+      const last = w.lastEvent ? ` · last: ${PR_EVENT[w.lastEvent.event] || w.lastEvent.event} at ${new Date(w.lastEvent.at).toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'short'})}` : '';
+      return el('li', {class: 'schedule-item'},
+        el('div', {class: 'schedule-main'},
+          el('p', {class: 'schedule-prompt', text: label}),
+          el('p', {class: 'schedule-meta', text: `${w.account} · ${state} · ${w.fired} sent${last}${w.kind === 'pr' ? (w.allowPush ? ' · may push' : ' · no push') : ''}`})),
+        el('div', {class: 'schedule-actions'},
+          w.finished ? null : button('Check now', 'subtle', () => attempt(async () => { const r = await prWatch.poll(w.id); announce(r.skipped ? 'Already checking.' : r.events?.length ? `${r.events.length} event${r.events.length === 1 ? '' : 's'} sent.` : 'Nothing new.'); paintPrWatches(await prWatch.list()); }), {'aria-label': `Check now: ${label}`}),
+          w.finished ? null : button(w.enabled ? 'Pause' : 'Resume', 'subtle', () => attempt(async () => { await prWatch.update({id: w.id, enabled: !w.enabled}); paintPrWatches(await prWatch.list()); }), {'aria-label': `${w.enabled ? 'Pause' : 'Resume'}: ${label}`}),
+          button('Remove', 'subtle', () => attempt(async () => { await prWatch.remove(w.id); paintPrWatches(await prWatch.list()); announce('Stopped watching.'); }), {'aria-label': `Stop watching: ${label}`})));
+    }));
+  }
+  const syncPrKind = () => { for (const node of document.querySelectorAll('.prwatch-pr')) node.hidden = $('team-prwatch-kind').value === 'repo'; };
+  async function openPrWatch() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    if (!accounts.length) { showError('Add an account first.'); return; }
+    prBack = document.activeElement;
+    $('team-prwatch-account').replaceChildren(...accounts.map(a => el('option', {value: a.name, text: `${a.name} · ${PROVIDER[a.provider]}${a.role === 'reviewer' ? ' (reviewer)' : ''}`})));
+    syncPrKind(); prError('');
+    paintPrWatches(await prWatch.list().catch(() => []));
+    $('team-prwatch').showModal(); $('team-prwatch-kind').focus();
+  }
+  const closePrWatch = () => { $('team-prwatch').close(); (prBack?.isConnected ? prBack : $('team-panels')).focus(); };
+  $('team-prwatch-kind').addEventListener('change', () => {
+    syncPrKind();
+    const reviewer = accounts.find(a => a.role === 'reviewer'), lead = accounts.find(a => a.role === 'main');
+    const pick = $('team-prwatch-kind').value === 'repo' ? reviewer || lead : lead;
+    if (pick) $('team-prwatch-account').value = pick.name;
+  });
+  $('team-prwatch-close').addEventListener('click', closePrWatch);
+  $('team-prwatch').addEventListener('cancel', event => { event.preventDefault(); closePrWatch(); });
+  $('team-prwatch-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const kind = $('team-prwatch-kind').value;
+    try {
+      await prWatch.add({kind, account: $('team-prwatch-account').value, ...(kind === 'pr' ? {number: $('team-prwatch-number').value, allowPush: $('team-prwatch-push').checked} : {})});
+      $('team-prwatch-number').value = ''; prError('');
+      paintPrWatches(await prWatch.list());
+      announce(kind === 'pr' ? 'Watching the pull request.' : 'Watching for new pull requests.');
+    } catch (error) { prError(clean(error)); }
+  });
+  hub.onEvent(event => { if (event.type === 'pr_watches' && $('team-prwatch').open) paintPrWatches(event.items); });
+
+  // -------------------------------------------------------------- fan-out --
+  let fanout = null, fanoutBack = null;
+  const fanoutError = message => { $('team-fanout-error').textContent = message || ''; $('team-fanout-error').hidden = !message; };
+  const FAN_STATE = {waiting: 'Waiting', starting: 'Starting…', running: 'Working…', done: 'Done', failed: 'Failed', skipped: 'Skipped', stopped: 'Stopped'};
+  function paintFanOut(f) {
+    $('team-fanout-setup').hidden = !!f;
+    $('team-fanout-table').hidden = !f;
+    $('team-fanout-copy').hidden = !f; $('team-fanout-stop').hidden = !f?.active; $('team-fanout-new').hidden = !f || f.active;
+    if (!f) { $('team-fanout-status').textContent = ''; return; }
+    const n = s => f.items.filter(i => i.status === s).length;
+    $('team-fanout-status').textContent = f.active ? `${n('done')} of ${f.items.length} done · ${n('running') + n('starting')} working · ${n('waiting')} waiting` : `Finished: ${n('done')} done, ${n('failed')} failed${n('skipped') + n('stopped') ? `, ${n('skipped') + n('stopped')} not run` : ''}.`;
+    $('team-fanout-table').tBodies[0].replaceChildren(...f.items.map(i => el('tr', {},
+      el('th', {scope: 'row', text: String(i.i + 1)}), el('td', {text: i.text.length > 120 ? `${i.text.slice(0, 120)}…` : i.text}),
+      el('td', {text: `${i.account}${i.branch ? ` · ${i.branch}` : ''}`}),
+      el('td', {}, f.worktree && sessions.has(i.session) ? button(FAN_STATE[i.status] || i.status, 'subtle', () => { closeFanOut(); select(i.session, true); }, {title: 'Open this session'}) : document.createTextNode(FAN_STATE[i.status] || i.status)),
+      el('td', {}, el('div', {text: i.answer || ''})))));
+  }
+  function openFanOut() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    if (!accounts.length) { showError('Add an account first.'); return; }
+    fanoutBack = document.activeElement;
+    if (!fanout) $('team-fanout-accounts').replaceChildren(...accounts.map((a, i) => { const id = `fo-acc-${a.name}`; const box = el('input', {type: 'checkbox', id, value: a.name}); box.checked = i === 0; return el('label', {class: 'gw-bool', for: id}, box, el('span', {text: `${a.name} · ${PROVIDER[a.provider]}${a.role === 'reviewer' ? ' (reviewer)' : ''}`})); }));
+    fanoutError(''); paintFanOut(fanout);
+    $('team-fanout').showModal(); (fanout ? $('team-fanout-close') : $('team-fanout-prompt')).focus();
+  }
+  const closeFanOut = () => { $('team-fanout').close(); (fanoutBack?.isConnected ? fanoutBack : $('team-panels')).focus(); };
+  $('team-fanout-close').addEventListener('click', closeFanOut);
+  $('team-fanout').addEventListener('cancel', event => { event.preventDefault(); closeFanOut(); });
+  $('team-fanout-stop').addEventListener('click', () => attempt(async () => { fanout = await hub.stopFanOut(fanout.id); paintFanOut(fanout); announce('Fan-out stopped.'); }));
+  $('team-fanout-new').addEventListener('click', () => { fanout = null; openFanOut(); });
+  $('team-fanout-copy').addEventListener('click', () => attempt(async () => copyText(await hub.fanOutMarkdown(fanout.id))));
+  $('team-fanout-setup').addEventListener('submit', async event => {
+    event.preventDefault();
+    const picked = [...document.querySelectorAll('#team-fanout-accounts input:checked')].map(box => box.value);
+    try {
+      fanout = await hub.startFanOut({prompt: $('team-fanout-prompt').value, items: $('team-fanout-items').value.split(/\r?\n/), accounts: picked, concurrency: Number($('team-fanout-concurrency').value), worktrees: $('team-fanout-worktrees').checked});
+      fanoutError(''); paintFanOut(fanout); $('team-fanout-close').focus();
+      announce(`Fan-out started: ${fanout.items.length} items.`);
+    } catch (error) { fanoutError(clean(error)); }
+  });
+  hub.onEvent(event => {
+    if (event.type !== 'fanout' || !fanout || fanout.id !== event.fanout.id) return;
+    const was = fanout.active; fanout = event.fanout;
+    if ($('team-fanout').open) paintFanOut(fanout);
+    if (was && !fanout.active) announce('Fan-out finished.');
   });
 
   // ------------------------------------------------------------- hand-off --
@@ -1813,6 +1993,7 @@
       : [el('tr', {}, el('td', {colSpan: 6, class: 'empty', text: 'Nothing recorded in this period yet.'}))]));
     const sum = f => r.rows.reduce((n, x) => n + (x[f] || 0), 0);
     await paintPolicies();
+    $('team-auto-resume').checked = (await hub.policies()).autoResume !== false;
     $('team-usage-days-table').tFoot.replaceChildren(...(r.rows.length ? [el('tr', {}, el('th', {scope: 'row', text: 'Total'}), cell(''), cell(String(sum('turns')), 1), cell(fmtTokens(sum('input')), 1), cell(fmtTokens(sum('output')), 1), cell(fmtCost(sum('costUsd')), 1))] : []));
   }
   async function paintPolicies() {
@@ -1946,6 +2127,8 @@
     add('Panels', 'Ask several agents and compare', () => openCompare());
     add('Panels', 'Debate: two agents argue a question', () => openDebate());
     add('Panels', 'Best of N: one task on several accounts, keep the best', () => openBestOf());
+    add('Panels', 'Fan out: run one prompt over a list of items', () => openFanOut());
+    add('Panels', 'PR agent: fix CI, answer reviews, review new PRs', () => openPrWatch());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
@@ -2916,6 +3099,7 @@
   const closeSkill = () => { $('team-skill').close(); (skillBack?.isConnected ? skillBack : skillFor?.textarea)?.focus(); };
   $('team-skill-close').addEventListener('click', closeSkill);
   $('team-skill').addEventListener('cancel', event => { event.preventDefault(); closeSkill(); });
+  $('team-auto-resume').addEventListener('change', () => attempt(async () => { await hub.setAutoResume($('team-auto-resume').checked); announce($('team-auto-resume').checked ? 'Sessions will carry on when a usage limit resets.' : 'Automatic resume is off.'); }));
   $('team-skill-auto').addEventListener('change', () => attempt(() => hub.setAutoSkills($('team-skill-auto').checked)));
   $('team-skill-save').addEventListener('click', async () => {
     const input = {name: $('team-skill-name').value.trim(), content: $('team-skill-content').value, scope: $('team-skill-scope').value, session: skillFor?.info.id};
