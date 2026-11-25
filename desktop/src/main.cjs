@@ -392,6 +392,7 @@ else {
     const ok = (args, options) => runOverkill(hub.overkillExecutable, args, {cwd: workspace || undefined, ...options});
     const word = (value, what, pattern = /^[A-Za-z0-9][A-Za-z0-9._@\/:-]{0,199}$/) => { const v = String(value || '').trim(); if (!pattern.test(v)) throw new Error(`Invalid ${what}.`); return v; };
     const cliCalls = {
+      repomap: async () => { if (!workspace) throw new Error('Choose a workspace folder first.'); return (await ok(['repomap', '--tokens', '2048', workspace], {timeoutMs: 120000})).stdout; },
       extensions: async () => lastJSON((await ok(['extensions', '--json'])).stdout),
       toggleExtension: async input => { await ok(['extensions', input?.enabled ? 'enable' : 'disable', word(input?.kind, 'kind', /^[a-z]{2,20}$/), word(input?.id, 'extension')]); return lastJSON((await ok(['extensions', '--json'])).stdout); },
       doctor: async () => lastJSON((await ok(['doctor', '--json'], {timeoutMs: 180000})).stdout),

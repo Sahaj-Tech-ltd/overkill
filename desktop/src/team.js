@@ -2606,6 +2606,19 @@
     add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
     add('Panels', 'Workflows and webhook triggers', () => openFlows());
     add('This session', 'Insert the selection from VS Code', () => insertIdeSelection());
+    add('This session', 'Insert a ranked map of this repository', () => attempt(async () => {
+      const s = sessions.get(selected);
+      if (!s) { showError('Select a session first.'); return; }
+      announce('Building the repo map…');
+      const map = String(await window.overkill.cli.repomap()).trim();
+      if (!map) { showError('No supported source files found for a repo map.'); return; }
+      s.textarea.value = `Repository map (most-referenced files first):
+
+${map}
+
+${s.textarea.value}`;
+      s.textarea.dispatchEvent(new Event('input')); s.textarea.focus();
+    }));
     add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
