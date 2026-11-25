@@ -189,14 +189,29 @@ func checkProtectedPaths(toolName, args string) (bool, string) {
 		if !ok || path == "" {
 			continue
 		}
-		if sub, hit := pathInProtectedSubdir(path); hit {
-			return true, "protected-path: writes under ~/.overkill/" + sub +
-				"/ are blocked. Use the typed tool (e.g. learn_record, " +
-				"failhypo_search, journal_search) instead of editing this " +
-				"file directly."
+		if reason, hit := ProtectedWriteReason(path); hit {
+			return true, reason
 		}
 	}
 	return false, ""
+}
+
+// ProtectedWriteReason reports whether writing to path would land in
+// Overkill's protected state under ~/.overkill/ (memories, journal,
+// standing orders and the rest of protectedSubdirs / protectedFiles),
+// and returns the reason shown to the agent. Paths may start with ~;
+// relative paths are only matched structurally, so callers that know
+// the working directory should resolve them first. Matching is
+// case-insensitive on Windows.
+func ProtectedWriteReason(path string) (string, bool) {
+	sub, hit := pathInProtectedSubdir(path)
+	if !hit {
+		return "", false
+	}
+	return "protected-path: writes under ~/.overkill/" + sub +
+		"/ are blocked. Use the typed tool (e.g. learn_record, " +
+		"failhypo_search, journal_search) instead of editing this " +
+		"file directly.", true
 }
 
 // pathInProtectedSubdir resolves p against the user's home and

@@ -198,3 +198,24 @@ func TestCheckProtectedPaths_BlocksStandingOrdersFile(t *testing.T) {
 		}
 	}
 }
+
+// ProtectedWriteReason is the path-only form other entry points (the
+// Claude Code hook) use; it must agree with the tool-call gate.
+func TestProtectedWriteReason(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{
+		"~/.overkill/memories/x.json",
+		filepath.Join(home, ".overkill", "journal", "today.jsonl"),
+		filepath.Join(home, ".overkill", "standing-orders.jsonl"),
+	} {
+		reason, ok := ProtectedWriteReason(p)
+		if !ok || !strings.Contains(reason, "protected-path") {
+			t.Errorf("%s should be protected, got %v %q", p, ok, reason)
+		}
+	}
+	for _, p := range []string{"", "~/.overkill/config.toml", filepath.Join(home, "project", "main.go")} {
+		if _, ok := ProtectedWriteReason(p); ok {
+			t.Errorf("%s should not be protected", p)
+		}
+	}
+}

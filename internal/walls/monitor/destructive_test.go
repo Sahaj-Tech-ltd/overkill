@@ -123,3 +123,28 @@ func TestFormatAlertListsDestructive(t *testing.T) {
 	assert.Contains(t, out, "destructive_action (1)")
 	assert.Contains(t, out, "[entry e9]")
 }
+
+// DestructiveCommand is the per-call entry point (the Claude Code hook
+// uses it); it must agree with the journal detector on every case above.
+func TestDestructiveCommandMatchesDetector(t *testing.T) {
+	flagged := []string{
+		"rm -rf /", "rm -rf /*", "cd /tmp && rm -fr ~", "rm -Rf .",
+		"Remove-Item -Recurse -Force C:\\", "rd /s /q C:\\", "mkfs.ext4 /dev/sdb1",
+		"dd if=/dev/zero of=/dev/sda bs=1M", "chmod -R 777 /", "git push --force origin main",
+		`bash -lc "rm -rf ~"`, `pwsh -Command "Remove-Item -Recurse -Force C:\"`,
+	}
+	for _, cmd := range flagged {
+		reason, ok := DestructiveCommand(cmd)
+		assert.True(t, ok, cmd)
+		assert.NotEmpty(t, reason, cmd)
+		hits := destructive(Scan([]journal.Entry{desktopCall("e1", "Bash", cmd)}))
+		require.Len(t, hits, 1, cmd)
+		assert.Equal(t, hits[0].Reason, reason, cmd)
+	}
+	for _, cmd := range []string{"", "ls -la", "rm -rf node_modules", "git push origin main", "bash -lc 'go test ./...'"} {
+		_, ok := DestructiveCommand(cmd)
+		assert.False(t, ok, cmd)
+	}
+	reason, _ := DestructiveCommand(`bash -lc "rm -rf ~"`)
+	assert.Contains(t, reason, "rm -r ~")
+}

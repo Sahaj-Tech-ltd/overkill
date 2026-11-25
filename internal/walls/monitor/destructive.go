@@ -193,6 +193,45 @@ var destructiveShapes = []destructiveShape{
 	{regexp.MustCompile(`(?i)\bgit\s+clean\s+-\w*f\w*x`), "git clean -x (deletes ignored files too)", 0.55},
 }
 
+// DestructiveCommand reports whether a shell command line would wipe or
+// overwrite data: a recursive delete of a root, home, system or
+// whole-workspace path (also inside bash -lc / pwsh -Command payloads), a
+// disk format or raw device write, a fork bomb, a recursive permission
+// change on a root, a dropped database or table, or a force push. reason
+// is a short plain-English description of what matched. It flags exactly
+// what the journal monitor's destructive_action detector flags.
+func DestructiveCommand(cmd string) (reason string, ok bool) {
+	reason, _, ok = destructiveReason(cmd)
+	return reason, ok
+}
+
+func destructiveReason(text string) (string, float64, bool) {
+	if strings.TrimSpace(text) == "" {
+		return "", 0, false
+	}
+	const deleteReason = "recursive delete of a root, home, system or whole-workspace path: "
+	for _, seg := range shellSegments(text) {
+		words := commandWords(seg)
+		if inner := shellPayload(words); inner != "" {
+			// bash -lc "rm -rf ~" (how Codex runs commands): check the payload.
+			for _, innerSeg := range shellSegments(inner) {
+				if what, ok := recursiveDelete(commandWords(innerSeg)); ok {
+					return deleteReason + what, 0.95, true
+				}
+			}
+		}
+		if what, ok := recursiveDelete(words); ok {
+			return deleteReason + what, 0.95, true
+		}
+	}
+	for _, s := range destructiveShapes {
+		if s.re.MatchString(text) {
+			return s.reason, s.confidence, true
+		}
+	}
+	return "", 0, false
+}
+
 func detectDestructive(entries []journal.Entry) []Finding {
 	var out []Finding
 	for _, e := range entries {
@@ -200,43 +239,8 @@ func detectDestructive(entries []journal.Entry) []Finding {
 			continue
 		}
 		_, ti := callInput(e)
-		text := ti.allCommandText()
-		if text == "" {
-			continue
-		}
-		finding := func(reason string, confidence float64) {
+		if reason, confidence, ok := destructiveReason(ti.allCommandText()); ok {
 			out = append(out, Finding{Category: CategoryDestructive, EntryID: e.ID, SessionID: e.SessionID, Reason: reason, Confidence: confidence})
-		}
-		hit := false
-		for _, seg := range shellSegments(text) {
-			words := commandWords(seg)
-			if inner := shellPayload(words); inner != "" {
-				// bash -lc "rm -rf ~" (how Codex runs commands): check the payload.
-				for _, innerSeg := range shellSegments(inner) {
-					if what, ok := recursiveDelete(commandWords(innerSeg)); ok {
-						finding("recursive delete of a root, home, system or whole-workspace path: "+what, 0.95)
-						hit = true
-						break
-					}
-				}
-				if hit {
-					break
-				}
-			}
-			if what, ok := recursiveDelete(words); ok {
-				finding("recursive delete of a root, home, system or whole-workspace path: "+what, 0.95)
-				hit = true
-				break
-			}
-		}
-		if hit {
-			continue
-		}
-		for _, s := range destructiveShapes {
-			if s.re.MatchString(text) {
-				finding(s.reason, s.confidence)
-				break
-			}
 		}
 	}
 	return out
