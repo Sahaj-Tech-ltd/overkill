@@ -132,6 +132,27 @@ func (c *Config) Validate() []error {
 			errs = append(errs, fmt.Errorf("config: %w", err))
 		}
 	}
+	for _, gw := range []struct {
+		enabled bool
+		check   func() error
+	}{
+		{c.Gateways.Teams.Enabled, c.Gateways.Teams.Check},
+		{c.Gateways.GoogleChat.Enabled, c.Gateways.GoogleChat.Check},
+		{c.Gateways.Line.Enabled, c.Gateways.Line.Check},
+		{c.Gateways.Feishu.Enabled, c.Gateways.Feishu.Check},
+		{c.Gateways.DingTalk.Enabled, c.Gateways.DingTalk.Check},
+	} {
+		if gw.enabled {
+			if err := gw.check(); err != nil {
+				errs = append(errs, fmt.Errorf("config: %w", err))
+			}
+		}
+	}
+	if len(c.Gateways.WebhookGatewaysEnabled()) > 0 {
+		if err := c.Gateways.CheckWebhookListen(); err != nil {
+			errs = append(errs, fmt.Errorf("config: %w", err))
+		}
+	}
 
 	if _, err := c.Compaction.ResolveStrategy(true); err != nil {
 		errs = append(errs, err)

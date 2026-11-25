@@ -395,6 +395,17 @@ type GatewayConfig struct {
 	Matrix     MatrixConfig     `toml:"matrix"`
 	Mattermost MattermostConfig `toml:"mattermost"`
 	Email      EmailConfig      `toml:"email"` // see email.go
+	// Teams, Google Chat, LINE, Feishu and DingTalk: see chat_gateways.go.
+	Teams      TeamsConfig      `toml:"teams"`
+	GoogleChat GoogleChatConfig `toml:"googlechat"`
+	Line       LineConfig       `toml:"line"`
+	Feishu     FeishuConfig     `toml:"feishu"`
+	DingTalk   DingTalkConfig   `toml:"dingtalk"`
+	// WebhookListen is the local address of the shared HTTP listener for
+	// webhook gateways (Teams /teams, Google Chat /googlechat, LINE /line,
+	// Feishu /feishu). Default 127.0.0.1:8789. Point a public HTTPS URL
+	// (Cloudflare Tunnel, Tailscale Funnel, ngrok, reverse proxy) at it.
+	WebhookListen string `toml:"webhook_listen"`
 
 	// MaxTextLen caps the text per inbound message to prevent OOM from
 	// huge pastes. Default 100000.

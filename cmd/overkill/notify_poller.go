@@ -34,6 +34,7 @@ type notifyBots struct {
 	whatsappCloudNotifier gateway.Notifier
 	mattermostNotifier    gateway.Notifier
 	emailNotifier         gateway.Notifier
+	chatNotifiers         map[string]gateway.Notifier // teams, googlechat, line, feishu, dingtalk
 	slackBot              *slackbot.Bot
 	matrixBot             *matrixbot.Bot
 	signalBot             *signalbot.Bot
@@ -267,6 +268,9 @@ func buildNotifySenders(cfg *config.Config, bots notifyBots, logger *log.Logger)
 			logger.Printf("notify-poller: whatsapp notify_jid set but no whatsapp bot in this hub; skipping")
 		}
 	}
+
+	// Teams / Google Chat / LINE / Feishu / DingTalk (chat_gateways.go).
+	out = append(out, chatNotifySenders(cfg, bots, logger)...)
 
 	return out
 }
