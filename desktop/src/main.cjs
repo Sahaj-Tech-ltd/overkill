@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage, Notification} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage, Notification, protocol} = require('electron');
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -26,6 +26,11 @@ const {PromptLibrary} = require('./prompts.cjs');
 const {Gateways} = require('./gateways.cjs');
 const {RemoteControl} = require('./remote.cjs');
 const {RemoteRuns, checkTarget, publicRuntime} = require('./remote-runs.cjs');
+const {ExtensionHost, createProtocolHandler} = require('./extensions.cjs');
+const {loadPolicy} = require('./policy.cjs');
+const {OtelExporter, validateConfig: validateTelemetry} = require('./otel.cjs');
+// Extension panels are served from overkill-ext://<name>/... into sandboxed iframes.
+protocol.registerSchemesAsPrivileged([{scheme: 'overkill-ext', privileges: {standard: true, secure: true}}]);
 const {Voice} = require('./voice.cjs');
 const importer = require('./importer.cjs');
 const {overkillEnv, ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
@@ -41,7 +46,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns;
+let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -79,7 +84,7 @@ function makeWindow() {
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
   window.webContents.session.webRequest.onBeforeRequest((details, callback) => {
-    callback({cancel: !isBundledURL(details.url)});
+    callback({cancel: !isBundledURL(details.url) && !details.url.startsWith('overkill-ext://')});
   });
   // Page zoom (Ctrl/Cmd + = / - / 0 in the page), remembered between launches.
   window.webContents.on('did-finish-load', async () => { try { const {level} = JSON.parse(await fs.readFile(zoomFile(), 'utf8')); if (Number.isFinite(level)) window.webContents.setZoomLevel(Math.max(-3, Math.min(4, level))); } catch {} });
@@ -319,7 +324,7 @@ else {
       channels: () => gateways.channels(),
       state: () => gateways.state(),
       save: input => gateways.save(input && typeof input === 'object' ? {account: input.account, workspace: input.workspace, channels: input.channels} : {}),
-      start: () => gateways.start(),
+      start: () => { if (policy?.disabled('gateways')) throw new Error("Your administrator's machine policy turns gateways off."); return gateways.start(); },
       stop: () => gateways.stop(),
       pairing: () => gateways.pairing(),
       approve: input => gateways.approve(input),
@@ -527,6 +532,71 @@ else {
       history: id => remoteRuns.history(String(id || '')),
     };
     for (const [name, fn] of Object.entries(runCalls)) register(`desktop:remoteruns:${name}`, fn);
+    // Machine policy (an administrator's policy.json), desktop extensions and
+    // OpenTelemetry export.
+    policy = loadPolicy({allowEnvOverride: !app.isPackaged, log: message => console.warn('policy:', message)});
+    hub.setMachinePolicy(policy);
+    const sendHub = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); };
+    extensions = new ExtensionHost({userDir: path.join(home, 'extensions'), stateDir: home, hub, policy, workspace, log: message => console.warn('extensions:', message)});
+    protocol.handle('overkill-ext', createProtocolHandler(extensions));
+    for (const name of ['change', 'notify', 'send', 'panel-event']) extensions.on(name, value => sendHub({type: 'ext_event', name, value}));
+    extensions.on('notify', value => { if (Notification.isSupported()) new Notification({title: value.extension, body: value.text, silent: true}).show(); });
+    extensions.load().catch(error => console.error('extensions:', error.message));
+    const extCalls = {
+      status: () => extensions.status(),
+      reload: () => extensions.load().then(() => extensions.status()),
+      enable: name => extensions.enable(String(name || '')).then(() => extensions.status()),
+      disable: name => extensions.disable(String(name || '')).then(() => extensions.status()),
+      trustWorkspace: () => { if (!workspace) throw new Error('Choose a workspace folder first.'); return extensions.trustWorkspace(workspace).then(() => extensions.status()); },
+      untrustWorkspace: () => { if (!workspace) throw new Error('Choose a workspace folder first.'); return extensions.untrustWorkspace(workspace).then(() => extensions.status()); },
+      commands: () => extensions.commands(),
+      run: input => extensions.runCommand(String(input?.id || ''), {session: input?.session, input: input?.input}),
+      slash: () => extensions.slashCommands(),
+      runSlash: input => extensions.runSlash(String(input?.name || ''), {session: input?.session, input: input?.input}),
+      expandSlash: input => ({text: extensions.expandSlash(String(input?.name || '').replace(/^\//, ''), {session: input?.session, input: input?.input}).text}),
+      panels: () => extensions.panels(),
+      panelMessage: input => extensions.handlePanelMessage(String(input?.name || ''), input?.message),
+      openFolder: async () => { const dir = path.join(home, 'extensions'); await fs.mkdir(dir, {recursive: true}); const r = await shell.openPath(dir); if (r) throw new Error(r); return {opened: dir}; },
+    };
+    for (const [name, fn] of Object.entries(extCalls)) register(`desktop:ext:${name}`, fn);
+    register('desktop:policy', () => policy.summary());
+    // Telemetry export: endpoint in telemetry.json, header values encrypted (they usually hold API keys).
+    const telemetryFile = path.join(home, 'telemetry.json');
+    const readTelemetry = async () => { try { return JSON.parse(await fs.readFile(telemetryFile, 'utf8')) || {}; } catch { return {}; } };
+    const startTelemetry = async () => {
+      if (otel) { await otel.shutdown({timeoutMs: 3000}).catch(() => {}); otel = null; }
+      const saved = await readTelemetry();
+      if (!saved.enabled || !saved.endpoint || policy.disabled('telemetryExport')) return;
+      const headers = {};
+      for (const [k, v] of Object.entries(saved.headersEnc || {})) { try { headers[k] = safeStorage.decryptString(Buffer.from(v, 'base64')); } catch {} }
+      const cfg = validateTelemetry({endpoint: saved.endpoint, headers, includeContent: policy.effective('telemetryIncludeContent', saved.includeContent === true)});
+      otel = new OtelExporter({...cfg, serviceVersion: app.getVersion()});
+      otel.attach(hub);
+    };
+    startTelemetry().catch(error => console.error('telemetry:', error.message));
+    const telemetryCalls = {
+      get: async () => { const s = await readTelemetry(); return {enabled: s.enabled === true, endpoint: s.endpoint || '', headerNames: Object.keys(s.headersEnc || {}), includeContent: s.includeContent === true, disabledByPolicy: policy.disabled('telemetryExport'), contentLocked: policy.locked('telemetryIncludeContent')}; },
+      save: async input => {
+        if (policy.disabled('telemetryExport')) throw new Error("Your administrator's machine policy turns telemetry export off.");
+        const old = await readTelemetry();
+        const headers = {};
+        for (const line of String(input?.headers || '').split(/\r?\n/)) {
+          const m = /^\s*([^:\s]+)\s*:\s*(.*)$/.exec(line);
+          if (m) headers[m[1]] = m[2].trim();
+          else if (line.trim()) throw new Error(`"${line.trim().slice(0, 40)}" is not a header line (Name: value).`);
+        }
+        const keep = input?.keepHeaders === true && !Object.keys(headers).length;
+        const endpoint = String(input?.endpoint || '').trim();
+        if (input?.enabled === true || endpoint) validateTelemetry({endpoint, headers, includeContent: input?.includeContent === true});
+        if (Object.keys(headers).length && !safeStorage.isEncryptionAvailable()) throw new Error('This computer has no keychain to encrypt the header values with.');
+        const headersEnc = keep ? old.headersEnc || {} : Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, safeStorage.encryptString(v).toString('base64')]));
+        await fs.writeFile(telemetryFile, JSON.stringify({enabled: input?.enabled === true, endpoint, includeContent: input?.includeContent === true, headersEnc}, null, 2), {mode: 0o600});
+        await startTelemetry();
+        return telemetryCalls.get();
+      },
+      stats: () => (otel ? otel.stats() : null),
+    };
+    for (const [name, fn] of Object.entries(telemetryCalls)) register(`desktop:telemetry:${name}`, fn);
     // Voice: Windows speech recognition (wake word + dictation) and spoken replies.
     voice = new Voice();
     voice.on('event', event => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'voice', event}); });
@@ -602,7 +672,12 @@ else {
     });
     register('desktop:workspace', async () => {
       const selection = await dialog.showOpenDialog(window, {title: 'Choose workspace', properties: ['openDirectory', 'createDirectory']});
-      if (!selection.canceled) workspace = await fs.realpath(selection.filePaths[0]);
+      if (!selection.canceled) {
+        const chosen = await fs.realpath(selection.filePaths[0]);
+        if (policy && !policy.workspaceAllowed(chosen)) throw new Error("Your administrator's machine policy does not allow agents in that folder.");
+        workspace = chosen;
+        extensions?.setWorkspace(workspace).catch(error => console.error('extensions:', error.message));
+      }
       return workspace;
     });
     register('desktop:sessions', () => backend.call('session.list', {}));
@@ -711,6 +786,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop(); prWatcher?.stop();
-    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(extensions?.dispose()).catch(() => {}), Promise.resolve(otel?.shutdown({timeoutMs: 3000})).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

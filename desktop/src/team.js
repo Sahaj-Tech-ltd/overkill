@@ -649,6 +649,13 @@
       const slash = /^\/([\w-]+)\s*$/.exec(text.trim());
       const local = slash && appCommands(s).find(c => c.name === slash[1]);
       if (local && !s.attachments.length) { textarea.value = ''; local.run(s); return; }
+      // An extension's slash command: the extension fills in its prompt and sends it.
+      const extCall = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text.trim());
+      if (extCall && !s.attachments.length && !appCommands(s).some(c => c.name === extCall[1]) && !savedPrompts.some(p => p.name === extCall[1]) && extSlash.some(c => c.name === extCall[1])) {
+        textarea.value = '';
+        attempt(() => window.overkill.extensions.runSlash({name: extCall[1], session: s.info.id, input: extCall[2] || ''}));
+        return;
+      }
       const savedCall = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text.trim());
       const savedPrompt = savedCall && !appCommands(s).some(c => c.name === savedCall[1]) && savedPrompts.find(p => p.name === savedCall[1]);
       if (savedPrompt) text = expandPrompt(savedPrompt.text, savedCall[2]);
@@ -804,6 +811,10 @@
   }
 
   // ------------------------------------------------------- slash commands --
+  let extSlash = [];
+  const refreshExtSlash = () => window.overkill.extensions.slash().then(list => { extSlash = list; }).catch(() => {});
+  refreshExtSlash();
+  hub.onEvent(event => { if (event.type === 'ext_event' && event.name === 'change') refreshExtSlash(); });
   function closeMenu(s) { if (!s.menu.hidden) { s.menu.hidden = true; s.menu.replaceChildren(); s.textarea.removeAttribute('aria-activedescendant'); } s.menuItems = []; }
   // Overkill's own commands, available for both CLIs. A CLI command of the
   // same name wins (Claude Code runs /compact itself), except where noted.
@@ -831,7 +842,9 @@
     const names = new Set(app.map(c => c.name));
     const saved = savedPrompts.filter(p => !names.has(p.name)).map(p => ({name: p.name, description: p.description || p.text.split('\n')[0].slice(0, 120), hint: p.text.includes('$ARGUMENTS') ? '<arguments>' : '', saved: true}));
     for (const p of saved) names.add(p.name);
-    return app.concat(saved, (s.options?.choices?.commands || []).filter(c => !names.has(c.name)));
+    const ext = extSlash.filter(c => !names.has(c.name)).map(c => ({name: c.name, description: `${c.description} · ${c.extension}`, hint: ''}));
+    for (const c of ext) names.add(c.name);
+    return app.concat(saved, ext, (s.options?.choices?.commands || []).filter(c => !names.has(c.name)));
   }
   function updateMenu(s) {
     const caret = s.textarea.selectionStart ?? s.textarea.value.length;
@@ -1763,6 +1776,100 @@
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
   });
 
+  // ---------------------------------------------------------- extensions --
+  const deskExtApi = window.overkill.extensions;
+  let deskExtBack = null;
+  const deskExtFrames = new Map(); // extension name -> iframe (a panel's name comes from its frame, never its messages)
+  const deskExtError = m => { $('team-extensions-error').textContent = m ? clean(m) : ''; $('team-extensions-error').hidden = !m; };
+  async function paintDeskExt() {
+    const st = await deskExtApi.status();
+    const pol = await window.overkill.policy().catch(() => null);
+    $('team-extensions-policy').hidden = !pol?.active; $('team-extensions-policy').textContent = pol?.active ? `Machine policy: ${pol.restrictions.join(' · ')}` : '';
+    $('team-extensions-trust').textContent = st.workspaceTrusted ? "Stop trusting this workspace's extensions" : "Trust this workspace's extensions";
+    $('team-extensions-trust').disabled = !st.workspace;
+    $('team-extensions-list').replaceChildren(...(st.extensions.length ? st.extensions.map(x => pluginRow({name: x.name, version: x.version, marketplace: x.source, scope: x.status, description: [x.description, x.errors.join(' '), x.permissions.length ? `Permissions: ${x.permissions.join(', ')}` : 'No permissions', x.hasMain && !x.sandboxed && x.status === 'running' ? 'not sandboxed' : ''].filter(Boolean).join(' · ')}, [
+      x.errors.length ? '' : btn(x.enabled ? 'Turn off' : 'Turn on', () => deskExtAct(async () => {
+        if (!x.enabled && !window.confirm(`Turn on ${x.name}? It asks for: ${x.permissions.join(', ') || 'no permissions'}.`)) return;
+        await (x.enabled ? deskExtApi.disable(x.name) : deskExtApi.enable(x.name));
+      })),
+    ].filter(Boolean))) : [el('li', {class: 'plugin-empty', text: st.blocked ? 'Extensions are turned off by the machine policy.' : 'No extensions yet. Put one in the extensions folder, then Reload.'})]));
+    const cmds = await deskExtApi.commands();
+    $('team-extensions-commands').replaceChildren(...(cmds.length ? cmds.map(c => pluginRow({name: c.title, marketplace: c.extension, description: c.needsSession ? 'Sends a prompt to the selected session' : 'Runs in the extension'}, [btn('Run', () => deskExtAct(async () => {
+      const r = await deskExtApi.run({id: c.id, session: current || undefined});
+      announce(r.sent ? `Sent to the session: ${r.text.slice(0, 80)}` : `Done${r.result !== undefined && r.result !== null ? `: ${JSON.stringify(r.result).slice(0, 120)}` : '.'}`);
+    }))])) : [el('li', {class: 'plugin-empty', text: 'No commands.'})]));
+    const panels = await deskExtApi.panels();
+    const keep = new Set(panels.map(p => p.url));
+    for (const [name, frame] of deskExtFrames) if (!keep.has(frame.src)) { frame.closest('.ext-panel')?.remove(); deskExtFrames.delete(name); }
+    for (const p of panels) {
+      if ([...deskExtFrames.values()].some(f => f.src === p.url)) continue;
+      const frame = el('iframe', {sandbox: 'allow-scripts', src: p.url, title: `${p.title} (${p.extension})`, class: 'ext-frame'});
+      deskExtFrames.set(p.extension, frame);
+      $('team-extensions-panels').append(el('section', {class: 'ext-panel'}, el('h4', {text: `${p.title} · ${p.extension}`}), frame));
+    }
+    if (!panels.length) $('team-extensions-panels').replaceChildren(el('p', {class: 'plugin-empty', text: 'No panels.'}));
+    else $('team-extensions-panels').querySelector(':scope > p.plugin-empty')?.remove();
+  }
+  async function deskExtAct(fn) { try { deskExtError(''); await fn(); await paintDeskExt(); } catch (error) { deskExtError(error); } }
+  window.addEventListener('message', async event => {
+    for (const [name, frame] of deskExtFrames) {
+      if (event.source !== frame.contentWindow) continue;
+      const reply = await deskExtApi.panelMessage({name, message: event.data}).catch(error => ({type: 'overkill:response', id: event.data?.id ?? null, error: {code: -32603, message: String(error.message || error)}}));
+      frame.contentWindow?.postMessage(reply, '*');
+      return;
+    }
+  });
+  hub.onEvent(event => {
+    if (event.type !== 'ext_event') return;
+    if (event.name === 'panel-event') { const frame = deskExtFrames.get(event.value.extension); frame?.contentWindow?.postMessage({type: 'overkill:event', event: event.value.event}, '*'); }
+    else if (event.name === 'send') announce(`${event.value.extension} sent a message to a session.`);
+    else if (event.name === 'change' && $('team-extensions').open) paintDeskExt().catch(() => {});
+  });
+  async function openDeskExt() {
+    deskExtBack = document.activeElement; deskExtError('');
+    $('team-extensions').showModal();
+    try { await paintDeskExt(); } catch (error) { deskExtError(error); }
+    $('team-extensions-reload').focus();
+  }
+  const closeDeskExt = () => { $('team-extensions').close(); (deskExtBack?.isConnected ? deskExtBack : $('team-panels')).focus(); };
+  $('team-extensions-close').addEventListener('click', closeDeskExt);
+  $('team-extensions').addEventListener('cancel', event => { event.preventDefault(); closeDeskExt(); });
+  $('team-extensions-reload').addEventListener('click', () => deskExtAct(() => deskExtApi.reload()));
+  $('team-extensions-folder').addEventListener('click', () => deskExtAct(() => deskExtApi.openFolder()));
+  $('team-extensions-trust').addEventListener('click', () => deskExtAct(async () => {
+    const st = await deskExtApi.status();
+    if (st.workspaceTrusted) await deskExtApi.untrustWorkspace();
+    else if (window.confirm('Trust the extensions in this workspace? Code in .overkill/extensions will run (sandboxed) when you turn each one on.')) await deskExtApi.trustWorkspace();
+  }));
+
+  // ---------------------------------------------------------- telemetry --
+  let telBack = null;
+  const telError = m => { $('team-telemetry-error').textContent = m ? clean(m) : ''; $('team-telemetry-error').hidden = !m; };
+  async function paintTelemetry() {
+    const t = await window.overkill.telemetry.get();
+    $('team-telemetry-enabled').checked = t.enabled; $('team-telemetry-endpoint').value = t.endpoint; $('team-telemetry-content').checked = t.includeContent;
+    $('team-telemetry-content').disabled = t.contentLocked;
+    $('team-telemetry-headers').value = ''; $('team-telemetry-headers').placeholder = t.headerNames.length ? `Saved: ${t.headerNames.join(', ')} (leave empty to keep)` : 'x-honeycomb-team: your-key (one per line; kept encrypted)';
+    $('team-telemetry-policy').hidden = !t.disabledByPolicy; $('team-telemetry-policy').textContent = t.disabledByPolicy ? "Your administrator's machine policy turns telemetry export off." : '';
+    $('team-telemetry-form').querySelector('button[type=submit]').disabled = t.disabledByPolicy;
+    const stats = await window.overkill.telemetry.stats();
+    $('team-telemetry-status').textContent = stats ? `Exporting. Sent ${stats.sentSpans ?? stats.spans ?? 0} spans${stats.lastError ? `; last error: ${stats.lastError}` : ''}.` : t.enabled ? 'Not exporting.' : '';
+  }
+  async function openTelemetry() {
+    telBack = document.activeElement; telError('');
+    $('team-telemetry').showModal();
+    try { await paintTelemetry(); } catch (error) { telError(error); }
+    $('team-telemetry-enabled').focus();
+  }
+  const closeTelemetry = () => { $('team-telemetry').close(); (telBack?.isConnected ? telBack : $('team-panels')).focus(); };
+  $('team-telemetry-close').addEventListener('click', closeTelemetry);
+  $('team-telemetry').addEventListener('cancel', event => { event.preventDefault(); closeTelemetry(); });
+  $('team-telemetry-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { telError(''); await window.overkill.telemetry.save({enabled: $('team-telemetry-enabled').checked, endpoint: $('team-telemetry-endpoint').value, headers: $('team-telemetry-headers').value, keepHeaders: true, includeContent: $('team-telemetry-content').checked}); await paintTelemetry(); announce('Saved.'); }
+    catch (error) { telError(error); }
+  });
+
   // --------------------------------------------------------- remote runs --
   const remoteRunsApi = window.overkill.remoteRuns;
   let remoteBack = null, remoteList = [];
@@ -2360,6 +2467,8 @@
     add('Panels', 'Dev server check: console errors and failed requests after changes', () => openDevCheck());
     add('Panels', 'Security scan: secrets, rules and dependency audits, plus a security red-team', () => openSecurity());
     add('Panels', 'Remote runs: keep an agent going on SSH or a cloud sandbox while this PC is off', () => openRemoteRuns());
+    add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
+    add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');

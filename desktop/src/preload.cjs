@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:hub-event', listener);
       return () => ipcRenderer.removeListener('desktop:hub-event', listener);
     }]]))),
+  extensions: Object.freeze(Object.fromEntries(['status', 'reload', 'enable', 'disable', 'trustWorkspace', 'untrustWorkspace', 'commands', 'run', 'slash', 'runSlash', 'expandSlash', 'panels', 'panelMessage', 'openFolder'].map(name => [name, input => ipcRenderer.invoke(`desktop:ext:${name}`, input)]))),
+  policy: () => ipcRenderer.invoke('desktop:policy'),
+  telemetry: Object.freeze(Object.fromEntries(['get', 'save', 'stats'].map(name => [name, input => ipcRenderer.invoke(`desktop:telemetry:${name}`, input)]))),
   remoteRuns: Object.freeze(Object.fromEntries(['list', 'targets', 'saveTarget', 'removeTarget', 'start', 'continue', 'stop', 'remove', 'history'].map(name => [name, input => ipcRenderer.invoke(`desktop:remoteruns:${name}`, input)]))),
   devCheck: Object.freeze(Object.fromEntries(['get', 'set', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:devcheck:${name}`, input)]))),
   prWatch: Object.freeze(Object.fromEntries(['list', 'add', 'update', 'remove', 'poll'].map(name => [name, input => ipcRenderer.invoke(`desktop:prwatch:${name}`, input)]))),

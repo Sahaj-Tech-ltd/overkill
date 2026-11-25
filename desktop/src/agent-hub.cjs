@@ -13,6 +13,7 @@ const crypto = require('node:crypto');
 const {EventEmitter} = require('node:events');
 const trajectories = require('./trajectories.cjs');
 const securityScan = require('./security-scan.cjs');
+const {NO_POLICY} = require('./policy.cjs');
 
 const PROVIDERS = ['claude', 'codex'];
 const ROLES = {claude: ['main', 'sub', 'reviewer'], codex: ['reviewer', 'operator']};
@@ -1023,7 +1024,21 @@ class AgentHub extends EventEmitter {
     this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
     this.overkillTools = true;
+    this.policy = NO_POLICY;
   }
+  // The machine policy an administrator can install (policy.cjs). Pinned
+  // settings take their pinned values now and refuse changes later.
+  setMachinePolicy(policy) {
+    this.policy = policy || NO_POLICY;
+    const p = this.policy;
+    if (p.locked('overkillTools')) this.overkillTools = p.lockedValue('overkillTools');
+    if (p.locked('autoReview')) this.autoReview = p.lockedValue('autoReview');
+    if (p.locked('autoSkills')) this.autoSkills = p.lockedValue('autoSkills');
+    if (p.locked('safetyHooks')) this.safetyHooks = p.lockedValue('safetyHooks');
+    this.policyCache = null;
+    return p.summary();
+  }
+  refuseLocked(setting, value) { if (this.policy.locked(setting) && this.policy.lockedValue(setting) !== value) throw new Error("This setting is locked by your administrator's machine policy."); }
   // Overkill's own tools (memory, alarms, playbooks, canvas, TTS, gateways…) for every session.
   toolsServer(account, workspace, bot = null) {
     if (!this.overkillTools || !this.overkillExecutable || !isFile(this.overkillExecutable)) return null;
@@ -1031,7 +1046,7 @@ class AgentHub extends EventEmitter {
     if (this.overkillEnv && Object.keys(this.overkillEnv).length) server.env = {...this.overkillEnv};
     return server;
   }
-  setOverkillTools(on) { this.overkillTools = on !== false; return {overkillTools: this.overkillTools}; }
+  setOverkillTools(on) { this.refuseLocked('overkillTools', on !== false); this.overkillTools = on !== false; return {overkillTools: this.overkillTools}; }
   event(value) { this.emit('event', value); }
   roles() { return {providers: PROVIDERS, roles: ROLES, labels: ROLE_LABELS}; }
   async accounts() {
@@ -1045,6 +1060,7 @@ class AgentHub extends EventEmitter {
   }
   async addAccount(input) {
     if (!input || typeof input !== 'object') throw new Error('Invalid account.');
+    if (!this.policy.allows('provider', String(input.provider || ''))) throw new Error(`Your administrator's machine policy does not allow ${input.provider === 'codex' ? 'Codex' : 'Claude Code'} accounts on this computer.`);
     return this.store.add({name: input.name, provider: input.provider, role: input.role, useExistingLogin: input.useExistingLogin === true});
   }
   setRole(input) { return this.store.setRole(input?.name, input?.role); }
@@ -1160,6 +1176,10 @@ class AgentHub extends EventEmitter {
     const bot = input?.bot ? await this.getBot(input.bot) : null;
     if (bot && bot.account !== name) throw new Error(`${bot.name} runs on ${bot.account}.`);
     const runtime = input?.runtime ? await this.getRuntime(input.runtime) : null;
+    if (!this.policy.allows('provider', account.provider)) throw new Error(`Your administrator's machine policy does not allow ${account.provider === 'codex' ? 'Codex' : 'Claude Code'} sessions on this computer.`);
+    if (!input?.inheritWorktree && !this.policy.workspaceAllowed(workspace)) throw new Error("Your administrator's machine policy does not allow agents in this folder.");
+    if (!this.policy.allows('runtime', runtime ? {name: runtime.name, type: runtime.type} : 'local')) throw new Error(`Your administrator's machine policy does not allow ${runtime ? `the ${runtime.name} runtime` : 'sessions on this computer'}.`);
+    if (input?.worktree === true && this.policy.lockedValue('worktrees') === false) throw new Error("Your administrator's machine policy turns worktrees off.");
     if (runtime && input?.worktree === true) throw new Error('Worktrees run on this computer; pick one or the other.');
     if (input?.worktree === true && !input.resumeId) {
       if (!this.worktrees) throw new Error('Worktrees are not available.');
@@ -1178,6 +1198,9 @@ class AgentHub extends EventEmitter {
       if (prompt) options.systemPrompt = prompt;
       if (Object.keys(servers).length) options.mcpConfig = await this.writeMcpConfig(`${account.name}-${Date.now().toString(36)}`, servers);
       if (!runtime) options.hookSettings = await this.hookSettingsFile();
+      // Safety hooks run on this computer; a policy that forces them cannot allow remote runtimes.
+      else if (this.policy.rules.forceSafetyHooks) throw new Error("Your administrator's machine policy requires safety hooks, which only run on this computer. Start the session without a runtime.");
+      if (this.policy.locked('permissionMode')) options.permissionMode = this.policy.lockedValue('permissionMode');
       session = new ClaudeSession(account, options);
     } else {
       const tools = runtime ? null : this.toolsServer(account, workspace, bot);
@@ -1479,11 +1502,11 @@ class AgentHub extends EventEmitter {
   // Overkill's safety checks as Claude Code hooks: before a tool runs, risky
   // commands need your approval and protected paths are refused; after it runs,
   // prompt injections in its output are flagged and edited files are syntax-checked.
-  setSafetyHooks(on) { this.safetyHooks = on !== false; return {safetyHooks: this.safetyHooks}; }
+  setSafetyHooks(on) { this.refuseLocked('safetyHooks', on !== false); this.safetyHooks = on !== false; return {safetyHooks: this.safetyHooks}; }
   // Runs `overkill hook <event>` with Claude Code's hook JSON on stdin; null when it has no opinion.
   // Codex sessions use it directly: Codex only runs hooks a person has trusted in its own CLI.
   runHook(event, payload) {
-    if (this.safetyHooks === false) return Promise.resolve(null);
+    if (this.policy.effective('safetyHooks', this.safetyHooks !== false) === false) return Promise.resolve(null);
     if (this.hookRunner) return Promise.resolve(this.hookRunner(event, payload));
     if (!this.overkillExecutable || !isFile(this.overkillExecutable)) return Promise.resolve(null);
     return new Promise(resolve => {
@@ -1499,7 +1522,7 @@ class AgentHub extends EventEmitter {
     });
   }
   async hookSettingsFile() {
-    if (this.safetyHooks === false || !this.overkillExecutable || !isFile(this.overkillExecutable)) return '';
+    if (this.policy.effective('safetyHooks', this.safetyHooks !== false) === false || !this.overkillExecutable || !isFile(this.overkillExecutable)) return '';
     // Claude Code runs hook commands through a shell (Git Bash on Windows): quote the path, forward slashes.
     const exe = `"${this.overkillExecutable.replace(/\\/g, '/').replace(/"/g, '\\"')}"`;
     // Only the tools each check looks at, so other calls pay nothing (each hook run costs ~0.2 s).
@@ -1685,7 +1708,9 @@ class AgentHub extends EventEmitter {
   configure(input) {
     const pick = {};
     for (const key of ['model', 'effort', 'mode']) if (input?.[key] !== undefined) pick[key] = String(input[key]).slice(0, 200);
-    return this.session(input?.session).configure(pick);
+    const s = this.session(input?.session);
+    if (pick.mode !== undefined && s.account.provider === 'claude' && this.policy.locked('permissionMode') && pick.mode !== this.policy.lockedValue('permissionMode')) throw new Error(`Your administrator's machine policy keeps the permission mode at ${this.policy.lockedValue('permissionMode')}.`);
+    return s.configure(pick);
   }
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
   answer(input) { this.session(input?.session).answer(String(input?.requestId || ''), input?.dismiss === true ? null : input?.answers); return {answered: true}; }
@@ -1792,11 +1817,12 @@ class AgentHub extends EventEmitter {
     this.event({type: 'notice', text: `Saved skill ${name} for ${input?.scope === 'workspace' ? 'this workspace' : 'every account'}.`});
     return {written};
   }
-  setAutoSkills(on) { this.autoSkills = on === true; return {autoSkills: this.autoSkills}; }
+  setAutoSkills(on) { this.refuseLocked('autoSkills', on === true); this.autoSkills = on === true; return {autoSkills: this.autoSkills}; }
   // --------------------------------------------------------- auto-resume --
   // When an account hits its usage limit and no failover account takes over,
   // wait for the limit window to reset, then tell the same session to carry on.
   async setAutoResume(on) {
+    this.refuseLocked('autoResume', on !== false);
     const p = await this.policies();
     p.autoResume = on !== false;
     if (!p.autoResume) for (const s of this.sessions.values()) this.clearResume(s, 'auto-resume was turned off');
@@ -1947,6 +1973,9 @@ class AgentHub extends EventEmitter {
     if (this.policyCache) return this.policyCache;
     try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}, autoResume: d?.autoResume !== false}; }
     catch { this.policyCache = {accounts: {}, autoResume: true}; }
+    this.policyCache.autoResume = this.policy.effective('autoResume', this.policyCache.autoResume);
+    const machine = this.policy.summary();
+    this.policyCache.machine = machine.active ? {restrictions: machine.restrictions, banner: machine.banner, locked: Object.keys(this.policy.rules.lockedSettings || {})} : null;
     return this.policyCache;
   }
   async setPolicy(input) {
@@ -1977,15 +2006,21 @@ class AgentHub extends EventEmitter {
     const row = (await this.readLedger())[`${day}|${name}`] || {};
     return {costUsd: row.costUsd || 0, tokens: (row.input || 0) + (row.output || 0)};
   }
+  // The person's own daily caps, with the machine policy's dollar cap applied on top.
+  async accountCaps(name) {
+    const own = (await this.policies()).accounts[name] || {};
+    const dailyUsd = this.policy.cap('dailyUsd', own.dailyUsd);
+    return dailyUsd === undefined && own.dailyTokens === undefined ? null : {...own, dailyUsd};
+  }
   async checkCap(account) {
-    const policy = (await this.policies()).accounts[account.name];
+    const policy = await this.accountCaps(account.name);
     if (!policy || (policy.dailyUsd === undefined && policy.dailyTokens === undefined)) return;
     const spent = await this.todaySpend(account.name);
     if (policy.dailyUsd !== undefined && spent.costUsd >= policy.dailyUsd) throw new Error(`${account.name} reached its daily spending cap of $${policy.dailyUsd.toFixed(2)} ($${spent.costUsd.toFixed(2)} today). Raise the cap in Usage, or use another account.`);
     if (policy.dailyTokens !== undefined && spent.tokens >= policy.dailyTokens) throw new Error(`${account.name} reached its daily cap of ${policy.dailyTokens.toLocaleString()} tokens. Raise the cap in Usage, or use another account.`);
   }
   async warnCap(session) {
-    const policy = (await this.policies()).accounts[session.account.name];
+    const policy = await this.accountCaps(session.account.name);
     if (!policy) return;
     const spent = await this.todaySpend(session.account.name), day = new Date().toISOString().slice(0, 10);
     const ratio = Math.max(policy.dailyUsd ? spent.costUsd / policy.dailyUsd : 0, policy.dailyTokens ? spent.tokens / policy.dailyTokens : 0);
@@ -2214,7 +2249,7 @@ class AgentHub extends EventEmitter {
     this.logins.clear();
     return Promise.all(closing);
   }
-  setAutoReview(value) { this.autoReview = value === true; this.reviewRounds = 0; return {autoReview: this.autoReview}; }
+  setAutoReview(value) { this.refuseLocked('autoReview', value === true); this.autoReview = value === true; this.reviewRounds = 0; return {autoReview: this.autoReview}; }
 
   // Review: hand the lead's work to a Codex (or Claude) reviewer session.
   async review(input) {
@@ -2267,8 +2302,9 @@ class AgentHub extends EventEmitter {
     return {usd: s.limits?.usd ?? null, toolCalls: s.limits?.toolCalls ?? null, spentUsd: Math.round((s.spentUsd || 0) * 10000) / 10000, toolCallsUsed: s.toolCallsUsed || 0};
   }
   overSessionLimit(s) {
-    const l = s.limits;
-    if (!l) return '';
+    const machineUsd = this.policy.cap('sessionUsd', s.limits?.usd ?? undefined);
+    const l = {usd: machineUsd === undefined ? null : machineUsd, toolCalls: s.limits?.toolCalls ?? null};
+    if (l.usd === null && l.toolCalls === null) return '';
     if (l.usd !== null && (s.spentUsd || 0) >= l.usd) return `This session reached its budget of $${l.usd.toFixed(2)} ($${(s.spentUsd || 0).toFixed(2)} spent).`;
     if (l.toolCalls !== null && (s.toolCallsUsed || 0) >= l.toolCalls) return `This session reached its limit of ${l.toolCalls} tool call${l.toolCalls === 1 ? '' : 's'}.`;
     return '';

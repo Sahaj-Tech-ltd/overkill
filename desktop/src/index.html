@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src data:; frame-src overkill-ext:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Overkill</title>
   <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css">
   <script src="contract-editor.js" defer></script>
@@ -283,6 +283,34 @@
     <p id="team-bestof-status" class="dialog-help" role="status"></p>
     <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-extensions" class="wide-dialog" aria-labelledby="team-extensions-title">
+    <h2 id="team-extensions-title">Desktop extensions</h2>
+    <p class="dialog-help">An extension is a folder with extension.json in the app's extensions folder, or in this workspace's .overkill/extensions once you trust the workspace. It can add commands, slash commands and panels. Its code runs in its own sandboxed process with only the permissions it lists.</p>
+    <p id="team-extensions-policy" class="dialog-help" hidden></p>
+    <div class="dialog-actions"><button id="team-extensions-folder" type="button">Open extensions folder</button><button id="team-extensions-reload" type="button">Reload</button><button id="team-extensions-trust" type="button">Trust this workspace's extensions</button><span class="spacer"></span></div>
+    <p id="team-extensions-error" class="dialog-error" role="alert" hidden></p>
+    <ul id="team-extensions-list" class="plugin-list"></ul>
+    <h3>Commands</h3>
+    <ul id="team-extensions-commands" class="plugin-list"></ul>
+    <h3>Panels</h3>
+    <div id="team-extensions-panels" class="ext-panels"></div>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-extensions-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-telemetry" class="wide-dialog" aria-labelledby="team-telemetry-title">
+    <h2 id="team-telemetry-title">Telemetry export (OpenTelemetry)</h2>
+    <p class="dialog-help">Sends a span per turn and per tool call, plus turn, cost and token metrics, to your own OTLP/HTTP collector (Grafana, Honeycomb, Datadog, a local collector). Prompts and answers are left out unless you include them.</p>
+    <p id="team-telemetry-policy" class="dialog-help" hidden></p>
+    <form id="team-telemetry-form" class="schedule-grid">
+      <span></span><label class="gw-bool"><input id="team-telemetry-enabled" type="checkbox"> Export telemetry</label>
+      <label for="team-telemetry-endpoint">OTLP endpoint</label><input id="team-telemetry-endpoint" type="text" placeholder="http://localhost:4318" maxlength="500">
+      <label for="team-telemetry-headers">Headers</label><textarea id="team-telemetry-headers" rows="3" placeholder="x-honeycomb-team: your-key (one per line; kept encrypted)"></textarea>
+      <span></span><label class="gw-bool"><input id="team-telemetry-content" type="checkbox"> Include prompts, answers and tool output</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Save</button></div>
+    </form>
+    <p id="team-telemetry-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-telemetry-status" class="dialog-help" role="status"></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-telemetry-close" type="button">Close</button></div>
   </dialog>
   <dialog id="team-remoteruns" class="wide-dialog" aria-labelledby="team-remoteruns-title">
     <h2 id="team-remoteruns-title">Remote runs</h2>

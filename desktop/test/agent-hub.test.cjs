@@ -1151,3 +1151,27 @@ test('security scan hands findings to a reviewer for a security red-team', async
   const sent = await waitFor(sessionEvent('message', e => e.session === r.reviewer.session && e.role === 'user'), 'security prompt');
   assert.match(sent.event.text, /security review[\s\S]*gitleaks generic: a\.env:1/);
 });
+
+test('machine policy: providers, workspaces, locked settings and caps are enforced by the hub', async t => {
+  const {Policy, validate} = require('../src/policy.cjs');
+  const {hub, workspace} = setup(t);
+  const v = validate({allowedProviders: ['claude'], allowedWorkspaces: [workspace.split(path.sep).join('/') + '/**', workspace.split(path.sep).join('/')], maxSessionUsd: 1, maxDailyUsdPerAccount: 2, lockedSettings: {autoResume: false, safetyHooks: true, permissionMode: 'acceptEdits'}});
+  const summary = hub.setMachinePolicy(new Policy({file: 'policy.json', present: true, ...v}));
+  assert.ok(summary.active);
+  await assert.rejects(hub.addAccount({name: 'cx', provider: 'codex', role: 'reviewer'}), /does not allow Codex/);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await assert.rejects(hub.setAutoResume(true), /locked by your administrator/);
+  assert.throws(() => hub.setSafetyHooks(false), /locked by your administrator/);
+  assert.equal((await hub.policies()).autoResume, false);
+  assert.ok((await hub.policies()).machine.restrictions.some(r => /Spend cap per session: \$1\.00/.test(r)));
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-other-'));
+  t.after(() => fs.rmSync(other, {recursive: true, force: true}));
+  await assert.rejects(hub.startSession({name: 'lead', workspace: other}), /does not allow agents in this folder/);
+  const s = await hub.startSession({name: 'lead', workspace});
+  const session = hub.session(s.id);
+  assert.equal(session.permissionMode, 'acceptEdits', 'the locked permission mode is used');
+  assert.throws(() => hub.configure({session: s.id, mode: 'bypassPermissions'}), /keeps the permission mode at acceptEdits/);
+  session.spentUsd = 1.5;
+  assert.match(hub.overSessionLimit(session), /budget of \$1\.00/, 'the machine session cap applies with no limit of your own');
+  assert.equal((await hub.accountCaps('lead')).dailyUsd, 2);
+});

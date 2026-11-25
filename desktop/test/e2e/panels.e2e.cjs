@@ -291,3 +291,57 @@ test('remote runs: cloud sandbox targets are saved with the key encrypted; a run
   await page.evaluate(() => window.overkill.remoteRuns.removeTarget('sandbox'));
   assert.deepEqual(errors, []);
 });
+
+test('desktop extensions run sandboxed with a working panel; machine policy shows and blocks gateways; telemetry headers are encrypted', {timeout: 300000}, async t => {
+  const policyDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ok-e2e-pol-'));
+  t.after(() => fs.rmSync(policyDir, {recursive: true, force: true}));
+  const policyFile = path.join(policyDir, 'policy.json');
+  fs.writeFileSync(policyFile, JSON.stringify({disableGateways: true, maxSessionUsd: 5}));
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-ext', env: {OVERKILL_POLICY_FILE: policyFile}});
+  fs.cpSync(path.join(__dirname, '..', '..', 'examples', 'extensions', 'standup'), path.join(dirs.data, 'extensions', 'standup'), {recursive: true});
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Desktop extensions');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-extensions[open]').waitFor();
+  await page.locator('#team-extensions-reload').click();
+  await page.locator('#team-extensions-list').getByText('standup', {exact: true}).waitFor({timeout: 30000});
+  assert.match(await page.locator('#team-extensions-policy').innerText(), /Spend cap per session: \$5\.00.*Gateways off/);
+  // Extensions you put in your own folder start on; turning one back on shows its permissions first.
+  await page.locator('#team-extensions-list button', {hasText: 'Turn off'}).click();
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.accept(); });
+  await page.locator('#team-extensions-list button', {hasText: 'Turn on'}).click();
+  await page.locator('#team-extensions-list button', {hasText: 'Turn off'}).waitFor();
+  assert.match(asked, /sessions\.read, notify, storage/);
+  await page.locator('#team-extensions-commands').getByText('Standup: turns finished today').waitFor({timeout: 60000});
+  let state = '';
+  for (let i = 0; i < 60 && state !== 'running'; i++) { state = (await page.evaluate(() => window.overkill.extensions.status())).extensions.find(x => x.name === 'standup')?.status; if (state !== 'running') await new Promise(r => setTimeout(r, 500)); }
+  assert.equal(state, 'running', JSON.stringify((await page.evaluate(() => window.overkill.extensions.status())).extensions));
+  const ran = await page.evaluate(() => window.overkill.extensions.run({id: 'standup.turns'}).catch(e => ({error: e.message})));
+  assert.deepEqual(ran, {result: {count: 0, sessions: 0}}, JSON.stringify(ran));
+  await page.locator('#team-extensions-commands li', {hasText: 'turns finished today'}).locator('button').click();
+  assert.equal(await dialogError(page, 'team-extensions-error'), '');
+  const status = await page.evaluate(() => window.overkill.extensions.status());
+  const ext = status.extensions.find(x => x.name === 'standup');
+  assert.equal(ext.status, 'running');
+  if (!ext.sandboxed) t.diagnostic('the extension process is not sandboxed on this Node/Electron');
+  const panel = page.frameLocator('iframe.ext-frame');
+  await panel.locator('#empty').waitFor({state: 'visible', timeout: 30000});
+  assert.equal(await panel.locator('#error').isVisible(), false, 'the panel reached the app through the bridge');
+  assert.equal(await dialogError(page, 'team-extensions-error'), '');
+  await page.locator('#team-extensions-close').click();
+  await assert.rejects(page.evaluate(() => window.overkill.gateways.start()), /turns gateways off/);
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Telemetry export');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-telemetry[open]').waitFor();
+  await page.locator('#team-telemetry-enabled').check();
+  await page.locator('#team-telemetry-endpoint').fill('http://127.0.0.1:9');
+  await page.locator('#team-telemetry-headers').fill('x-api-key: secret-header-value-123');
+  await page.locator('#team-telemetry-form button[type=submit]').click();
+  await page.locator('#team-telemetry-headers[placeholder*="Saved: x-api-key"]').waitFor();
+  assert.doesNotMatch(fs.readFileSync(path.join(dirs.data, 'telemetry.json'), 'utf8'), /secret-header-value/);
+  assert.equal(await dialogError(page, 'team-telemetry-error'), '');
+  await page.locator('#team-telemetry-close').click();
+  assert.deepEqual(errors, []);
+});
