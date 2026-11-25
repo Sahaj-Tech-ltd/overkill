@@ -1,0 +1,19 @@
+{
+  "name": "standup",
+  "version": "1.0.0",
+  "description": "Ask a session for a standup summary, and count today's finished turns.",
+  "main": "main.js",
+  "permissions": ["sessions.read", "notify", "storage"],
+  "contributes": {
+    "commands": [
+      {"id": "summary", "title": "Standup: summarise this session", "prompt": "Give me a standup summary of the work in this session for {{date}}: done, in progress, blocked. At most 10 short lines."},
+      {"id": "turns", "title": "Standup: turns finished today"}
+    ],
+    "slashCommands": [
+      {"name": "standup", "description": "Standup summary of this session, optionally focused on a topic", "prompt": "Write a short standup summary of this session ({{date}}): done, in progress, blocked. Focus on: {{input}}"}
+    ],
+    "panels": [
+      {"id": "sessions", "title": "Sessions", "html": "panel/index.html"}
+    ]
+  }
+}
