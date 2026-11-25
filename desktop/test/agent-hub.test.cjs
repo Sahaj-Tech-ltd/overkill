@@ -1156,6 +1156,7 @@ test('security scan hands findings to a reviewer for a security red-team', async
   assert.equal(r.reviewer.account, 'rev');
   const sent = await waitFor(sessionEvent('message', e => e.session === r.reviewer.session && e.role === 'user'), 'security prompt');
   assert.match(sent.event.text, /security review[\s\S]*gitleaks generic: a\.env:1/);
+  await waitFor(sessionEvent('turn_end', e => e.session === r.reviewer.session), 'reviewer turn ends', 20000);
 });
 
 test('machine policy: providers, workspaces, locked settings and caps are enforced by the hub', async t => {
