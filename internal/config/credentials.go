@@ -62,6 +62,7 @@ func (c *Config) credentialFields() []credentialField {
 	add("imagegen.openai_key", &c.ImageGen.OpenAIKey, true)
 	add("imagegen.stability_key", &c.ImageGen.StabilityKey, true)
 	add("imagegen.replicate_token", &c.ImageGen.ReplicateToken, true)
+	add("media_gen.fal_key", &c.MediaGen.FalKey, true)
 	add("slack.app_token", &c.Slack.AppToken, true)
 	add("slack.bot_token", &c.Slack.BotToken, true)
 	add("gateways.slack.app_token", &c.Gateways.Slack.AppToken, true)

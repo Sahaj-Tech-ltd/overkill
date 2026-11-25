@@ -131,6 +131,29 @@ type Contract struct {
 	// runs it in a dedicated git worktree (see Manager.SetWorkdirIsolator);
 	// empty shares the parent's workdir.
 	Isolation string `json:"isolation,omitempty"`
+	// MergeBack, with worktree isolation, merges the child's branch into
+	// the parent's current branch when the child completed and the merge
+	// is clean. Otherwise the branch is left for review.
+	MergeBack bool `json:"merge_back,omitempty"`
+	// KeepOnFailure, with worktree isolation, leaves a failed child's
+	// worktree and branch in place instead of deleting them.
+	KeepOnFailure bool `json:"keep_on_failure,omitempty"`
+}
+
+// IsolationReport describes what happened to an isolated child's worktree
+// and branch once it finished.
+type IsolationReport struct {
+	Branch     string   `json:"branch"`
+	Base       string   `json:"base,omitempty"`
+	Head       string   `json:"head,omitempty"`
+	Worktree   string   `json:"worktree,omitempty"` // still on disk when set
+	Files      []string `json:"files,omitempty"`    // "M path (+3 -1)"
+	DiffStat   string   `json:"diff_stat,omitempty"`
+	Merged     bool     `json:"merged"`
+	Conflict   bool     `json:"conflict,omitempty"`
+	BranchKept bool     `json:"branch_kept"`
+	Discarded  bool     `json:"discarded,omitempty"`
+	Note       string   `json:"note,omitempty"`
 }
 
 // IsolationWorktree asks the manager to run the child in its own git worktree.
@@ -253,6 +276,30 @@ func (c *Contract) CheckScope(path string) (allowed bool, reason string) {
 		}
 	}
 	return false, fmt.Sprintf("path %q is outside contract scope", clean)
+}
+
+// CheckScopeUnder is CheckScope for a child running in its own working copy
+// rooted at root (for example an isolated git worktree). Absolute paths
+// inside root are judged by their root-relative form, so scope patterns keep
+// working when the child writes by absolute path; paths that leave root are
+// refused outright. An empty root behaves like CheckScope.
+func (c *Contract) CheckScopeUnder(root, path string) (allowed bool, reason string) {
+	if root == "" {
+		return c.CheckScope(path)
+	}
+	rootClean := filepath.Clean(root)
+	target := path
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(rootClean, target)
+	}
+	rel, err := filepath.Rel(rootClean, filepath.Clean(target))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false, fmt.Sprintf("path %q is outside the isolated working copy", path)
+	}
+	if c == nil {
+		return true, ""
+	}
+	return c.CheckScope(rel)
 }
 
 // normalizeScopePath cleans p and puts it in the slash-separated form that

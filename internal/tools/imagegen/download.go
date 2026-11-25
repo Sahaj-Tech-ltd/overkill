@@ -111,3 +111,25 @@ func downloadImageWithClient(ctx context.Context, address, prefix, ext string, c
 	success = true
 	return name, nil
 }
+
+// PublicDownloadClient returns an HTTP client for fetching provider-returned
+// media URLs: public HTTPS destinations only (checked on every dial, so DNS
+// rebinding to private ranges is refused), no proxies, no redirects. Other
+// generation tools (video, music) share it.
+func PublicDownloadClient(timeout time.Duration) *http.Client {
+	transport := imageDownloadTransport(net.DefaultResolver.LookupNetIP, (&net.Dialer{Timeout: 5 * time.Second}).DialContext)
+	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// ValidatePublicHTTPS rejects URLs PublicDownloadClient must not fetch:
+// non-HTTPS schemes, credentials, non-443 ports and literal private addresses.
+func ValidatePublicHTTPS(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || len(address) > 16384 || (u.Port() != "" && u.Port() != "443") {
+		return fmt.Errorf("download requires public HTTPS on port 443")
+	}
+	if ip, e := netip.ParseAddr(u.Hostname()); e == nil && !publicImageIP(ip) {
+		return fmt.Errorf("protected download address")
+	}
+	return nil
+}

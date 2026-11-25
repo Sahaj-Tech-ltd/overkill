@@ -34,8 +34,9 @@ var toolsMCPCmd = &cobra.Command{
 	Use:   "tools-mcp",
 	Short: "Serve Overkill's agent tools to Claude Code or Codex over MCP (stdio)",
 	Long: `Serves Overkill's own agent tools — memory, alarms, standing orders,
-playbooks, learnings, journal, tags, todos, canvas, text-to-speech, image
-generation, messaging gateways, introspection, skill extraction and more —
+playbooks, learnings, journal, tags, todos, canvas, text-to-speech, image,
+video and music generation, a ranked repo map (repo_map), messaging gateways,
+introspection, skill extraction and more —
 as an MCP server on stdin/stdout, so Claude Code and Codex sessions can use
 them. Shell and file-editing tools are left out: the calling agent has its own.
 

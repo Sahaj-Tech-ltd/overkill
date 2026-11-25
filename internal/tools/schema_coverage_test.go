@@ -19,6 +19,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tags"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/messaging"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
@@ -80,6 +81,8 @@ func fullFactoryDeps(t *testing.T) tools.FactoryDeps {
 		tts.New(config.TTSConfig{}),
 		messaging.New(config.GatewayConfig{}),
 		imagegen.New(config.ImageGenConfig{}),
+		mediagen.NewVideoTool(config.MediaGenConfig{}, cwd),
+		mediagen.NewMusicTool(config.MediaGenConfig{}),
 	)
 	return deps
 }

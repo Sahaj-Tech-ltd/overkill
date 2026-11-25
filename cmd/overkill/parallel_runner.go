@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/worktree"
@@ -22,10 +23,11 @@ import (
 //
 //  1. A contract with Isolation "worktree" acquires a worktree keyed by
 //     contract.ID; its path becomes the child's workdir.
-//  2. When the child reaches a terminal state the worktree is released:
-//     plain release on success so the user can review/merge the branch,
-//     force-remove + drop branch on failure (a half-finished tree isn't
-//     useful). A failed spawn force-releases immediately.
+//  2. When the child reaches a terminal state its work is committed on the
+//     branch and the worktree removed: the branch is kept for review (or
+//     merged back with Contract.MergeBack), a failed child's worktree and
+//     branch are deleted unless Contract.KeepOnFailure. A failed spawn
+//     cleans up immediately.
 //
 // If no worktree.Manager is available (not a git repo), no isolator is
 // installed and isolation requests fail loudly instead of silently
@@ -46,7 +48,14 @@ func newParallelRunner(wt *worktree.Manager, sub *subagent.Manager, fallbackWork
 	return p
 }
 
-// isolate is the subagent.WorkdirIsolator backed by git worktrees.
+// isolate is the subagent.WorkdirIsolator backed by git worktrees. Each
+// child gets its own worktree on its own overkill/delegate/... branch. When
+// it stops, its work is committed on that branch and the outcome (branch,
+// diff summary, merge result) is attached to the FinalReport:
+//   - completed + MergeBack: merged into the current branch if clean,
+//     otherwise the branch is left and the report says why;
+//   - completed: the branch is kept for review;
+//   - failed: worktree and branch are deleted unless KeepOnFailure.
 func (p *parallelRunner) isolate(c *subagent.Contract) (string, func(*subagent.FinalReport, error), error) {
 	if p == nil || p.wt == nil {
 		return "", nil, fmt.Errorf("parallel: worktree isolation unavailable")
@@ -54,22 +63,53 @@ func (p *parallelRunner) isolate(c *subagent.Contract) (string, func(*subagent.F
 	if c == nil || c.ID == "" {
 		return "", nil, fmt.Errorf("parallel: contract id required")
 	}
-	mt, err := p.wt.Acquire(c.ID, worktree.AcquireOptions{LockReason: "subagent " + c.ID})
+	iso, err := p.wt.Isolate(c.ID)
 	if err != nil {
-		return "", nil, fmt.Errorf("parallel: acquire worktree: %w", err)
+		return "", nil, fmt.Errorf("parallel: isolate: %w", err)
 	}
-	contractID := c.ID
+	contractID, goal, merge, keep := c.ID, c.Goal, c.MergeBack, c.KeepOnFailure
 	release := func(report *subagent.FinalReport, runErr error) {
-		opts := worktree.ReleaseOptions{}
-		if runErr != nil || report == nil || report.Status != "completed" {
-			opts.Force = true
-			opts.DeleteBranch = true
+		failed := runErr != nil || report == nil || report.Status != "completed"
+		out, ferr := iso.Finish(context.Background(), worktree.FinishOptions{
+			Message: commitMessage(contractID, goal),
+			Failed:  failed,
+			Merge:   merge,
+			Keep:    keep,
+		})
+		if ferr != nil {
+			log.Printf("parallel: finish %s: %v", contractID, ferr)
 		}
-		if rerr := p.wt.Release(contractID, opts); rerr != nil {
-			log.Printf("parallel: release %s: %v", contractID, rerr)
+		if report != nil && out != nil {
+			report.Isolation = isolationReport(out, ferr)
 		}
 	}
-	return mt.Path, release, nil
+	return iso.Tree.Path, release, nil
+}
+
+func commitMessage(id, goal string) string {
+	goal = strings.TrimSpace(goal)
+	if i := strings.IndexByte(goal, '\n'); i >= 0 {
+		goal = goal[:i]
+	}
+	if len(goal) > 72 {
+		goal = goal[:72]
+	}
+	if goal == "" {
+		return "overkill: delegated task " + id
+	}
+	return "overkill: " + goal + "\n\nDelegated task " + id
+}
+
+// isolationReport converts a worktree outcome to the subagent report shape.
+func isolationReport(out *worktree.Outcome, err error) *subagent.IsolationReport {
+	r := &subagent.IsolationReport{Branch: out.Branch, Base: out.Base, Head: out.Head, Worktree: out.Worktree, DiffStat: out.DiffStat, Merged: out.Merged, Conflict: out.Conflict, BranchKept: out.BranchKept, Discarded: out.Discarded, Note: out.Note}
+	for _, f := range out.Files {
+		r.Files = append(r.Files, fmt.Sprintf("%s %s (+%d -%d)", f.Status, f.Path, f.Added, f.Deleted))
+	}
+	if err != nil {
+		r.Note = strings.TrimPrefix(r.Note+"; error: "+err.Error(), "; ")
+	}
+	return r
 }
 
 // SpawnInWorktree spawns the contract in its own worktree when one is

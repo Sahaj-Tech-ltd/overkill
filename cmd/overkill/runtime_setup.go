@@ -42,6 +42,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tasks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/messaging"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
@@ -355,7 +356,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	// Contracts with isolation:"worktree" run in their own git worktree
 	// (§8.5). No-op outside git repositories.
 	newParallelRunner(resolveWorktreeManager(workspace), subagents.Manager, workspace)
-	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen))
+	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen), mediagen.NewVideoTool(r.cfg.MediaGen, workspace), mediagen.NewMusicTool(r.cfg.MediaGen))
 	completionAuditor, stopAudit := newCompletionAuditor(r.cfg, workspace)
 	sessionExtensions := extensions.NewConfiguredManager(skillRegistry, r.cfg, r.home)
 	sessionExtensions.AddBackend(extensions.NewHooksBackend(hookRegistry))

@@ -106,6 +106,8 @@ type Config struct {
 	Ouroboros      OuroborosConfig   `toml:"ouroboros"`
 	RedTeam        RedTeamConfig     `toml:"red_team"`
 	ImageGen       ImageGenConfig    `toml:"image_gen"`
+	MediaGen       MediaGenConfig    `toml:"media_gen"`
+	Delegate       DelegateConfig    `toml:"delegate"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
@@ -176,6 +178,50 @@ type ImageGenConfig struct {
 	OpenAIKey      string `toml:"openai_key"`      // falls back to OPENAI_API_KEY
 	StabilityKey   string `toml:"stability_key"`   // falls back to STABILITY_API_KEY
 	ReplicateToken string `toml:"replicate_token"` // falls back to REPLICATE_API_TOKEN
+}
+
+// Default fal.ai endpoints for generate_video and generate_music. They are
+// written into new configs by Default and used when [media_gen] leaves a
+// model empty; change them in config.toml, not here, to switch models.
+const (
+	DefaultFalQueueURL          = "https://queue.fal.run"
+	DefaultFalVideoModel        = "fal-ai/kling-video/v3/pro/text-to-video"
+	DefaultFalImageToVideoModel = "fal-ai/kling-video/v3/pro/image-to-video"
+	DefaultFalMusicModel        = "fal-ai/stable-audio-25/text-to-audio"
+	DefaultMediaGenTimeoutSec   = 600
+)
+
+// MediaGenConfig governs video and music generation (generate_video and
+// generate_music) through fal.ai's queue API. The key falls back to FAL_KEY.
+// Input field names differ between fal models, so the duration and image
+// field names are configurable alongside the model ids.
+type MediaGenConfig struct {
+	FalKey            string `toml:"fal_key"`              // falls back to FAL_KEY
+	QueueURL          string `toml:"queue_url"`            // default https://queue.fal.run
+	VideoModel        string `toml:"video_model"`          // text-to-video endpoint id
+	ImageToVideoModel string `toml:"image_to_video_model"` // used when image_path is given
+	MusicModel        string `toml:"music_model"`          // text-to-music endpoint id
+	// VideoDurationField is sent as a string ("5"); default "duration".
+	VideoDurationField string `toml:"video_duration_field"`
+	// ImageField carries the start frame for image-to-video; default "start_image_url".
+	ImageField string `toml:"image_field"`
+	// MusicDurationField is sent as an integer; default "seconds_total".
+	MusicDurationField string `toml:"music_duration_field"`
+	// TimeoutSeconds bounds queue wait plus download; default 600 (10 min).
+	TimeoutSeconds int `toml:"timeout_seconds"`
+	// OutputDir receives generated files; default the system temp directory.
+	OutputDir string `toml:"output_dir"`
+}
+
+// DelegateConfig sets defaults for `overkill delegate`. Flags override them.
+type DelegateConfig struct {
+	// Isolate runs each delegated sub-agent in its own git worktree and branch.
+	Isolate bool `toml:"isolate"`
+	// Merge merges an isolated sub-agent's branch back when it finished
+	// cleanly and the merge has no conflicts.
+	Merge bool `toml:"merge"`
+	// Keep leaves a failed sub-agent's worktree and branch in place.
+	Keep bool `toml:"keep"`
 }
 
 // TTSConfig governs text-to-speech settings for the tts.speak tool.
