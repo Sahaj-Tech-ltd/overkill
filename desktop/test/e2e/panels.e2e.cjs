@@ -378,3 +378,33 @@ test('workflows: built-ins listed, a saved shell workflow runs from the panel an
   await page.locator('#team-workflows-close').click();
   assert.deepEqual(errors, []);
 });
+
+test('IDE bridge: an editor connects with the lock-file token, shares its selection and receives openFile', {timeout: 240000}, async t => {
+  const lockDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ok-e2e-ide-'));
+  t.after(() => fs.rmSync(lockDir, {recursive: true, force: true}));
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-ide', env: {OVERKILL_IDE_LOCK_DIR: lockDir}});
+  let lock = null;
+  for (let i = 0; i < 40 && !lock; i++) { const f = fs.readdirSync(lockDir).find(n => n.endsWith('.json')); if (f) lock = JSON.parse(fs.readFileSync(path.join(lockDir, f), 'utf8')); else await new Promise(r => setTimeout(r, 250)); }
+  assert.ok(lock?.port && lock?.token, 'the app wrote a lock file');
+  await assert.rejects(new Promise((resolve, reject) => { const bad = new WebSocket(`ws://127.0.0.1:${lock.port}/`, ['overkill-ide.v1', 'overkill-token.wrong']); bad.onopen = resolve; bad.onerror = () => reject(new Error('refused')); }), /refused/);
+  const ws = new WebSocket(`ws://127.0.0.1:${lock.port}/`, ['overkill-ide.v1', `overkill-token.${lock.token}`]);
+  const got = [];
+  ws.onmessage = m => got.push(JSON.parse(m.data));
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  t.after(() => ws.close());
+  const file = path.join(dirs.ws, 'app.js');
+  fs.writeFileSync(file, 'const a = 1;\nconst b = 2;\n');
+  ws.send(JSON.stringify({type: 'hello', ide: 'vscode-test', version: '1.0', workspaceFolders: [dirs.ws]}));
+  ws.send(JSON.stringify({type: 'selection', file, range: {start: {line: 1, character: 0}, end: {line: 1, character: 12}}, text: 'const b = 2;', language: 'javascript'}));
+  await page.waitForFunction(async () => (await window.overkill.ide.clients()).length === 1, null, {timeout: 30000, polling: 250});
+  let block = '';
+  for (let i = 0; i < 40 && !block; i++) { block = await page.evaluate(() => window.overkill.ide.context()); if (!block) await new Promise(r => setTimeout(r, 250)); }
+  assert.match(block, /@selection app\.js:2/);
+  assert.match(block, /const b = 2;/);
+  await page.evaluate(p => window.overkill.ide.openFile({path: p, line: 2}), file);
+  for (let i = 0; i < 40 && !got.some(m => m.type === 'openFile'); i++) await new Promise(r => setTimeout(r, 100));
+  const open = got.find(m => m.type === 'openFile');
+  assert.ok(open, JSON.stringify(got));
+  assert.equal(path.resolve(open.path), path.resolve(file));
+  assert.deepEqual(errors, []);
+});

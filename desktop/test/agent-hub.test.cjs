@@ -291,6 +291,12 @@ test('each turn reports its file changes with a diff, and undo restores them', a
   assert.match(diff.text, /^\+two$/m);
   assert.doesNotMatch(diff.text, /new\.txt/);
   assert.ok(!fs.existsSync(path.join(workspace, '.git')), 'the workspace gets no .git of its own');
+  // Before and after text of one file, for the editor's diff view.
+  const f = await hub.changeFile({id: changes.event.changeId, path: 'a.txt'});
+  assert.deepEqual([f.before, f.after.startsWith('one\n'), path.basename(f.path)], ['one\n', true, 'a.txt']);
+  assert.match(f.after, /two/);
+  assert.equal((await hub.changeFile({id: changes.event.changeId, path: 'new.txt'})).before, '', 'a new file had no text before');
+  await assert.rejects(hub.changeFile({id: changes.event.changeId, path: '../outside.txt'}), /Invalid file/);
   // One file alone first.
   const one = await hub.undoChanges({id: changes.event.changeId, path: 'gone.txt'});
   assert.deepEqual(one, {undone: true, restored: 1, path: 'gone.txt', all: false});

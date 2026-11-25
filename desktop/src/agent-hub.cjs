@@ -1676,6 +1676,15 @@ class AgentHub extends EventEmitter {
     if (file !== undefined && (file.length > 4096 || file.includes('\0'))) throw new Error('Invalid file.');
     return this.snapshots.patch(record.workspace, record.before, record.after, file);
   }
+  // A changed file's text before and after a turn, for reviewing it in an editor's diff view.
+  async changeFile(input) {
+    const record = this.change(input?.id);
+    const file = String(input?.path || '');
+    if (!file || file.length > 4096 || file.includes('\0') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) throw new Error('Invalid file.');
+    const full = path.resolve(record.workspace, file);
+    if (!full.startsWith(path.resolve(record.workspace) + path.sep)) throw new Error('Invalid file.');
+    return {workspace: record.workspace, path: full, before: await this.snapshots.show(record.workspace, record.before, file), after: await this.snapshots.show(record.workspace, record.after, file)};
+  }
   async undoChanges(input) {
     const record = this.change(input?.id);
     if (record.undone) throw new Error('These changes were already undone.');

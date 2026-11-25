@@ -1128,6 +1128,16 @@
         f.binary ? el('span', {class: 'change-nums', text: 'binary'}) : el('span', {class: 'change-nums'}, el('span', {class: 'num-add', text: `+${f.added}`}), el('span', {class: 'num-del', text: ` −${f.removed}`})));
       const li = el('li', {'data-path': f.path}, open);
       const undoOne = button('Undo', 'entry-action change-undo', () => undoFile(f.path, li, undoOne), {'aria-label': `Undo the changes to ${f.path}`, title: `Put ${f.path} back the way it was before this turn`});
+      // With VS Code (or a fork) connected: review this file in its diff view, or open it there.
+      if (ideConnected && !f.binary && f.status !== 'deleted') {
+        li.append(button('Review in editor', 'entry-action change-ide', () => attempt(async () => {
+          announce(`Showing ${f.path} in your editor. Accept or reject it there.`);
+          const r = await window.overkill.ide.review({id, path: f.path});
+          if (r.accepted) announce(r.edited ? `Kept ${f.path} with your edits from the editor.` : `Kept the changes to ${f.path}.`);
+          else await undoFile(f.path, li, undoOne);
+        }), {title: `Review ${f.path} in the editor's diff view`}));
+        li.append(button('Open', 'entry-action change-ide', () => attempt(() => window.overkill.ide.openFile({path: `${s.info.workspace.replace(/[\\/]+$/, '')}/${f.path}`})), {title: `Open ${f.path} in the editor`}));
+      }
       li.append(undoOne);
       return li;
     }));
@@ -1873,6 +1883,35 @@
   $('team-workflows-close').addEventListener('click', closeFlows);
   $('team-workflows').addEventListener('cancel', event => { event.preventDefault(); closeFlows(); });
 
+  // ------------------------------------------------------------- IDE --
+  let ideConnected = false;
+  window.overkill.ide.clients().then(list => { ideConnected = list.length > 0; }).catch(() => {});
+  async function insertIdeSelection() {
+    const s = sessions.get(selected);
+    if (!s) { showError('Select a session first.'); return; }
+    const block = await window.overkill.ide.context();
+    if (!block) { showError(ideConnected ? 'Nothing is selected in your editor (or the selection is over 10 minutes old).' : 'No editor is connected. Install the Overkill extension in VS Code, Cursor or Windsurf.'); return; }
+    s.textarea.value = s.textarea.value.trim() ? `${block}\n\n${s.textarea.value}` : `${block}\n\n`;
+    s.textarea.dispatchEvent(new Event('input')); s.textarea.focus();
+  }
+  hub.onEvent(event => {
+    if (event.type !== 'ide') return;
+    if (event.name === 'connected' || event.name === 'disconnected') {
+      const was = ideConnected; ideConnected = (event.value?.clients || []).length > 0;
+      if (was !== ideConnected) announce(ideConnected ? `Editor connected: ${event.value.clients[0].ide || 'VS Code'}.` : 'Editor disconnected.');
+    } else if (event.name === 'ask') {
+      // "Ask Overkill about this" in the editor: fill the composer of the selected session.
+      const a = event.value || {}, s = sessions.get(selected);
+      if (!s) { showError('Select a session in Overkill to ask about code from your editor.'); return; }
+      const where = a.file ? `${a.file}${a.range?.start ? `:${a.range.start.line + 1}-${(a.range.end?.line ?? a.range.start.line) + 1}` : ''}` : '';
+      const code = a.text ? `\n\`\`\`\n${String(a.text).slice(0, 60000)}\n\`\`\`` : '';
+      s.textarea.value = `${a.kind === 'file' ? `About ${where}` : `@selection ${where}${code}`}${a.question ? `\n\n${a.question}` : '\n\n'}`;
+      s.textarea.dispatchEvent(new Event('input'));
+      if (window.overkill.focusWindow) window.overkill.focusWindow();
+      s.textarea.focus();
+    }
+  });
+
   // ---------------------------------------------------------- extensions --
   const deskExtApi = window.overkill.extensions;
   let deskExtBack = null;
@@ -2566,6 +2605,7 @@
     add('Panels', 'Remote runs: keep an agent going on SSH or a cloud sandbox while this PC is off', () => openRemoteRuns());
     add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
     add('Panels', 'Workflows and webhook triggers', () => openFlows());
+    add('This session', 'Insert the selection from VS Code', () => insertIdeSelection());
     add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());

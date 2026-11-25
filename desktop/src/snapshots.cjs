@@ -84,6 +84,11 @@ class Snapshots {
     }
     return out;
   }
+  // One file's text in a snapshot ('' when it did not exist there).
+  async show(workspace, rev, file) {
+    try { return (await this.serial(workspace, () => this.run(workspace, ['show', `${rev}:${file}`], {maxBuffer: 16 * 1024 * 1024}))).toString('utf8'); }
+    catch { return ''; }
+  }
   async patch(workspace, before, after, file) {
     const args = ['diff-tree', '-p', '--no-renames', '--no-color', '--unified=3', before, after];
     if (file) args.push('--', file);

@@ -30,6 +30,7 @@ const {ExtensionHost, createProtocolHandler} = require('./extensions.cjs');
 const {loadPolicy} = require('./policy.cjs');
 const {WorkflowRunner, WorkflowStore} = require('./workflows.cjs');
 const {Triggers} = require('./triggers.cjs');
+const {IdeBridge} = require('./ide-bridge.cjs');
 const {OtelExporter, validateConfig: validateTelemetry} = require('./otel.cjs');
 // Extension panels are served from overkill-ext://<name>/... into sandboxed iframes.
 protocol.registerSchemesAsPrivileged([{scheme: 'overkill-ext', privileges: {standard: true, secure: true}}]);
@@ -48,7 +49,8 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel, workflowRunner, triggers;
+let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel, workflowRunner, triggers, ideBridge;
+let ideFolders = null;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -589,6 +591,30 @@ else {
       rotate: id => triggers.rotateToken(String(id || '')),
     };
     for (const [name, fn] of Object.entries(triggerCalls)) register(`desktop:triggers:${name}`, fn);
+    // IDE bridge: VS Code (and forks) connect over a loopback WebSocket found
+    // through ~/.overkill/ide/<pid>.json. They share the selection, open files
+    // and problems; the app opens files and shows diffs there.
+    ideBridge = new IdeBridge({version: app.getVersion(), ...(process.env.OVERKILL_IDE_LOCK_DIR ? {lockDir: process.env.OVERKILL_IDE_LOCK_DIR} : {})});
+    ideFolders = () => { const set = new Set([workspace, ...[...hub.sessions.values()].filter(s => s.status !== 'closed').map(s => s.workspace)].filter(Boolean)); Promise.resolve().then(() => ideBridge.setWorkspaceFolders([...set])).catch(() => {}); };
+    ideBridge.start().then(() => ideFolders()).catch(error => console.error('ide bridge:', error.message));
+    for (const name of ['connected', 'disconnected', 'ask']) ideBridge.on(name, value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'ide', name, value: name === 'ask' ? value : {clients: ideBridge.clients()}}); });
+    hub.on('event', value => { if (value?.type === 'session_event' && value.event?.kind === 'status' && ['idle', 'closed'].includes(value.event.status)) ideFolders(); });
+    const ideCalls = {
+      clients: () => ideBridge.clients(),
+      context: () => (workspace ? ideBridge.contextBlock(workspace, {maxAgeMs: 10 * 60 * 1000}) : ''),
+      openFile: input => ideBridge.openFile({path: String(input?.path || ''), line: Number.isInteger(input?.line) ? input.line : undefined}),
+      // Review one file a turn changed in the editor's diff view. Accept keeps
+      // it (with any edits made in the diff); the renderer undoes a rejection.
+      review: async input => {
+        const f = await hub.changeFile({id: input?.id, path: input?.path});
+        const current = await fs.readFile(f.path, 'utf8').catch(() => '');
+        const r = await ideBridge.showDiff({path: f.path, original: f.before, proposed: current, title: `${path.basename(f.path)}: before ↔ after this turn`});
+        if (r.accepted && typeof r.text === 'string' && r.text !== current) { await fs.writeFile(f.path, r.text, 'utf8'); return {accepted: true, edited: true}; }
+        return {accepted: r.accepted === true, edited: false};
+      },
+      closeDiffs: () => ideBridge.closeDiffs(),
+    };
+    for (const [name, fn] of Object.entries(ideCalls)) register(`desktop:ide:${name}`, fn);
     // Machine policy (an administrator's policy.json), desktop extensions and
     // OpenTelemetry export.
     policy = loadPolicy({allowEnvOverride: !app.isPackaged, log: message => console.warn('policy:', message)});
@@ -734,6 +760,7 @@ else {
         if (policy && !policy.workspaceAllowed(chosen)) throw new Error("Your administrator's machine policy does not allow agents in that folder.");
         workspace = chosen;
         extensions?.setWorkspace(workspace).catch(error => console.error('extensions:', error.message));
+        ideFolders?.();
       }
       return workspace;
     });
@@ -843,6 +870,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop(); prWatcher?.stop();
-    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(extensions?.dispose()).catch(() => {}), Promise.resolve(workflowRunner?.dispose()).catch(() => {}), Promise.resolve(triggers?.stop()).catch(() => {}), Promise.resolve(otel?.shutdown({timeoutMs: 3000})).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(extensions?.dispose()).catch(() => {}), Promise.resolve(workflowRunner?.dispose()).catch(() => {}), Promise.resolve(triggers?.stop()).catch(() => {}), Promise.resolve(ideBridge?.stop()).catch(() => {}), Promise.resolve(otel?.shutdown({timeoutMs: 3000})).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }
