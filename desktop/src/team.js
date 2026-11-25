@@ -1763,6 +1763,76 @@
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
   });
 
+  // --------------------------------------------------------- remote runs --
+  const remoteRunsApi = window.overkill.remoteRuns;
+  let remoteBack = null, remoteList = [];
+  const remoteError = m => { $('team-remoteruns-error').textContent = m ? clean(m) : ''; $('team-remoteruns-error').hidden = !m; };
+  const REMOTE_MODES = {claude: [['acceptEdits', 'Accept edits'], ['default', 'Ask (stops at the first prompt)'], ['plan', 'Plan only'], ['bypassPermissions', 'Bypass all checks']], codex: [['auto', 'Workspace write'], ['read-only', 'Read only'], ['full', 'No sandbox, no approvals']]};
+  const paintRemoteModes = () => $('team-remoteruns-mode').replaceChildren(...REMOTE_MODES[$('team-remoteruns-provider').value].map(([v, label]) => el('option', {value: v, text: label})));
+  const money = n => `$${(Number(n) || 0).toFixed(n >= 1 ? 2 : 4)}`;
+  function paintRemoteRuns() {
+    $('team-remoteruns-list').replaceChildren(...(remoteList.length ? remoteList.slice().reverse().map(r => {
+      const live = r.status === 'running' || r.status === 'starting';
+      const buttons = [];
+      if (live) buttons.push(btn('Stop', () => remoteAct(() => remoteRunsApi.stop(r.id), 'Stopped.')));
+      else if (r.sessionId) buttons.push(btn('Continue', () => { const text = window.prompt('Next message for this run:'); if (text?.trim()) remoteAct(() => remoteRunsApi.continue({id: r.id, prompt: text}), 'Sent. The run keeps going on the remote.'); }));
+      buttons.push(btn('Transcript', () => remoteAct(async () => {
+        const events = await remoteRunsApi.history(r.id);
+        const pre = $('team-remoteruns-transcript');
+        pre.textContent = events.map(e => e.kind === 'message' ? `> ${e.text}` : e.kind === 'text_final' ? e.text : e.kind === 'tool' ? `  [${e.name}] ${e.input || ''}` : e.kind === 'error' ? `! ${e.message}` : '').filter(Boolean).join('\n\n') || 'No output yet.';
+        pre.hidden = false;
+      })));
+      if (!live) buttons.push(btn('Remove', () => { if (window.confirm(`Remove this run and delete its folder${r.runtimeType === 'ssh' ? ` on ${r.where}` : ' and sandbox'}?`)) remoteAct(() => remoteRunsApi.remove({id: r.id}), 'Removed.'); }));
+      const state = r.needsLogin ? 'needs the CLI signed in on the remote' : r.unreachable ? `can't reach it: ${r.unreachable}` : r.status;
+      return el('li', {class: 'plugin-row', 'data-run': r.id}, el('div', {class: 'plugin-text'}, el('strong', {text: r.prompt}), el('span', {class: 'plugin-meta', text: `${r.provider === 'codex' ? 'Codex' : 'Claude Code'} on ${r.where} · ${state} · ${money(r.costUsd)}`}), r.error ? el('span', {class: 'plugin-desc', text: r.error}) : r.lastAnswer ? el('span', {class: 'plugin-desc', text: r.lastAnswer.slice(0, 400)}) : ''), el('div', {class: 'plugin-actions'}, ...buttons));
+    }) : [el('li', {class: 'plugin-empty', text: 'No remote runs yet.'})]));
+  }
+  async function remoteAct(fn, done) { try { remoteError(''); await fn(); if (done) announce(done); remoteList = await remoteRunsApi.list(); paintRemoteRuns(); } catch (error) { remoteError(error); } }
+  async function paintRemoteTargets() {
+    const targets = await remoteRunsApi.targets();
+    const keep = $('team-remoteruns-target').value;
+    $('team-remoteruns-target').replaceChildren(...(targets.length ? targets.map(t => el('option', {value: t.name, text: `${t.name} (${t.type === 'ssh' ? `SSH ${t.where}` : t.where})`})) : [el('option', {value: '', text: 'Add an SSH runtime or a cloud sandbox first'})]));
+    if (targets.some(t => t.name === keep)) $('team-remoteruns-target').value = keep;
+    const cloud = targets.filter(t => t.type !== 'ssh');
+    $('team-remoteruns-targets').replaceChildren(...(cloud.length ? cloud.map(t => el('li', {class: 'plugin-row'}, el('div', {class: 'plugin-text'}, el('strong', {text: t.name}), el('span', {class: 'plugin-meta', text: t.where})), el('div', {class: 'plugin-actions'}, btn('Remove', () => remoteAct(async () => { await remoteRunsApi.removeTarget(t.name); await paintRemoteTargets(); })))))
+      : [el('li', {class: 'plugin-empty', text: 'No cloud sandboxes saved.'})]));
+  }
+  async function openRemoteRuns() {
+    remoteBack = document.activeElement; remoteError(''); $('team-remoteruns-transcript').hidden = true;
+    paintRemoteModes();
+    $('team-remoteruns').showModal();
+    try { await paintRemoteTargets(); remoteList = await remoteRunsApi.list(); paintRemoteRuns(); } catch (error) { remoteError(error); }
+    $('team-remoteruns-prompt').focus();
+  }
+  const closeRemoteRuns = () => { $('team-remoteruns').close(); (remoteBack?.isConnected ? remoteBack : $('team-panels')).focus(); };
+  $('team-remoteruns-close').addEventListener('click', closeRemoteRuns);
+  $('team-remoteruns').addEventListener('cancel', event => { event.preventDefault(); closeRemoteRuns(); });
+  $('team-remoteruns-provider').addEventListener('change', paintRemoteModes);
+  $('team-remoteruns-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const prompt = $('team-remoteruns-prompt').value.trim();
+    if (!prompt) { remoteError('Write the task first.'); return; }
+    remoteAct(async () => {
+      await remoteRunsApi.start({target: $('team-remoteruns-target').value, provider: $('team-remoteruns-provider').value, permissionMode: $('team-remoteruns-mode').value, model: $('team-remoteruns-model').value.trim(), workspace: $('team-remoteruns-folder').value.trim() || undefined, prompt});
+      $('team-remoteruns-prompt').value = '';
+    }, 'Started. It keeps running on the remote even if you close the app.');
+  });
+  $('team-remoteruns-target-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const type = $('team-cloud-type').value, image = $('team-cloud-image').value.trim();
+    remoteAct(async () => {
+      await remoteRunsApi.saveTarget({name: $('team-cloud-name').value.trim(), type, apiKey: $('team-cloud-key').value, path: $('team-cloud-path').value.trim() || undefined, ...(type === 'e2b' ? {template: image} : image ? {snapshot: image} : {})});
+      $('team-cloud-key').value = ''; await paintRemoteTargets();
+    }, 'Saved. The API key is encrypted on this computer.');
+  });
+  hub.onEvent(event => {
+    if (event.type === 'remoteruns') { remoteList = event.runs || []; if ($('team-remoteruns').open) paintRemoteRuns(); }
+    else if (event.type === 'remoterun_event' && event.event?.kind === 'turn_end') {
+      const r = remoteList.find(x => x.id === event.event.run);
+      announce(`Remote run finished${r ? ` on ${r.where}` : ''}: ${String(event.event.text || event.event.error || '').slice(0, 140)}`);
+    }
+  });
+
   // ------------------------------------------------------- security scan --
   let securityBack = null, lastScan = null;
   const securityError = m => { $('team-security-error').textContent = m ? clean(m) : ''; $('team-security-error').hidden = !m; };
@@ -2289,6 +2359,7 @@
     add('Panels', 'PR agent: fix CI, answer reviews, review new PRs', () => openPrWatch());
     add('Panels', 'Dev server check: console errors and failed requests after changes', () => openDevCheck());
     add('Panels', 'Security scan: secrets, rules and dependency audits, plus a security red-team', () => openSecurity());
+    add('Panels', 'Remote runs: keep an agent going on SSH or a cloud sandbox while this PC is off', () => openRemoteRuns());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');

@@ -25,6 +25,7 @@ const {GitPanel} = require('./git-panel.cjs');
 const {PromptLibrary} = require('./prompts.cjs');
 const {Gateways} = require('./gateways.cjs');
 const {RemoteControl} = require('./remote.cjs');
+const {RemoteRuns, checkTarget, publicRuntime} = require('./remote-runs.cjs');
 const {Voice} = require('./voice.cjs');
 const importer = require('./importer.cjs');
 const {overkillEnv, ToolsPool, runOverkill, lastJSON} = require('./backend-tools.cjs');
@@ -40,7 +41,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon;
+let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -479,6 +480,53 @@ else {
       testPush: () => remote.testPush(),
     };
     for (const [name, fn] of Object.entries(remoteCalls)) register(`desktop:remote:${name}`, fn);
+    // Remote runs: a CLI started detached on an SSH host or a cloud sandbox, so it
+    // keeps going while this computer is off. Cloud targets (Daytona, E2B) keep
+    // their API key encrypted with the OS keychain; runs.json never holds keys.
+    const targetsFile = path.join(home, 'cloud-targets.json');
+    const readTargets = async () => { try { const list = JSON.parse(await fs.readFile(targetsFile, 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; } };
+    const decryptKey = t => { if (!t?.apiKeyEnc) return ''; if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer cannot decrypt saved keys right now.'); return safeStorage.decryptString(Buffer.from(t.apiKeyEnc, 'base64')); };
+    const resolveTarget = async name => {
+      const cloud = (await readTargets()).find(t => t.name === name);
+      if (cloud) { const {apiKeyEnc, ...rest} = cloud; return {...rest, apiKey: decryptKey(cloud)}; }
+      const ssh = (await hub.runtimes()).find(r => r.name === name && r.type === 'ssh');
+      if (ssh) return ssh;
+      throw new Error(`There is no SSH runtime or cloud sandbox called ${name}. Add one first.`);
+    };
+    remoteRuns = new RemoteRuns({file: path.join(home, 'remote-runs.json'), resolveRuntime: async name => { const t = (await readTargets()).find(x => x.name === name); return t ? {apiKey: decryptKey(t)} : null; }});
+    remoteRuns.on('event', event => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'remoterun_event', event}); });
+    remoteRuns.on('change', runs => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'remoteruns', runs}); });
+    remoteRuns.load().catch(error => console.error('remote runs:', error.message));
+    const runCalls = {
+      list: () => remoteRuns.list(),
+      targets: async () => [
+        ...(await hub.runtimes()).filter(r => r.type === 'ssh').map(r => ({name: r.name, type: 'ssh', where: r.host})),
+        ...(await readTargets()).map(t => ({name: t.name, type: t.type, where: t.type === 'e2b' ? `E2B template ${t.template}` : `Daytona${t.snapshot ? ` snapshot ${t.snapshot}` : t.image ? ` image ${t.image}` : ''}`})),
+      ],
+      saveTarget: async input => {
+        const list = await readTargets();
+        const old = list.find(t => t.name === input?.name);
+        const apiKey = String(input?.apiKey || '') || (old ? decryptKey(old) : '');
+        const rt = checkTarget({...(input && typeof input === 'object' ? input : {}), apiKey});
+        if ((await hub.runtimes()).some(r => r.name === rt.name)) throw new Error(`${rt.name} is already the name of a runtime.`);
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer has no keychain to encrypt the API key with, so it is not saved.');
+        const saved = {...publicRuntime(rt), apiKeyEnc: safeStorage.encryptString(rt.apiKey).toString('base64')};
+        const next = [...list.filter(t => t.name !== rt.name), saved].sort((a, b) => a.name.localeCompare(b.name));
+        await fs.writeFile(targetsFile, JSON.stringify(next, null, 2), {mode: 0o600});
+        return runCalls.targets();
+      },
+      removeTarget: async name => {
+        if (remoteRuns.list().some(r => r.runtime === name && ['starting', 'running'].includes(r.status))) throw new Error('A run on this sandbox is still going. Stop it first.');
+        await fs.writeFile(targetsFile, JSON.stringify((await readTargets()).filter(t => t.name !== name), null, 2), {mode: 0o600});
+        return runCalls.targets();
+      },
+      start: async input => remoteRuns.start({runtime: await resolveTarget(String(input?.target || '')), account: input?.account || 'remote', provider: input?.provider, model: input?.model, permissionMode: input?.permissionMode, workspace: input?.workspace, prompt: input?.prompt}),
+      continue: input => remoteRuns.continue(String(input?.id || ''), String(input?.prompt || '')),
+      stop: id => remoteRuns.stop(String(id || '')),
+      remove: input => remoteRuns.remove(String(input?.id || ''), {force: input?.force === true}),
+      history: id => remoteRuns.history(String(id || '')),
+    };
+    for (const [name, fn] of Object.entries(runCalls)) register(`desktop:remoteruns:${name}`, fn);
     // Voice: Windows speech recognition (wake word + dictation) and spoken replies.
     voice = new Voice();
     voice.on('event', event => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'voice', event}); });
@@ -663,6 +711,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop(); prWatcher?.stop();
-    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

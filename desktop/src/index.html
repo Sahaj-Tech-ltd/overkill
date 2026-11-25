@@ -284,6 +284,36 @@
     <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
   </dialog>
+  <dialog id="team-remoteruns" class="wide-dialog" aria-labelledby="team-remoteruns-title">
+    <h2 id="team-remoteruns-title">Remote runs</h2>
+    <p class="dialog-help">Starts Claude Code or Codex detached on an SSH host (from Runtimes) or in a Daytona or E2B sandbox, so the run keeps going while this computer sleeps or is off. The remote must already be signed in to the CLI; no sign-in is copied. The app picks up the output when it is back.</p>
+    <form id="team-remoteruns-form" class="schedule-grid">
+      <label for="team-remoteruns-target">Where</label><select id="team-remoteruns-target"></select>
+      <label for="team-remoteruns-provider">Agent</label><select id="team-remoteruns-provider"><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
+      <label for="team-remoteruns-mode">Permissions</label><select id="team-remoteruns-mode"></select>
+      <label for="team-remoteruns-model">Model</label><input id="team-remoteruns-model" type="text" placeholder="default" maxlength="100">
+      <label for="team-remoteruns-folder">Folder on the remote</label><input id="team-remoteruns-folder" type="text" placeholder="~/project" maxlength="400">
+      <label for="team-remoteruns-prompt">Task</label><textarea id="team-remoteruns-prompt" rows="4" maxlength="60000"></textarea>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-remoteruns-error" class="dialog-error" role="alert" hidden></p>
+    <h3>Runs</h3>
+    <ul id="team-remoteruns-list" class="plugin-list"></ul>
+    <pre id="team-remoteruns-transcript" class="remoterun-transcript" hidden></pre>
+    <details id="team-remoteruns-cloud">
+      <summary>Cloud sandboxes (Daytona, E2B)</summary>
+      <ul id="team-remoteruns-targets" class="plugin-list"></ul>
+      <form id="team-remoteruns-target-form" class="schedule-grid">
+        <label for="team-cloud-name">Name</label><input id="team-cloud-name" type="text" maxlength="40" placeholder="sandbox">
+        <label for="team-cloud-type">Service</label><select id="team-cloud-type"><option value="daytona">Daytona</option><option value="e2b">E2B</option></select>
+        <label for="team-cloud-key">API key</label><input id="team-cloud-key" type="password" autocomplete="off" maxlength="500" placeholder="kept encrypted on this computer">
+        <label for="team-cloud-image">Template, snapshot or image</label><input id="team-cloud-image" type="text" maxlength="300" placeholder="E2B template with the CLI installed, or a Daytona snapshot">
+        <label for="team-cloud-path">Default folder</label><input id="team-cloud-path" type="text" maxlength="400" placeholder="/home/user/project">
+        <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit">Save sandbox</button></div>
+      </form>
+    </details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-remoteruns-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-security" class="wide-dialog" aria-labelledby="team-security-title">
     <h2 id="team-security-title">Security scan</h2>
     <p class="dialog-help">Runs the scanners installed on this computer over the workspace: gitleaks for secrets, semgrep with the workspace's own .semgrep.yml, and dependency audits when you turn them on. A reviewer account can then red-team the workspace for security, starting from these findings.</p>

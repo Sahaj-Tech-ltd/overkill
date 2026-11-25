@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:hub-event', listener);
       return () => ipcRenderer.removeListener('desktop:hub-event', listener);
     }]]))),
+  remoteRuns: Object.freeze(Object.fromEntries(['list', 'targets', 'saveTarget', 'removeTarget', 'start', 'continue', 'stop', 'remove', 'history'].map(name => [name, input => ipcRenderer.invoke(`desktop:remoteruns:${name}`, input)]))),
   devCheck: Object.freeze(Object.fromEntries(['get', 'set', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:devcheck:${name}`, input)]))),
   prWatch: Object.freeze(Object.fromEntries(['list', 'add', 'update', 'remove', 'poll'].map(name => [name, input => ipcRenderer.invoke(`desktop:prwatch:${name}`, input)]))),
   copyText: text => ipcRenderer.invoke('desktop:copy', text),

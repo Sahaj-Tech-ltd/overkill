@@ -255,3 +255,39 @@ test('security scan finds a committed key with gitleaks; plugins panel lists the
   await page.locator('#team-plugins-close').click();
   assert.deepEqual(errors, []);
 });
+
+test('remote runs: cloud sandbox targets are saved with the key encrypted; a run on an unreachable host reports why', {timeout: 240000}, async t => {
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-rr'});
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Remote runs');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-remoteruns[open]').waitFor();
+  await page.locator('#team-remoteruns-list').getByText('No remote runs yet.').waitFor();
+  await page.locator('#team-remoteruns-cloud summary').click();
+  await page.locator('#team-cloud-name').fill('sandbox');
+  await page.locator('#team-cloud-type').selectOption('e2b');
+  await page.locator('#team-cloud-key').fill('e2b_fake_key_for_e2e_12345');
+  await page.locator('#team-cloud-image').fill('claude-code');
+  await page.locator('#team-remoteruns-target-form button[type=submit]').click();
+  await page.locator('#team-remoteruns-targets').getByText('E2B template claude-code').waitFor();
+  const saved = fs.readFileSync(path.join(dirs.data, 'cloud-targets.json'), 'utf8');
+  assert.doesNotMatch(saved, /e2b_fake_key_for_e2e/, 'the API key is not stored in the clear');
+  assert.match(saved, /"apiKeyEnc"/);
+  // An SSH runtime that points nowhere: starting fails with a readable error and no run is left going.
+  await page.evaluate(() => window.overkill.hub.saveRuntime({name: 'nowhere', type: 'ssh', host: 'nobody@127.0.0.1', port: 1}));
+  await page.locator('#team-remoteruns-close').click();
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Remote runs');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-remoteruns-target').selectOption('nowhere');
+  await page.locator('#team-remoteruns-prompt').fill('say hi');
+  await page.locator('#team-remoteruns-form button[type=submit]').click();
+  await page.locator('#team-remoteruns-error').waitFor({state: 'visible', timeout: 90000});
+  assert.match(await page.locator('#team-remoteruns-error').innerText(), /Could not start the run on|ssh|connect/i);
+  const runs = await page.evaluate(() => window.overkill.remoteRuns.list());
+  assert.deepEqual(runs.map(r => r.status), ['failed']);
+  await page.locator('#team-remoteruns-list button', {hasText: 'Remove'}).click({trial: true});
+  await page.evaluate(id => window.overkill.remoteRuns.remove({id, force: true}), runs[0].id);
+  await page.evaluate(() => window.overkill.remoteRuns.removeTarget('sandbox'));
+  assert.deepEqual(errors, []);
+});
