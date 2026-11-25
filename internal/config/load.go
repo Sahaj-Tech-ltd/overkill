@@ -92,6 +92,11 @@ func Default() *Config {
 			BackoffInitialSec: 1,
 			BackoffMaxSec:     30,
 			Email:             DefaultEmailConfig(),
+			WebhookListen:     DefaultWebhookListen,
+			Teams:             TeamsConfig{RequireMention: true},
+			Line:              LineConfig{RequireMention: true},
+			Feishu:            FeishuConfig{RequireMention: true, Domain: "feishu"},
+			DingTalk:          DingTalkConfig{RequireMention: true},
 		},
 		LSP: LSPConfig{
 			MaxMessageBytes: 32 * 1024 * 1024,

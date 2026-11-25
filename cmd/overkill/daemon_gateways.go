@@ -279,6 +279,26 @@ func startGatewaysWithAgent(
 		}
 	}
 
+	// ── Teams / Google Chat / LINE / Feishu / DingTalk (chat_gateways.go) ──
+	for _, cg := range buildChatGateways(cfg, disp) {
+		if cg.err != nil {
+			fmt.Fprintf(os.Stderr, "daemon: %s gateway not started: %v\n", cg.name, cg.err)
+			continue
+		}
+		cg := cg
+		gwWG.Add(1)
+		go func() {
+			defer gwWG.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("gateway %s: panic: %v", cg.name, r)
+				}
+			}()
+			fmt.Fprintf(os.Stderr, "daemon: starting %s gateway\n", cg.name)
+			runChatGateway(ctx, cg)
+		}()
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

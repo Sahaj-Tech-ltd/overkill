@@ -77,6 +77,7 @@ func configuredGateways(cfg *config.Config) []string {
 	if g.Email.Enabled && g.Email.Check() == nil {
 		out = append(out, "email")
 	}
+	out = append(out, configuredChatGateways(cfg)...)
 	if g.WhatsApp.Enabled {
 		switch g.WhatsApp.Backend {
 		case "whatsmeow":
@@ -105,9 +106,17 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	if cfg.Gateways.Email.Enabled {
 		emailErr = cfg.Gateways.Email.Check()
 	}
+	// Same for Teams / Google Chat / LINE / Feishu / DingTalk.
+	chatErrs := chatGatewayErrors(cfg)
 	if gatewayListOnly {
 		if emailErr != nil {
 			fmt.Printf("Email gateway enabled but not startable: %v\n", emailErr)
+		}
+		for _, err := range chatErrs {
+			fmt.Printf("Gateway enabled but not startable: %v\n", err)
+		}
+		if s := webhookListenerSummary(cfg); s != "" {
+			fmt.Println(s)
 		}
 		if len(available) == 0 {
 			fmt.Println("No gateways enabled. Set enabled = true and tokens under [gateways.*].")
@@ -121,6 +130,9 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	}
 	if emailErr != nil {
 		return fmt.Errorf("gateway: email: %w", emailErr)
+	}
+	if len(chatErrs) > 0 {
+		return fmt.Errorf("gateway: %w", errors.Join(chatErrs...))
 	}
 	if len(available) == 0 {
 		return errors.New("gateway: no gateways enabled (set enabled = true and tokens under [gateways.*]; see --list)")

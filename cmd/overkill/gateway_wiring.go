@@ -150,6 +150,20 @@ func newGatewayHub(cfg *config.Config, d *gateway.Dispatcher) (*gateway.Hub, not
 		}
 	}
 
+	// ── Teams / Google Chat / LINE / Feishu / DingTalk (chat_gateways.go) ──
+	for _, cg := range buildChatGateways(cfg, d) {
+		if cg.err != nil {
+			log.Printf("[gateway] %s not started: %v", cg.name, cg.err)
+			continue
+		}
+		if nb.chatNotifiers == nil {
+			nb.chatNotifiers = map[string]gateway.Notifier{}
+		}
+		nb.chatNotifiers[cg.name] = cg.bot
+		channels = append(channels, cg.bot)
+		log.Printf("[gateway] %s gateway configured", cg.name)
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

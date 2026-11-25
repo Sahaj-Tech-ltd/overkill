@@ -129,4 +129,6 @@ func RegisterGatewayEnv(r *doctor.Runner, d Deps) {
 			return okf("Email gateway configured (%d allowed sender entries)", len(e.AllowedSenderList()))
 		},
 	})
+
+	registerChatGatewayChecks(r, d)
 }
