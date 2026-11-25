@@ -20,7 +20,7 @@ function setup(t, {setsid = false, tickMs = 40} = {}) {
   const file = path.join(dir, 'remote-runs.json');
   const instances = [];
   const make = (extra = {}) => {
-    const runs = new RemoteRuns({file, binaries, tickMs, waitMs: 10, ...extra});
+    const runs = new RemoteRuns({file, binaries, tickMs, waitMs: 10, ...SLOW, ...extra});
     const events = [];
     let polls = 0;
     const tick = runs.pollRun.bind(runs);
@@ -31,7 +31,7 @@ function setup(t, {setsid = false, tickMs = 40} = {}) {
   };
   t.after(async () => {
     for (const r of instances) {
-      for (const run of r.runs) if (['running', 'starting'].includes(run.status)) await r.stop(run.id).catch(() => {});
+      await release(remote, r);
       await r.close();
     }
     remote.cleanup();
@@ -39,7 +39,9 @@ function setup(t, {setsid = false, tickMs = 40} = {}) {
   });
   return {remote, dir, file, make, sshLog, ssh: {name: 'box', type: 'ssh', host: 'me@box'}};
 }
-async function waitFor(check, what, timeout = 120000) {
+// Generous limits: Windows process start-up can take seconds each on a loaded machine.
+const SLOW = {execTimeoutMs: 240000};
+async function waitFor(check, what, timeout = 400000) {
   const end = Date.now() + timeout;
   for (;;) {
     const value = check();
@@ -47,6 +49,11 @@ async function waitFor(check, what, timeout = 120000) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await new Promise(r => setTimeout(r, 25));
   }
+}
+// Lets a gated fake CLI finish and stops anything still running, so no process outlives a failed test.
+async function release(remote, runs) {
+  try { fs.writeFileSync(path.join(remote.home, 'release'), ''); } catch {}
+  for (const run of runs.runs) if (['running', 'starting'].includes(run.status)) await runs.stop(run.id).catch(() => {});
 }
 const done = (runs, id) => () => ['finished', 'failed', 'stopped'].includes(runs.get(id).status);
 
@@ -102,7 +109,8 @@ test('ssh run: starts detached, streams events incrementally, finishes, persists
   // ssh never carried the prompt on its command line (the script goes over stdin).
   for (const line of fs.readFileSync(sshLog, 'utf8').trim().split('\n')) assert.deepEqual(JSON.parse(line).argv.slice(-2), ['me@box', 'sh -s']);
 
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // The status flips in memory first, then the file is written.
+  const saved = await waitFor(() => { const list = JSON.parse(fs.readFileSync(file, 'utf8')); return list[0].status === 'finished' && list; }, 'the saved status');
   assert.equal(saved[0].status, 'finished');
   assert.ok(saved[0].offset > 0);
 
@@ -247,8 +255,8 @@ test('daytona sandbox: create, run detached, poll, park, wake, destroy; the key 
   const key = 'dtn-secret-key-123';
   const api = await startDaytona(remote, {key});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-remote-dt-'));
-  const runs = new RemoteRuns({file: path.join(dir, 'runs.json'), tickMs: 40, waitMs: 10});
-  t.after(async () => { await runs.close(); await api.close(); remote.cleanup(); fs.rmSync(dir, {recursive: true, force: true}); });
+  const runs = new RemoteRuns({file: path.join(dir, 'runs.json'), tickMs: 40, waitMs: 10, ...SLOW});
+  t.after(async () => { await release(remote, runs); await runs.close(); await api.close(); remote.cleanup(); fs.rmSync(dir, {recursive: true, force: true}); });
   const events = [];
   runs.on('event', e => events.push(e));
   const runtime = {name: 'dt', type: 'daytona', apiKey: key, snapshot: 'claude-ready', apiUrl: `${api.url}/api`, env: {CLAUDE_CODE_OAUTH_TOKEN: 'sandbox-env-secret'}};
@@ -284,9 +292,9 @@ test('e2b sandbox: create, Connect RPC commands, keep-alive, pause, resume after
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-remote-e2b-'));
   const file = path.join(dir, 'runs.json');
   const runtime = {name: 'e2b', type: 'e2b', apiKey: key, template: 'claude-code', apiUrl: api.url, envdUrl: api.url, timeoutSec: 7200};
-  const a = new RemoteRuns({file, tickMs: 40, waitMs: 10});
+  const a = new RemoteRuns({file, tickMs: 40, waitMs: 10, ...SLOW});
   let b = null;
-  t.after(async () => { await a.close(); if (b) await b.close(); await api.close(); remote.cleanup(); fs.rmSync(dir, {recursive: true, force: true}); });
+  t.after(async () => { await a.close(); if (b) { await release(remote, b); await b.close(); } await api.close(); remote.cleanup(); fs.rmSync(dir, {recursive: true, force: true}); });
   const aEvents = [];
   a.on('event', e => aEvents.push(e));
   const {id} = await a.start({runtime, account: 'lead', workspace: '~', prompt: 'slow e2b', provider: 'claude'});
@@ -297,7 +305,7 @@ test('e2b sandbox: create, Connect RPC commands, keep-alive, pause, resume after
   fs.writeFileSync(path.join(remote.home, 'release'), '');
 
   // A new app instance gets the key from the runtimes store and the envd token from the API.
-  b = new RemoteRuns({file, tickMs: 40, waitMs: 10, resolveRuntime: async name => (name === 'e2b' ? {apiKey: key, envdUrl: api.url, apiUrl: api.url} : null)});
+  b = new RemoteRuns({file, tickMs: 40, waitMs: 10, ...SLOW, resolveRuntime: async name => (name === 'e2b' ? {apiKey: key, envdUrl: api.url, apiUrl: api.url} : null)});
   await b.load();
   await waitFor(done(b, id), 'the e2b run, seen by the second instance');
   let run = b.get(id);
@@ -327,7 +335,7 @@ test('cloud targets are validated and keys never leak into errors or saved runti
   const key = 'wrong-key-789xyz';
   const remote = makeRemoteHome();
   const api = await startDaytona(remote, {key: 'the-right-key'});
-  const runs = new RemoteRuns({file: path.join(dir, 'runs.json'), waitMs: 10});
+  const runs = new RemoteRuns({file: path.join(dir, 'runs.json'), waitMs: 10, ...SLOW});
   try {
     await assert.rejects(runs.start({runtime: {name: 'dt', type: 'daytona', apiKey: key, apiUrl: `${api.url}/api`}, account: 'lead', workspace: '~', prompt: 'hi'}), error => {
       assert.match(error.message, /401/); assert.ok(!error.message.includes(key)); return true;
