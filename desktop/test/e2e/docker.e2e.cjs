@@ -24,7 +24,7 @@ test('automation: local database, daemon, alarms and scheduled jobs', {timeout: 
   assert.match(await page.locator('.auto-log').innerText(), /automation engine started/, 'the alarm store migrates on a fresh database');
 
   await page.locator('#auto-tab-alarms').click();
-  await page.getByLabel('When').fill('in 2h');
+  await page.getByLabel('When', {exact: true}).fill('in 2h');
   await page.getByLabel('Alarm prompt').fill('E2E check the deploy');
   await page.getByRole('button', {name: 'Set alarm'}).click();
   await page.locator('#team-auto-panel li', {hasText: 'state: pending'}).waitFor({timeout: 60000});
