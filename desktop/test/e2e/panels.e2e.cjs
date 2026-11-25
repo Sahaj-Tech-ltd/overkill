@@ -196,3 +196,62 @@ test('question and plan cards, the resume bar, fan-out and auto-resume settings 
   assert.equal((await page.evaluate(() => window.overkill.hub.policies())).autoResume, false);
   assert.deepEqual(errors, []);
 });
+
+test('dev server check finds console errors and failed requests in the browser pane', {timeout: 180000}, async t => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/') { res.writeHead(200, {'content-type': 'text/html'}); res.end('<title>dev</title><script>console.error("boom from the app")</script><img src="/missing.png">'); return; }
+    if (req.url === '/ok') { res.writeHead(200, {'content-type': 'text/html'}); res.end('<title>fine</title><p>all good</p>'); return; }
+    res.writeHead(404); res.end('nope');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = `127.0.0.1:${server.address().port}`;
+  const {page, errors} = await launch(t, {prefix: 'ok-e2e-dev'});
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Dev server check');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-devcheck[open]').waitFor();
+  await page.locator('#team-devcheck-url').fill(`${base}/`);
+  await page.locator('#team-devcheck-run').click();
+  await page.locator('#team-devcheck-status').getByText(/problem/).waitFor({timeout: 60000});
+  const problems = await page.locator('#team-devcheck-problems li').allInnerTexts();
+  assert.ok(problems.some(p => /console error: boom from the app/.test(p)), problems.join('\n'));
+  assert.ok(problems.some(p => /HTTP 404: GET .*\/missing\.png/.test(p)), problems.join('\n'));
+  await page.locator('#team-devcheck-url').fill(`${base}/ok`);
+  await page.locator('#team-devcheck-run').click();
+  await page.locator('#team-devcheck-status').getByText(/No problems found/).waitFor({timeout: 60000});
+  await page.locator('#team-devcheck-auto').check();
+  await page.locator('#team-devcheck-form button[type=submit]').click();
+  assert.deepEqual(await page.evaluate(() => window.overkill.devCheck.get()), {url: `${base}/ok`, auto: true});
+  await page.locator('#team-devcheck-close').click();
+  assert.deepEqual(errors, []);
+});
+
+test('security scan finds a committed key with gitleaks; plugins panel lists the account marketplaces', {timeout: 240000}, async t => {
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-sec'});
+  fs.writeFileSync(path.join(dirs.ws, 'settings.py'), 'AWS_KEY = "AKIA' + 'Z7Q3XPLM4RTY2WNB"\n');
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Security scan');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-security[open]').waitFor();
+  await page.locator('#team-security-form button[type=submit]').click();
+  await page.locator('#team-security-status').getByText(/finding/).waitFor({timeout: 120000});
+  const tools = await page.locator('#team-security-tools li').allInnerTexts();
+  const findings = await page.locator('#team-security-findings li').allInnerTexts();
+  if (tools.some(x => /^gitleaks: Not installed/.test(x))) t.diagnostic('gitleaks is not installed; skipped the finding check');
+  else assert.ok(findings.some(f => /settings\.py:1 · gitleaks aws-access-token/.test(f)), findings.join('\n'));
+  assert.equal(await dialogError(page, 'team-security-error'), '');
+  await page.locator('#team-security-close').click();
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Claude Code plugins');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-plugins[open]').waitFor();
+  await page.waitForFunction(() => document.getElementById('team-plugins-installed').children.length > 0 || !document.getElementById('team-plugins-error').hidden, null, {timeout: 90000});
+  assert.equal(await dialogError(page, 'team-plugins-error'), '');
+  assert.equal(await page.locator('#team-plugins-account').inputValue(), 'lead');
+  await page.locator('#team-plugins-filter').fill('zzzz-no-such-plugin');
+  await page.locator('#team-plugins-available').getByText(/No plugins match|Nothing available/).waitFor();
+  await page.locator('#team-plugins-close').click();
+  assert.deepEqual(errors, []);
+});

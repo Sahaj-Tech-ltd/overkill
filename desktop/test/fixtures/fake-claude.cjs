@@ -18,6 +18,27 @@ if (args[0] === 'auth' && args[1] === 'login') {
   process.stdin.on('data', d => { buf += d; if (buf.includes('\n')) { if (buf.trim() === 'good-code') { fs.writeFileSync(path.join(dir, 'signed-in'), ''); process.exit(0); } console.log('Invalid code'); process.exit(1); } });
   return;
 }
+if (args[0] === 'plugin') {
+  // Plugins live in a JSON file in the account's own config folder.
+  const file = path.join(dir, 'fake-plugins.json');
+  const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {installed: [], markets: []};
+  const save = () => fs.writeFileSync(file, JSON.stringify(state));
+  const catalog = [{pluginId: 'tdd@demo', name: 'tdd', description: 'Test-first skills', marketplaceName: 'demo', version: '1.0.0'}, {pluginId: 'runner@demo', name: 'runner', description: 'Installs by running a command', marketplaceName: 'demo', version: '2.0.0'}];
+  const [, a, b] = args;
+  if (a === 'list') { out(args.includes('--available') ? {installed: state.installed, available: state.markets.length ? catalog : []} : state.installed); process.exit(0); }
+  if (a === 'marketplace' && b === 'list') { out(state.markets); process.exit(0); }
+  if (a === 'marketplace' && b === 'add') { state.markets.push({name: 'demo', source: {source: 'github', repo: args[3]}}); save(); out({ok: true, message: 'Added demo'}); process.exit(0); }
+  if (a === 'marketplace' && b === 'remove') { state.markets = state.markets.filter(m => m.name !== args[3]); save(); console.log('Removed'); process.exit(0); }
+  if (a === 'install') {
+    const id = b, sha = 'a'.repeat(64);
+    if (id === 'runner@demo' && args[args.indexOf('--accept-command') + 1] !== sha) { out({ok: false, shownCommand: {command: 'npx runner-setup', sha256: sha}}); process.exit(1); }
+    state.installed.push({...catalog.find(p => p.pluginId === id), enabled: true, scope: args.includes('--scope') ? args[args.indexOf('--scope') + 1] : 'user', cwd: process.cwd()}); save();
+    out({ok: true, message: `Installed ${id}`}); process.exit(0);
+  }
+  if (a === 'disable' || a === 'enable') { for (const p of state.installed) if (p.pluginId === b) p.enabled = a === 'enable'; save(); out({ok: true}); process.exit(0); }
+  if (a === 'uninstall') { state.installed = state.installed.filter(p => p.pluginId !== b); save(); out({ok: true}); process.exit(0); }
+  console.error('unknown plugin command'); process.exit(2);
+}
 if (args[0] === '-p' && args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'text') {
   let input = '';
   process.stdin.on('data', d => { input += d; });
@@ -106,6 +127,17 @@ if (args.includes('--input-format')) {
           const reply = `persona: ${sp.split('\n').pop()}`;
           out({type: 'assistant', message: {content: [{type: 'text', text: reply}]}});
           out({type: 'result', subtype: 'success', is_error: false, result: reply, total_cost_usd: 0, duration_ms: 1});
+          continue;
+        }
+        if (/^use a subagent/.test(text)) {
+          out({type: 'assistant', message: {content: [{type: 'tool_use', id: 'task1', name: 'Task', input: {description: 'Explore', prompt: 'find the bug'}}]}});
+          out({type: 'stream_event', parent_tool_use_id: 'task1', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: 'sub partial'}}});
+          out({type: 'assistant', parent_tool_use_id: 'task1', message: {content: [{type: 'tool_use', id: 'sub1', name: 'Grep', input: {pattern: 'bug'}}]}});
+          out({type: 'user', parent_tool_use_id: 'task1', message: {content: [{type: 'tool_result', tool_use_id: 'sub1', content: 'a.go:3'}]}});
+          out({type: 'assistant', parent_tool_use_id: 'task1', message: {content: [{type: 'text', text: 'The bug is in a.go.'}]}});
+          out({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'task1', content: 'The bug is in a.go.'}]}});
+          out({type: 'assistant', message: {content: [{type: 'text', text: 'main answer'}]}});
+          out({type: 'result', subtype: 'success', is_error: false, result: 'main answer', total_cost_usd: 0, duration_ms: 1});
           continue;
         }
         if (/^show args/.test(text)) {

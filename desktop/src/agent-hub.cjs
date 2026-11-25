@@ -11,6 +11,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const {EventEmitter} = require('node:events');
+const trajectories = require('./trajectories.cjs');
+const securityScan = require('./security-scan.cjs');
 
 const PROVIDERS = ['claude', 'codex'];
 const ROLES = {claude: ['main', 'sub', 'reviewer'], codex: ['reviewer', 'operator']};
@@ -574,6 +576,22 @@ class ClaudeSession extends Session {
       this.setUsage({windows, limited: info.status === 'rejected' || windows.some(w => w.limited), resetsAt: info.resetsAt ? info.resetsAt * 1000 : 0});
       return;
     }
+    // A sub-agent's (Task tool) messages carry the id of the Task call that started it.
+    // They are grouped under that call instead of mixing into the main answer.
+    if (m.parent_tool_use_id && (m.type === 'assistant' || m.type === 'user' || m.type === 'stream_event')) {
+      if (m.type === 'stream_event') return;
+      const parent = String(m.parent_tool_use_id);
+      for (const block of Array.isArray(m.message?.content) ? m.message.content : []) {
+        if (m.type === 'assistant' && block.type === 'tool_use') { this.tools.set(block.id, block.name); this.out({kind: 'subagent', parent, id: block.id, step: 'tool', name: String(block.name || 'tool'), input: clip(summarize(block.input), 300), status: 'running'}); }
+        else if (m.type === 'assistant' && block.type === 'text' && block.text.trim()) this.out({kind: 'subagent', parent, step: 'text', text: clip(block.text, 2000)});
+        else if (m.type === 'user' && block.type === 'tool_result') this.out({kind: 'subagent', parent, id: block.tool_use_id, step: 'tool', name: this.tools.get(block.tool_use_id) || 'tool', output: clip(flatten(block.content), 600), status: block.is_error ? 'failed' : 'completed'});
+      }
+      return;
+    }
+    if (m.type === 'system' && m.subtype === 'task_notification' || m.type === 'system' && m.subtype === 'task_started') {
+      this.out({kind: 'subagent', parent: String(m.tool_use_id || m.task_id || ''), step: 'status', text: clip(String(m.summary || m.description || m.status || m.subtype), 300)});
+      return;
+    }
     if (m.type === 'stream_event') {
       const e = m.event || {};
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { this.turnText += e.delta.text; this.out({kind: 'text_delta', text: e.delta.text}); }
@@ -627,7 +645,7 @@ class CodexSession extends Session {
     super(account, options);
     this.binary = options.binary; this.version = options.version || '0.0.0'; this.mcpServers = options.mcpServers || {}; this.instructions = options.instructions || '';
     this.sandbox = options.sandbox || 'workspace-write'; this.nextId = 0; this.calls = new Map(); this.turnText = '';
-    this.resumeId = options.resumeId || ''; this.fork = !!options.fork;
+    this.resumeId = options.resumeId || ''; this.fork = !!options.fork; this.guard = options.guard || null;
     this.lockedMode = this.sandbox === 'read-only';
     this.settings = {model: account.model || '', effort: '', mode: this.lockedMode ? 'read-only' : 'auto'};
     this.choices = {models: [], modes: CODEX_MODES, commands: []};
@@ -712,7 +730,8 @@ class CodexSession extends Session {
     validText(text); this.ready();
     this.turnText = ''; this.setStatus('running');
     this.out({kind: 'message', role: 'user', text, images: images.length});
-    const input = [{type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
+    const notes = this.takeNotes();
+    const input = [...(notes ? [{type: 'text', text: notes.trim()}] : []), {type: 'text', text}, ...images.map(image => ({type: 'localImage', path: image.path}))];
     this.turnStarted = Date.now();
     try { const r = await this.call('turn/start', {threadId: this.threadId, input, ...this.turnSettings()}); this.turnId = r?.turn?.id; }
     catch (error) { this.fail(error.message); this.setStatus('idle'); }
@@ -726,6 +745,7 @@ class CodexSession extends Session {
     catch (error) { this.fail(`Could not compact: ${error.message}`); this.setStatus('idle'); }
   }
   // Add to the turn that is running now (Codex turn/steer).
+  takeNotes() { const n = this.notes || []; this.notes = []; return n.length ? `${n.join('\n\n')}\n\n` : ''; }
   async steer(text, images = []) {
     validText(text);
     if (this.status !== 'running' || !this.turnId) throw new Error('Nothing is running to steer.');
@@ -795,8 +815,21 @@ class CodexSession extends Session {
         const requestId = `c${m.id}`;
         this.pending.set(requestId, {rpcId: m.id, method: m.method});
         const detail = p.command ? [].concat(p.command).join(' ') : (p.reason || summarize(p.fileChanges || p.changes || p));
-        const rule = /fileChange|applyPatch/.test(m.method) ? {key: 'files', label: 'file changes'} : commandRule(p.command);
-        this.askApproval(requestId, rule, {title: approvals[m.method], detail: tail(detail, 1500)});
+        const files = /fileChange|applyPatch/.test(m.method);
+        const rule = files ? {key: 'files', label: 'file changes'} : commandRule(p.command);
+        const ask = (warning = '') => this.askApproval(requestId, warning ? null : rule, {title: approvals[m.method], detail: tail(warning ? `${warning}\n\n${detail}` : detail, 1800), ...(warning ? {warning: true} : {})});
+        if (!this.guard) { ask(); return; }
+        this.checkApproval(files, p).then(verdict => {
+          if (!this.pending.has(requestId)) return;
+          if (verdict?.permissionDecision === 'deny') {
+            this.pending.delete(requestId);
+            const legacy = m.method === 'applyPatchApproval' || m.method === 'execCommandApproval';
+            this.write({jsonrpc: '2.0', id: m.id, result: {decision: legacy ? 'denied' : 'decline'}});
+            this.out({kind: 'info', text: `Overkill refused: ${verdict.permissionDecisionReason || 'a safety check failed.'}`});
+            return;
+          }
+          ask(verdict?.permissionDecision === 'ask' ? `⚠ ${verdict.permissionDecisionReason || 'Overkill flagged this action.'}` : '');
+        }, () => ask());
       } else if (m.method === 'item/tool/requestUserInput' && Array.isArray(p.questions) && p.questions.length) {
         const requestId = `c${m.id}`;
         const questions = p.questions.slice(0, 8).map((q, i) => questionView(q, i, 'codex'));
@@ -841,8 +874,42 @@ class CodexSession extends Session {
       }
     }
   }
+  // Overkill's `hook pre-tool` verdict for a Codex approval request (commands, or each changed file).
+  async checkApproval(files, p) {
+    if (!files) return this.guard('pre-tool', {tool_name: 'Bash', tool_input: {command: [].concat(p.command || []).join(' ')}});
+    const changes = p.fileChanges || p.changes || {};
+    const paths = (Array.isArray(changes) ? changes.map(c => c?.path) : Object.keys(changes)).filter(Boolean).slice(0, 20);
+    let ask = null;
+    for (const file of paths) {
+      const v = await this.guard('pre-tool', {tool_name: 'Write', tool_input: {file_path: file}});
+      if (v?.permissionDecision === 'deny') return v;
+      if (v?.permissionDecision === 'ask') ask ||= v;
+    }
+    return ask;
+  }
+  // Prompt-injection and syntax warnings on finished tool results, sent into the running turn.
+  scanResult(item) {
+    if (!this.guard) return;
+    let payload = null;
+    if (item.type === 'commandExecution') payload = {tool_name: 'Bash', tool_input: {command: [].concat(item.command || []).join(' ')}, tool_response: {stdout: String(item.aggregatedOutput || '')}};
+    else if (item.type === 'mcpToolCall' && !item.error) payload = {tool_name: `mcp__${item.server || 'tool'}__${item.tool || ''}`, tool_input: item.arguments || {}, tool_response: item.result ?? {}};
+    else if (item.type === 'fileChange' && (item.status || 'completed') === 'completed') {
+      const files = (item.changes || []).map(c => c?.path).filter(Boolean).slice(0, 20);
+      if (files.length) payload = {tool_name: 'MultiEdit', tool_input: {file_path: files[0], edits: [], paths: files}, tool_response: {filePath: files[0]}};
+      for (const file of files.slice(1)) this.guard('post-tool', {tool_name: 'Write', tool_input: {file_path: file}, tool_response: {filePath: file}}).then(v => this.deliverWarning(v), () => {});
+    }
+    if (payload) this.guard('post-tool', payload).then(v => this.deliverWarning(v), () => {});
+  }
+  deliverWarning(verdict) {
+    const note = String(verdict?.additionalContext || '').trim();
+    if (!note) return;
+    this.out({kind: 'info', text: clip(note, 600)});
+    if (this.status === 'running' && this.turnId) this.call('turn/steer', {threadId: this.threadId, expectedTurnId: this.turnId, input: [{type: 'text', text: note}]}, 20000).catch(() => { (this.notes ||= []).push(note); });
+    else (this.notes ||= []).push(note);
+  }
   item(item, phase) {
     if (!item) return;
+    if (phase === 'completed') this.scanResult(item);
     switch (item.type) {
       case 'agentMessage': if (phase === 'completed') { this.turnText = item.text || this.turnText; this.out({kind: 'text_final', text: item.text || ''}); } break;
       case 'exitedReviewMode': if (phase === 'completed' && item.review && !this.turnText.trim()) { this.turnText = typeof item.review === 'string' ? item.review : summarize(item.review); this.out({kind: 'text_final', text: this.turnText}); } break;
@@ -1114,7 +1181,7 @@ class AgentHub extends EventEmitter {
       session = new ClaudeSession(account, options);
     } else {
       const tools = runtime ? null : this.toolsServer(account, workspace, bot);
-      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork, mcpServers: tools ? {overkill_tools: tools} : {}, instructions: bot ? botPrompt(bot) : ''});
+      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: account.role === 'reviewer' ? 'read-only' : 'workspace-write', resumeId: input.resumeId, fork: input.fork, mcpServers: tools ? {overkill_tools: tools} : {}, instructions: bot ? botPrompt(bot) : '', guard: runtime ? null : (event, payload) => this.runHook(event, {session_id: session?.id || '', cwd: workspace, hook_event_name: event === 'pre-tool' ? 'PreToolUse' : 'PostToolUse', ...payload})});
     }
     session.bot = bot ? bot.name : '';
     session.runtime = runtime; session.runtimeBinaries = this.binaries;
@@ -1165,6 +1232,135 @@ class AgentHub extends EventEmitter {
       createdAt: (t.createdAt || 0) * 1000, updatedAt: (t.recencyAt || t.updatedAt || t.createdAt || 0) * 1000,
     }));
   }
+  // Every saved conversation in this workspace, tool calls included, as JSONL
+  // (OpenAI chat messages or ShareGPT) with secrets redacted.
+  async exportTrajectories(input) {
+    const workspace = input?.workspace;
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) throw new Error('Choose a workspace folder first.');
+    const format = input?.format === 'sharegpt' ? 'sharegpt' : 'openai';
+    const records = [], errors = [];
+    const keep = (conv, meta) => { if (trajectories.usable(conv)) records.push(trajectories.toRecord(format, conv, meta)); };
+    for (const account of await this.store.list()) {
+      try {
+        if (account.provider === 'claude') {
+          const dir = claudeProjectDir(account.config_dir, workspace);
+          let names = [];
+          try { names = (await fsp.readdir(dir)).filter(n => n.endsWith('.jsonl') && SESSION_ID.test(n.slice(0, -6))); } catch { continue; }
+          for (const name of names.slice(0, 500)) {
+            const file = path.join(dir, name), size = (await fsp.stat(file)).size;
+            if (size > 64 * 1024 * 1024) { errors.push(`${account.name}: skipped ${name} (over 64 MB)`); continue; }
+            keep(trajectories.claudeMessages(jsonLines(await readSlice(file, 0, size))), {source: 'claude-code', account: account.name, session_id: name.slice(0, -6)});
+          }
+        } else {
+          await this.withCodex(account, async s => {
+            const list = await s.call('thread/list', {cwd: workspace, limit: 200, sourceKinds: ['cli', 'vscode', 'exec', 'appServer']}, 20000);
+            for (const t of (list?.data || []).filter(t => t && SESSION_ID.test(String(t.id)) && !t.ephemeral)) {
+              const read = await s.call('thread/read', {threadId: String(t.id), includeTurns: true}, 60000).catch(error => { errors.push(`${account.name}: ${t.id}: ${error.message}`); return null; });
+              if (read?.thread) keep(trajectories.codexMessages(read.thread), {source: 'codex', account: account.name, session_id: String(t.id)});
+            }
+          });
+        }
+      } catch (error) { errors.push(`${account.name}: ${clip(String(error.message), 200)}`); }
+    }
+    return {format, count: records.length, errors, jsonl: records.map(r => JSON.stringify(r)).join('\n') + (records.length ? '\n' : '')};
+  }
+  // Security scan: local scanners (gitleaks, semgrep with the workspace's own
+  // rules, dependency audits when asked), then optionally a reviewer account
+  // red-teams the workspace for security with those findings as a start.
+  async securityScan(input) {
+    const workspace = input?.workspace;
+    const result = await (this.scanner || securityScan.scan)({workspace, audits: input?.audits === true});
+    if (input?.review === true) {
+      const reviewer = await this.reviewerFor(workspace, []);
+      const text = `${securityScan.SECURITY_REVIEW_INSTRUCTIONS}\n\n${securityScan.findingsMarkdown(result)}`;
+      if (reviewer.account.provider === 'codex') await reviewer.review({type: 'custom', instructions: text}, 'Security review');
+      else await reviewer.send(text);
+      result.reviewer = {session: reviewer.id, account: reviewer.account.name};
+    }
+    this.emit('event', {type: 'security_scan', result: {...result, findings: result.findings.length}});
+    return result;
+  }
+
+  // Claude Code plugins for one account: its marketplaces, installed plugins and
+  // what the marketplaces offer. Everything runs through that account's own
+  // `claude plugin` commands, so each account keeps its own plugin set.
+  async pluginAccount(name) {
+    const accounts = (await this.store.list()).filter(a => a.provider === 'claude');
+    const account = name ? accounts.find(a => a.name === name) : accounts[0];
+    if (!account) throw new Error(name ? `No Claude Code account named ${name}.` : 'Add a Claude Code account first. Plugins are a Claude Code feature.');
+    return account;
+  }
+  async pluginCli(account, args, {cwd, timeout = 120000} = {}) {
+    const binary = this.binaries('claude');
+    const r = await new Promise(resolve => {
+      const child = launch(binary, args, {env: accountEnv(account), cwd: cwd || os.homedir()});
+      let stdout = '', stderr = '';
+      child.stdout.on('data', d => { stdout += d; }); child.stderr.on('data', d => { stderr += d; });
+      const timer = setTimeout(() => killTree(child), timeout);
+      child.on('error', error => { clearTimeout(timer); resolve({code: -1, stdout, stderr: error.message}); });
+      child.on('close', code => { clearTimeout(timer); resolve({code, stdout, stderr}); });
+      child.stdin.end();
+    });
+    const text = r.stdout.trim();
+    let json = null;
+    try { json = JSON.parse(text); } catch { const last = text.split(/\r?\n/).filter(Boolean).pop(); try { json = JSON.parse(last); } catch {} }
+    return {...r, json};
+  }
+  async plugins(input) {
+    const account = await this.pluginAccount(input?.account);
+    const [list, markets] = await Promise.all([this.pluginCli(account, ['plugin', 'list', '--json', '--available']), this.pluginCli(account, ['plugin', 'marketplace', 'list', '--json'])]);
+    if (list.code !== 0 || !list.json) throw new Error(`claude plugin list failed: ${clip(list.stderr || list.stdout, 300)}`);
+    const pick = p => ({id: String(p.pluginId || p.id || p.name || ''), name: String(p.name || p.pluginId || ''), description: clip(String(p.description || ''), 300), marketplace: String(p.marketplaceName || p.marketplace || ''), version: String(p.version || ''), enabled: p.enabled !== false, scope: String(p.scope || '')});
+    const installed = (Array.isArray(list.json) ? list.json : list.json.installed || []).map(pick);
+    const have = new Set(installed.map(p => p.id));
+    return {
+      account: account.name,
+      installed,
+      available: (list.json.available || []).map(pick).filter(p => p.id && !have.has(p.id)).slice(0, 500),
+      marketplaces: (Array.isArray(markets.json) ? markets.json : []).map(m => ({name: String(m.name || ''), source: clip(typeof m.source === 'string' ? m.source : m.source?.repo || m.source?.url || m.source?.path || JSON.stringify(m.source || ''), 300)})),
+    };
+  }
+  async pluginAction(input) {
+    const account = await this.pluginAccount(input?.account);
+    const action = String(input?.action || '');
+    const scope = ['user', 'project', 'local'].includes(input?.scope) ? input.scope : null;
+    if (scope && scope !== 'user' && (typeof input?.workspace !== 'string' || !path.isAbsolute(input.workspace))) throw new Error('Choose a workspace folder first; project and local plugins live in it.');
+    const cwd = scope && scope !== 'user' ? input.workspace : undefined;
+    const plugin = String(input?.plugin || '');
+    const needPlugin = () => { if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(@[A-Za-z0-9][A-Za-z0-9._-]{0,127})?$/.test(plugin)) throw new Error('That is not a plugin name (name or name@marketplace).'); };
+    let args;
+    switch (action) {
+      case 'install': case 'update': {
+        needPlugin();
+        const accept = input?.acceptCommand;
+        if (accept !== undefined && !/^[a-f0-9]{64}$/.test(String(accept))) throw new Error('Bad command checksum.');
+        args = ['plugin', action, plugin, '--json', ...(scope ? ['--scope', scope] : []), ...(accept ? ['--accept-command', String(accept)] : [])];
+        break;
+      }
+      case 'uninstall': case 'enable': case 'disable': needPlugin(); args = ['plugin', action, plugin, '--json', ...(scope ? ['--scope', scope] : [])]; break;
+      case 'marketplace-add': {
+        const source = String(input?.source || '').trim();
+        if (!source || source.length > 500 || source.startsWith('-') || /[\r\n]/.test(source)) throw new Error('Enter a marketplace: owner/repo, a git or https URL, or a folder path.');
+        args = ['plugin', 'marketplace', 'add', source, '--json', ...(scope ? ['--scope', scope] : [])];
+        break;
+      }
+      case 'marketplace-remove': case 'marketplace-update': {
+        const name = String(input?.name || '');
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)) throw new Error('That is not a marketplace name.');
+        args = ['plugin', 'marketplace', action === 'marketplace-remove' ? 'remove' : 'update', name];
+        break;
+      }
+      default: throw new Error(`Unknown plugin action: ${action}`);
+    }
+    const r = await this.pluginCli(account, args, {cwd, timeout: 300000});
+    // A plugin installed by running a command declared in its marketplace: show
+    // the command to the person, and install only when they accept that exact one.
+    const shown = r.json?.shownCommand;
+    if (shown?.sha256 && !input?.acceptCommand) return {needsConfirm: true, command: clip(String(shown.command ?? shown.display ?? JSON.stringify(shown)), 2000), sha256: String(shown.sha256), plugin};
+    if (r.code !== 0) throw new Error(clip(r.json?.error || r.json?.message || r.stderr || r.stdout || `claude plugin ${action} failed`, 400));
+    return {done: true, action, plugin, message: clip(r.json?.message || r.stdout, 400), restart: action !== 'marketplace-add' && action !== 'marketplace-remove' && action !== 'marketplace-update'};
+  }
+
   async history(input) {
     const workspace = input?.workspace;
     if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) return {items: [], errors: []};
@@ -1178,7 +1374,7 @@ class AgentHub extends EventEmitter {
         for (const item of list) {
           const key = `${account.name}:${item.id}`, extra = meta[key] || {};
           if (!!extra.archived !== archived) continue;
-          items.push({...item, title: extra.name || item.title, renamed: !!extra.name, archived: !!extra.archived, account: account.name, provider: account.provider, role: account.role, liveSession: live.get(key) || ''});
+          items.push({...item, parent: extra.parent || '', title: extra.name || item.title, renamed: !!extra.name, archived: !!extra.archived, account: account.name, provider: account.provider, role: account.role, liveSession: live.get(key) || ''});
         }
       } catch (error) { errors.push({account: account.name, message: clip(String(error.message || error), 200)}); }
     }));
@@ -1247,7 +1443,23 @@ class AgentHub extends EventEmitter {
       const file = path.join(claudeProjectDir(src.account.config_dir, src.workspace), `${id}.jsonl`);
       transcript = isFile(file) ? await claudeTranscript(file) : [];
     }
-    return this.startSession({name: src.account.name, workspace: src.workspace, resumeId: id, fork: true, transcript, inheritWorktree: src.worktree});
+    const info = await this.startSession({name: src.account.name, workspace: src.workspace, resumeId: id, fork: true, transcript, inheritWorktree: src.worktree});
+    const fork = this.sessions.get(info.id);
+    if (fork) { fork.forkOf = `${src.account.name}:${id}`; await this.recordFork(fork); }
+    return info;
+  }
+  // Remember which conversation a fork branched from, once the fork has its own id, for the session tree.
+  async recordFork(session) {
+    const id = session.info().historyId;
+    if (!session.forkOf || session.forkSaved || !id || id === session.resumeId && !session.sessionId && !session.threadId) return;
+    session.forkSaved = true;
+    try {
+      const meta = await this.historyMeta(), key = `${session.account.name}:${id}`;
+      if (key === session.forkOf) { session.forkSaved = false; return; }
+      meta[key] = {...(meta[key] || {}), parent: session.forkOf};
+      await this.saveHistoryMeta(meta);
+      this.event({type: 'history_changed'});
+    } catch { session.forkSaved = false; }
   }
   async resumeSession(input) {
     const name = validName(input?.name), id = String(input?.id || ''), workspace = input?.workspace;
@@ -1268,6 +1480,24 @@ class AgentHub extends EventEmitter {
   // commands need your approval and protected paths are refused; after it runs,
   // prompt injections in its output are flagged and edited files are syntax-checked.
   setSafetyHooks(on) { this.safetyHooks = on !== false; return {safetyHooks: this.safetyHooks}; }
+  // Runs `overkill hook <event>` with Claude Code's hook JSON on stdin; null when it has no opinion.
+  // Codex sessions use it directly: Codex only runs hooks a person has trusted in its own CLI.
+  runHook(event, payload) {
+    if (this.safetyHooks === false) return Promise.resolve(null);
+    if (this.hookRunner) return Promise.resolve(this.hookRunner(event, payload));
+    if (!this.overkillExecutable || !isFile(this.overkillExecutable)) return Promise.resolve(null);
+    return new Promise(resolve => {
+      let out = '', done = false;
+      const finish = value => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
+      const child = spawn(this.overkillExecutable, ['hook', event], {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']});
+      const timer = setTimeout(() => { child.kill(); finish(null); }, 15000);
+      child.on('error', () => finish(null));
+      child.stdout.on('data', d => { out += d; if (out.length > 1 << 20) child.kill(); });
+      child.on('close', () => { try { finish(JSON.parse(out).hookSpecificOutput || null); } catch { finish(null); } });
+      child.stdin.on('error', () => {});
+      child.stdin.end(JSON.stringify(payload));
+    });
+  }
   async hookSettingsFile() {
     if (this.safetyHooks === false || !this.overkillExecutable || !isFile(this.overkillExecutable)) return '';
     // Claude Code runs hook commands through a shell (Git Bash on Windows): quote the path, forward slashes.
@@ -2221,6 +2451,7 @@ Work through this step by step across several turns if needed. When it is comple
       const wanted = session.botSettings; session.botSettings = null;
       setImmediate(() => { try { session.configure(wanted); } catch (error) { session.out({kind: 'info', text: `${session.bot}: ${error.message}`}); } });
     }
+    if (session.forkOf && !session.forkSaved) this.recordFork(session).catch(() => {});
     this.onLoopEvent(session, event);
     this.logEvent(session, event);
     this.trackSessionLimits(session, event);

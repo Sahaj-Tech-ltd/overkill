@@ -128,7 +128,7 @@
     const list = $('team-history');
     const focusKey = list.contains(document.activeElement) ? document.activeElement.closest('[data-key]')?.dataset.key : null;
     const focusClass = focusKey ? [...document.activeElement.classList].find(c => c.startsWith('hist-')) : null;
-    const shown = visibleHistory();
+    const shown = historyTree(visibleHistory());
     list.replaceChildren(...shown.map(historyRow));
     const empty = $('team-history-empty');
     empty.hidden = shown.length > 0 && !historyErrors.length;
@@ -138,11 +138,28 @@
     empty.dataset.error = String(historyErrors.length > 0);
     if (focusKey) (list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .${focusClass}`) || list.querySelector(`[data-key="${CSS.escape(focusKey)}"] .hist-open`))?.focus();
   }
+  // Forks sit under the conversation they branched from (pi-style session tree); search results stay flat.
+  function historyTree(items) {
+    if (historyQuery) return items.map(i => ({...i, depth: 0}));
+    const byKey = new Map(items.map(i => [`${i.account}:${i.id}`, i]));
+    const kids = new Map();
+    for (const i of items) if (i.parent && byKey.has(i.parent) && i.parent !== `${i.account}:${i.id}`) (kids.get(i.parent) || kids.set(i.parent, []).get(i.parent)).push(i);
+    const out = [], seen = new Set();
+    const walk = (i, depth) => {
+      const key = `${i.account}:${i.id}`;
+      if (seen.has(key) || depth > 8) return;
+      seen.add(key); out.push({...i, depth});
+      for (const k of kids.get(key) || []) walk(k, depth + 1);
+    };
+    for (const i of items) if (!i.parent || !byKey.has(i.parent)) walk(i, 0);
+    for (const i of items) if (!seen.has(`${i.account}:${i.id}`)) walk(i, 0);
+    return out;
+  }
   function historyRow(item) {
     const key = histKey(item), live = !!item.liveSession;
     const when = ago(item.updatedAt);
     const open = el('button', {type: 'button', class: 'hist-open', title: item.preview && item.preview !== item.title ? `${item.title}\n\n${item.preview}` : item.title},
-      el('span', {class: 'hist-title', text: item.title || 'Untitled'}),
+      el('span', {class: 'hist-title', text: `${item.depth ? '↳ ' : ''}${item.title || 'Untitled'}`}),
       historyHits.get(key) ? el('span', {class: 'hist-snippet', text: historyHits.get(key)}) : null,
       el('span', {class: 'hist-meta'}, el('span', {class: 'hist-dot', 'data-provider': item.provider, 'aria-hidden': 'true'}), el('span', {text: `${item.account}${live ? ' · open' : ''}`}), el('span', {class: 'hist-when', text: when})));
     open.setAttribute('aria-label', `${live ? 'Go to' : item.archived ? 'Resume archived' : 'Resume'} ${item.title || 'untitled session'}, ${item.account}, ${PROVIDER[item.provider]}, ${when === 'now' ? 'just now' : `${when} ago`}`);
@@ -152,7 +169,7 @@
     const panel = el('div', {class: 'hist-panel', hidden: openHistoryMenu !== key},
       button('Rename', 'subtle hist-rename', () => renameHistory(item, panel)),
       button(item.archived ? 'Unarchive' : 'Archive', 'subtle hist-archive', () => archiveHistory(item)));
-    return el('li', {class: 'hist', 'data-key': key, 'data-live': String(live)}, el('div', {class: 'hist-row'}, open, more), panel);
+    return el('li', {class: 'hist', 'data-key': key, 'data-live': String(live), 'data-depth': String(Math.min(item.depth || 0, 4))}, el('div', {class: 'hist-row'}, open, more), panel);
   }
   function toggleHistoryMenu(key) { openHistoryMenu = openHistoryMenu === key ? '' : key; renderHistory(); }
   async function resumeHistory(item, trigger) {
@@ -1351,11 +1368,34 @@
         if (e.output !== undefined) tool.output.textContent = e.output || '(no output)';
         break;
       }
+      case 'subagent': {
+        // Sub-agent steps nest inside the Task call that started them.
+        let tool = s.tools.get(e.parent);
+        if (!tool) break;
+        if (!tool.sub) {
+          tool.subCount = 0; tool.subTitle = el('p', {class: 'subagent-title'});
+          tool.sub = el('ol', {class: 'subagent-steps', 'aria-label': 'Sub-agent steps'});
+          tool.subSteps = new Map();
+          tool.node.insertBefore(el('div', {class: 'subagent'}, tool.subTitle, tool.sub), tool.output);
+          tool.node.open = true;
+        }
+        if (e.step === 'tool') {
+          let row = tool.subSteps.get(e.id);
+          if (!row) { row = el('li', {class: 'subagent-step'}); tool.subSteps.set(e.id, row); tool.sub.append(row); tool.subCount++; }
+          row.dataset.state = e.status;
+          row.textContent = `${e.status === 'running' ? '…' : e.status === 'failed' ? '✕' : '✓'} ${e.name}${e.input ? ` · ${e.input}` : ''}`;
+          if (e.output) row.title = e.output;
+        } else if (e.step === 'text') tool.sub.append(el('li', {class: 'subagent-text', text: e.text}));
+        else if (e.text) tool.subTitle.dataset.status = e.text;
+        while (tool.sub.children.length > 40) tool.sub.firstChild.remove();
+        tool.subTitle.textContent = `Sub-agent · ${tool.subCount} tool call${tool.subCount === 1 ? '' : 's'}${tool.subTitle.dataset.status ? ` · ${tool.subTitle.dataset.status}` : ''}`;
+        break;
+      }
       case 'approval': {
         const allow = el('button', {type: 'button', class: 'primary', text: 'Allow'});
         const deny = el('button', {type: 'button', text: 'Deny'});
         const always = e.rule ? el('button', {type: 'button', class: 'subtle approval-always', text: `Always allow ${e.rule.label}`, title: 'For the rest of this session. You can remove it from the Rules chip.'}) : null;
-        const card = el('div', {class: 'approval-card', role: 'group', 'aria-labelledby': `appr-${e.requestId}`},
+        const card = el('div', {class: e.warning ? 'approval-card approval-warning' : 'approval-card', role: 'group', 'aria-labelledby': `appr-${e.requestId}`},
           el('div', {class: 'approval-text'},
             el('h3', {id: `appr-${e.requestId}`, text: `${who} asks: ${e.title}`}),
             e.detail ? el('pre', {text: e.detail}) : null),
@@ -1722,6 +1762,120 @@
     if ($('team-bestof').open) paintBestOf(bestof);
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
   });
+
+  // ------------------------------------------------------- security scan --
+  let securityBack = null, lastScan = null;
+  const securityError = m => { $('team-security-error').textContent = m ? clean(m) : ''; $('team-security-error').hidden = !m; };
+  function openSecurity() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    securityBack = document.activeElement; securityError('');
+    $('team-security').showModal(); $('team-security-form').querySelector('button[type=submit]').focus();
+  }
+  const closeSecurity = () => { $('team-security').close(); (securityBack?.isConnected ? securityBack : $('team-panels')).focus(); };
+  $('team-security-close').addEventListener('click', closeSecurity);
+  $('team-security').addEventListener('cancel', event => { event.preventDefault(); closeSecurity(); });
+  $('team-security-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    securityError(''); $('team-security-status').textContent = 'Scanning…'; $('team-security-send').hidden = true;
+    $('team-security-tools').replaceChildren(); $('team-security-findings').replaceChildren();
+    try {
+      const r = lastScan = await hub.securityScan({audits: $('team-security-audits').checked, review: $('team-security-review').checked});
+      $('team-security-tools').replaceChildren(...r.tools.map(t => el('li', {text: `${t.name}: ${t.ran ? `${t.count} finding${t.count === 1 ? '' : 's'}` : t.note}`})));
+      $('team-security-findings').replaceChildren(...r.findings.map(f => el('li', {text: `[${f.severity}] ${f.file}${f.line ? `:${f.line}` : ''} · ${f.tool} ${f.rule} · ${f.message}`})));
+      $('team-security-status').textContent = `${r.findings.length} finding${r.findings.length === 1 ? '' : 's'}${r.truncated ? ' (cut off)' : ''}.${r.reviewer ? ` ${r.reviewer.account} is red-teaming the workspace for security.` : ''}`;
+      $('team-security-send').hidden = !r.findings.length || !current;
+    } catch (error) { $('team-security-status').textContent = ''; securityError(error); }
+  });
+  $('team-security-send').addEventListener('click', () => attempt(async () => {
+    if (!current || !lastScan) return;
+    const lines = lastScan.findings.map(f => `- [${f.severity}] ${f.tool} ${f.rule}: ${f.file}${f.line ? `:${f.line}` : ''} — ${f.message}`).join('\n');
+    await hub.send({session: current, text: `A security scan of this workspace found these issues. Check each one; fix the real ones (rotate nothing yourself, tell me which secrets need rotating) and explain any false positives:\n\n${lines}`});
+    closeSecurity(); announce('Sent the findings to the current session.');
+  }));
+
+  // ----------------------------------------------------------- plugins --
+  let pluginsBack = null, pluginState = null;
+  const pluginError = m => { $('team-plugins-error').textContent = m ? clean(m) : ''; $('team-plugins-error').hidden = !m; };
+  const pluginStatus = m => { $('team-plugins-status').textContent = m || ''; };
+  async function pluginRun(input, label) {
+    pluginError(''); pluginStatus(`${label}…`);
+    try {
+      let r = await hub.pluginAction({account: $('team-plugins-account').value, scope: $('team-plugins-scope').value, ...input});
+      if (r.needsConfirm) {
+        // A marketplace-declared install command: the person reads it and decides.
+        if (!window.confirm(`Installing ${r.plugin} runs this command from its marketplace:\n\n${r.command}\n\nRun it?`)) { pluginStatus('Not installed.'); return; }
+        r = await hub.pluginAction({account: $('team-plugins-account').value, scope: $('team-plugins-scope').value, ...input, acceptCommand: r.sha256});
+      }
+      pluginStatus(`${label}: done.${r.restart ? ' New sessions pick it up.' : ''}`);
+      await loadPlugins();
+    } catch (error) { pluginStatus(''); pluginError(error); }
+  }
+  function pluginRow(p, buttons) {
+    return el('li', {class: 'plugin-row'}, el('div', {class: 'plugin-text'}, el('strong', {text: p.name}), el('span', {class: 'plugin-meta', text: [p.marketplace, p.version && `v${p.version}`, p.scope, p.enabled === false && 'disabled'].filter(Boolean).join(' · ')}), el('span', {class: 'plugin-desc', text: p.description || ''})), el('div', {class: 'plugin-actions'}, ...buttons));
+  }
+  const btn = (text, fn) => { const b = el('button', {type: 'button', text}); b.addEventListener('click', fn); return b; };
+  function paintPlugins() {
+    const s = pluginState; if (!s) return;
+    $('team-plugins-installed').replaceChildren(...(s.installed.length ? s.installed.map(p => pluginRow(p, [
+      btn(p.enabled ? 'Disable' : 'Enable', () => pluginRun({action: p.enabled ? 'disable' : 'enable', plugin: p.id}, `${p.enabled ? 'Disabling' : 'Enabling'} ${p.name}`)),
+      btn('Update', () => pluginRun({action: 'update', plugin: p.id}, `Updating ${p.name}`)),
+      btn('Uninstall', () => { if (window.confirm(`Uninstall ${p.name} from ${s.account}?`)) pluginRun({action: 'uninstall', plugin: p.id}, `Uninstalling ${p.name}`); }),
+    ])) : [el('li', {class: 'plugin-empty', text: 'No plugins installed for this account.'})]));
+    $('team-plugins-markets').replaceChildren(...(s.marketplaces.length ? s.marketplaces.map(m => pluginRow({name: m.name, description: m.source}, [
+      btn('Refresh', () => pluginRun({action: 'marketplace-update', name: m.name}, `Refreshing ${m.name}`)),
+      btn('Remove', () => { if (window.confirm(`Remove the ${m.name} marketplace from ${s.account}?`)) pluginRun({action: 'marketplace-remove', name: m.name}, `Removing ${m.name}`); }),
+    ])) : [el('li', {class: 'plugin-empty', text: 'No marketplaces added.'})]));
+    const q = $('team-plugins-filter').value.trim().toLowerCase();
+    const avail = s.available.filter(p => !q || `${p.name} ${p.description} ${p.marketplace}`.toLowerCase().includes(q)).slice(0, 100);
+    $('team-plugins-available').replaceChildren(...(avail.length ? avail.map(p => pluginRow(p, [btn('Install', () => pluginRun({action: 'install', plugin: p.id}, `Installing ${p.name}`))])) : [el('li', {class: 'plugin-empty', text: q ? 'No plugins match.' : 'Nothing available. Add a marketplace first.'})]));
+  }
+  async function loadPlugins() {
+    try { pluginState = await hub.plugins({account: $('team-plugins-account').value}); paintPlugins(); }
+    catch (error) { pluginError(error); }
+  }
+  async function openPlugins() {
+    pluginsBack = document.activeElement; pluginError(''); pluginStatus('Loading…');
+    const accounts = (await hub.accounts().catch(() => [])).filter(a => a.provider === 'claude');
+    if (!accounts.length) { showError('Add a Claude Code account first. Plugins are a Claude Code feature.'); return; }
+    $('team-plugins-account').replaceChildren(...accounts.map(a => el('option', {value: a.name, text: a.name})));
+    $('team-plugins').showModal(); $('team-plugins-account').focus();
+    await loadPlugins(); if (!$('team-plugins-error').hidden) pluginStatus(''); else pluginStatus('');
+  }
+  const closePlugins = () => { $('team-plugins').close(); (pluginsBack?.isConnected ? pluginsBack : $('team-panels')).focus(); };
+  $('team-plugins-close').addEventListener('click', closePlugins);
+  $('team-plugins').addEventListener('cancel', event => { event.preventDefault(); closePlugins(); });
+  $('team-plugins-account').addEventListener('change', () => loadPlugins());
+  $('team-plugins-filter').addEventListener('input', () => paintPlugins());
+  $('team-plugins-add').addEventListener('submit', event => { event.preventDefault(); const source = $('team-plugins-source').value.trim(); if (source) pluginRun({action: 'marketplace-add', source}, `Adding ${source}`).then(() => { if ($('team-plugins-error').hidden) $('team-plugins-source').value = ''; }); });
+
+  // ---------------------------------------------------------- dev check --
+  const devCheck = window.overkill.devCheck;
+  let devBack = null;
+  const devError = m => { $('team-devcheck-error').textContent = m ? clean(m) : ''; $('team-devcheck-error').hidden = !m; };
+  function paintDevCheck(r) {
+    $('team-devcheck-status').textContent = !r ? '' : r.ok ? `No problems found at ${r.url}.` : `${r.problems.length} problem${r.problems.length === 1 ? '' : 's'} at ${r.url}:`;
+    $('team-devcheck-problems').replaceChildren(...(r?.problems || []).map(p => el('li', {text: p})));
+  }
+  async function openDevCheck() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    devBack = document.activeElement; devError(''); paintDevCheck(null);
+    const cfg = await devCheck.get().catch(() => ({}));
+    $('team-devcheck-url').value = cfg.url || ''; $('team-devcheck-auto').checked = !!cfg.auto;
+    $('team-devcheck').showModal(); $('team-devcheck-url').focus();
+  }
+  const closeDevCheck = () => { $('team-devcheck').close(); (devBack?.isConnected ? devBack : $('team-panels')).focus(); };
+  $('team-devcheck-close').addEventListener('click', closeDevCheck);
+  $('team-devcheck').addEventListener('cancel', event => { event.preventDefault(); closeDevCheck(); });
+  $('team-devcheck-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    try { const cfg = await devCheck.set({url: $('team-devcheck-url').value, auto: $('team-devcheck-auto').checked}); devError(''); announce(cfg.auto ? 'Saved. The dev server is checked after each turn that changes files.' : 'Saved.'); }
+    catch (error) { devError(error); }
+  });
+  $('team-devcheck-run').addEventListener('click', async () => {
+    try { devError(''); $('team-devcheck-status').textContent = 'Checking…'; paintDevCheck(await devCheck.run({url: $('team-devcheck-url').value})); }
+    catch (error) { $('team-devcheck-status').textContent = ''; devError(error); }
+  });
+  hub.onEvent(event => { if (event.type === 'devcheck' && $('team-devcheck').open) paintDevCheck(event.result); });
 
   // ------------------------------------------------------------- PR agent --
   const prWatch = window.overkill.prWatch;
@@ -2128,7 +2282,14 @@
     add('Panels', 'Debate: two agents argue a question', () => openDebate());
     add('Panels', 'Best of N: one task on several accounts, keep the best', () => openBestOf());
     add('Panels', 'Fan out: run one prompt over a list of items', () => openFanOut());
+    for (const [format, label] of [['openai', 'OpenAI chat format'], ['sharegpt', 'ShareGPT format']]) add('Data', `Export conversations for training (${label}, JSONL)`, () => attempt(async () => {
+      const r = await hub.exportTrajectories({format});
+      if (r.saved) announce(`Exported ${r.count} conversation${r.count === 1 ? '' : 's'} to ${r.path}${r.errors?.length ? ` (${r.errors.length} skipped)` : ''}. Secrets that look like keys were replaced with [REDACTED].`);
+    }));
     add('Panels', 'PR agent: fix CI, answer reviews, review new PRs', () => openPrWatch());
+    add('Panels', 'Dev server check: console errors and failed requests after changes', () => openDevCheck());
+    add('Panels', 'Security scan: secrets, rules and dependency audits, plus a security red-team', () => openSecurity());
+    add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
@@ -2913,7 +3074,9 @@
   const voiceApi = window.overkill.voice;
   const voicePrefs = (() => { try { return JSON.parse(localStorage.getItem('overkill.voice') || '{}'); } catch { return {}; } })();
   const saveVoicePrefs = () => localStorage.setItem('overkill.voice', JSON.stringify(voicePrefs));
-  let handsFree = false, dictating = null, voiceBack = null, speakingNow = false;
+  let handsFree = false, dictating = null, voiceBack = null, speakingNow = false, answerSpoken = false;
+  const conversing = () => handsFree && voicePrefs.converse === true;
+  const listenWake = () => voiceApi.listen({mode: 'wake', wake: voicePrefs.wake || 'hey overkill'}).catch(() => {});
   const voiceError = m => { $('team-voice-error').textContent = m ? clean(m) : ''; $('team-voice-error').hidden = !m; };
   function paintVoice(text) {
     $('team-voice-dot').hidden = !handsFree && !dictating;
@@ -2939,6 +3102,9 @@
     dictating = null; paintVoice();
     if (!s || !text) return;
     $('team-voice-heard').textContent = `Heard: “${text}”`;
+    if (conversing() && /^(goodbye|good bye|stop listening|end (the )?conversation|that'?s all)[.!]?$/i.test(text)) {
+      handsFree = false; voiceApi.stop().catch(() => {}); paintVoice(); announce('Conversation ended.'); return;
+    }
     s.textarea.value = s.textarea.value.trim() ? `${s.textarea.value.trimEnd()} ${text}` : text;
     s.textarea.dispatchEvent(new Event('input'));
     if ((handsFree && !wasDictating) || voicePrefs.autosend !== false) s.textarea.form?.requestSubmit();
@@ -2949,22 +3115,28 @@
       const v = event.event || {};
       if (v.event === 'wake') { dictating = sessions.get(selected) || null; paintVoice('Heard the wake phrase. Listening…'); announce('Listening.'); }
       else if (v.event === 'partial') paintVoice(`Hearing: ${v.text || ''}`);
-      else if (v.event === 'utterance') { if (v.timeout || !v.text) { dictating = null; paintVoice(); } else deliverUtterance(String(v.text).trim()); }
+      else if (v.event === 'utterance') { if (v.timeout || !v.text) { dictating = null; paintVoice(); if (handsFree) listenWake(); } else deliverUtterance(String(v.text).trim()); }
       else if (v.event === 'speaking') speakingNow = true;
-      else if (v.event === 'spoken') { speakingNow = false; if (handsFree) voiceApi.listen({mode: 'wake', wake: voicePrefs.wake}).catch(() => {}); }
+      else if (v.event === 'spoken') {
+        speakingNow = false;
+        // In conversation mode the reply to an answer needs no wake phrase.
+        if (conversing() && answerSpoken && sessions.get(selected)) { answerSpoken = false; dictating = sessions.get(selected); paintVoice('Your turn. Listening…'); voiceApi.listen({mode: 'dictate'}).catch(() => {}); }
+        else if (handsFree) listenWake();
+      }
       else if (v.event === 'error') { voiceError(v.message); showError(v.message); dictating = null; paintVoice(); }
       else if (v.event === 'exit') { handsFree = false; dictating = null; paintVoice(); }
       return;
     }
     // Read finished answers aloud for the selected session.
-    if (event.type === 'session_event' && event.event.kind === 'turn_end' && event.event.ok && voicePrefs.read && event.event.session === selected && event.event.text) {
+    if (event.type === 'session_event' && event.event.kind === 'turn_end' && event.event.ok && (voicePrefs.read || conversing()) && event.event.session === selected && event.event.text) {
+      answerSpoken = conversing();
       voiceApi.stop().catch(() => {}).then(() => voiceApi.speak({text: event.event.text, voice: voicePrefs.voice})).catch(error => showError(error));
     }
   });
   $('team-voice-open').addEventListener('click', () => attempt(async () => {
     voiceBack = document.activeElement; voiceError('');
     $('team-voice-wake').value = voicePrefs.wake || 'hey overkill';
-    $('team-voice-read').checked = !!voicePrefs.read; $('team-voice-autosend').checked = voicePrefs.autosend !== false;
+    $('team-voice-read').checked = !!voicePrefs.read; $('team-voice-autosend').checked = voicePrefs.autosend !== false; $('team-voice-converse').checked = voicePrefs.converse === true;
     $('team-voice').showModal(); paintVoice(); $('team-voice-toggle').focus();
     try {
       const st = await voiceApi.start();
@@ -2977,7 +3149,7 @@
   const closeVoice = () => { $('team-voice').close(); (voiceBack?.isConnected ? voiceBack : $('team-voice-open')).focus(); };
   $('team-voice-close').addEventListener('click', closeVoice);
   $('team-voice').addEventListener('cancel', event => { event.preventDefault(); closeVoice(); });
-  for (const [id, key, prop] of [['team-voice-read', 'read', 'checked'], ['team-voice-autosend', 'autosend', 'checked'], ['team-voice-voice', 'voice', 'value'], ['team-voice-wake', 'wake', 'value']]) {
+  for (const [id, key, prop] of [['team-voice-read', 'read', 'checked'], ['team-voice-autosend', 'autosend', 'checked'], ['team-voice-converse', 'converse', 'checked'], ['team-voice-voice', 'voice', 'value'], ['team-voice-wake', 'wake', 'value']]) {
     $(id).addEventListener('change', () => { voicePrefs[key] = $(id)[prop]; saveVoicePrefs(); });
   }
   $('team-voice-toggle').addEventListener('click', async () => {

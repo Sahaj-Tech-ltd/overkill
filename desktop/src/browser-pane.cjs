@@ -98,6 +98,43 @@ class BrowserPane {
     this.emit({type: 'state', open: false});
     return {closed: true};
   }
+  // Dev server check: load the page, then report console errors, failed loads
+  // and 4xx/5xx responses, plus a screenshot. Used after an agent changes files.
+  async check(address, {settleMs = 1500, timeoutMs = 20000} = {}) {
+    const url = normalizeAddress(address);
+    const view = this.ensure();
+    view.setBounds(this.bounds); view.setVisible(this.visible);
+    const c = view.webContents, problems = [];
+    const add = text => { if (problems.length < 40) problems.push(String(text).slice(0, 500)); };
+    const onConsole = (...args) => {
+      // Electron 35+ passes one details object; older versions pass (event, level, message, line, source).
+      const d = args[0] && typeof args[0] === 'object' && 'message' in args[0] ? args[0] : {level: args[1], message: args[2], lineNumber: args[3], sourceId: args[4]};
+      const level = typeof d.level === 'number' ? ['verbose', 'info', 'warning', 'error'][d.level] : String(d.level);
+      if (level === 'error') add(`console error: ${d.message}${d.sourceId ? ` (${String(d.sourceId).split('/').pop()}:${d.lineNumber || 0})` : ''}`);
+    };
+    const onFail = (_e, code, description, failedUrl, mainFrame) => { if (code !== -3) add(`${mainFrame ? 'page' : 'resource'} failed to load: ${failedUrl} (${description})`); };
+    const onGone = () => add('the page crashed');
+    const filter = {urls: ['http://*/*', 'https://*/*']};
+    const requests = c.session.webRequest;
+    requests.onCompleted(filter, details => { if (details.webContentsId === c.id && details.statusCode >= 400) add(`HTTP ${details.statusCode}: ${details.method} ${details.url}`); });
+    c.on('console-message', onConsole); c.on('did-fail-load', onFail); c.on('render-process-gone', onGone);
+    try {
+      await new Promise(resolve => {
+        const timer = setTimeout(() => { add(`the page did not finish loading within ${Math.round(timeoutMs / 1000)} s`); resolve(); }, timeoutMs);
+        const done = () => { clearTimeout(timer); c.removeListener('did-finish-load', done); c.removeListener('did-fail-load', done); resolve(); };
+        c.once('did-finish-load', done); c.once('did-fail-load', done);
+        c.loadURL(url).catch(() => {});
+      });
+      await new Promise(resolve => setTimeout(resolve, settleMs)); // let scripts run and log
+      let shot = null;
+      try { shot = await this.capture(); } catch {}
+      return {url, title: c.getTitle(), ok: problems.length === 0, problems, screenshot: shot?.path || '', preview: shot?.preview || '', at: Date.now()};
+    } finally {
+      c.removeListener('console-message', onConsole); c.removeListener('did-fail-load', onFail); c.removeListener('render-process-gone', onGone);
+      requests.onCompleted(filter, null);
+      this.state();
+    }
+  }
   // Screenshot of the visible page, saved where the agent hub accepts
   // attachments. Returns the file path plus a small preview for the chip.
   async capture() {

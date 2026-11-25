@@ -879,3 +879,30 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .fanout-table td:nth-child(5) { white-space: pre-wrap; max-width: 520px; }
 .fanout-table td div { max-height: 9em; overflow: auto; }
 .prwatch-pr[hidden] { display: none !important; }
+.approval-warning { border-color: var(--t-warn); }
+
+/* Sub-agent (Task tool) activity nested in its call */
+.subagent { margin: 6px 0; padding: 6px 10px; border-left: 2px solid var(--t-line-2); }
+.subagent-title { margin: 0 0 4px; font-size: 12px; color: var(--t-soft); }
+.subagent-steps { list-style: none; margin: 0; padding: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 220px; overflow: auto; }
+.subagent-step[data-state="failed"] { color: var(--t-warn); }
+.subagent-text { white-space: pre-wrap; font-family: inherit; color: var(--t-text); margin: 4px 0; }
+
+/* Session tree: forks indent under the conversation they branched from */
+.hist[data-depth="1"] { margin-left: 12px; } .hist[data-depth="2"] { margin-left: 24px; } .hist[data-depth="3"] { margin-left: 36px; } .hist[data-depth="4"] { margin-left: 48px; }
+
+.devcheck-problems { font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 260px; overflow: auto; padding-left: 18px; }
+
+.security-tools { font-size: 12px; color: var(--t-soft); padding-left: 18px; margin: 4px 0; }
+.plugin-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--t-line-2); border-radius: 6px; }
+.plugin-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px; border-bottom: 1px solid var(--t-line-2); }
+.plugin-row:last-child { border-bottom: 0; }
+.plugin-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plugin-meta { font-size: 11px; color: var(--t-soft); }
+.plugin-desc { font-size: 12px; color: var(--t-text); overflow-wrap: anywhere; }
+.plugin-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.plugin-empty { padding: 8px 10px; font-size: 12px; color: var(--t-soft); }
+.plugin-add { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.plugin-add input { flex: 1; }
+#team-plugins h3 { font-size: 13px; margin: 10px 0 4px; }
+#team-plugins-filter { width: 100%; margin-bottom: 6px; }

@@ -284,6 +284,52 @@
     <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
   </dialog>
+  <dialog id="team-security" class="wide-dialog" aria-labelledby="team-security-title">
+    <h2 id="team-security-title">Security scan</h2>
+    <p class="dialog-help">Runs the scanners installed on this computer over the workspace: gitleaks for secrets, semgrep with the workspace's own .semgrep.yml, and dependency audits when you turn them on. A reviewer account can then red-team the workspace for security, starting from these findings.</p>
+    <form id="team-security-form" class="schedule-grid">
+      <span></span><label class="gw-bool"><input id="team-security-audits" type="checkbox"> Dependency audits (npm audit, govulncheck; these contact the npm registry and the Go vulnerability database)</label>
+      <span></span><label class="gw-bool"><input id="team-security-review" type="checkbox"> Ask the reviewer account for a security red-team too</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Scan</button></div>
+    </form>
+    <p id="team-security-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-security-status" class="dialog-help" role="status"></p>
+    <ul id="team-security-tools" class="security-tools"></ul>
+    <ul id="team-security-findings" class="devcheck-problems"></ul>
+    <div class="dialog-actions"><button id="team-security-send" type="button" hidden>Send findings to the current session to fix</button><span class="spacer"></span><button id="team-security-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-plugins" class="wide-dialog" aria-labelledby="team-plugins-title">
+    <h2 id="team-plugins-title">Claude Code plugins</h2>
+    <p class="dialog-help">Each Claude Code account has its own marketplaces and plugins. Changes apply to sessions started after them.</p>
+    <div class="schedule-grid">
+      <label for="team-plugins-account">Account</label><select id="team-plugins-account"></select>
+      <label for="team-plugins-scope">Install for</label><select id="team-plugins-scope"><option value="user">This account, every workspace</option><option value="project">This workspace, shared in the repo</option><option value="local">This workspace, only me</option></select>
+    </div>
+    <p id="team-plugins-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-plugins-status" class="dialog-help" role="status"></p>
+    <h3>Installed</h3>
+    <ul id="team-plugins-installed" class="plugin-list"></ul>
+    <h3>Marketplaces</h3>
+    <ul id="team-plugins-markets" class="plugin-list"></ul>
+    <form id="team-plugins-add" class="plugin-add"><label for="team-plugins-source">Add a marketplace</label><input id="team-plugins-source" type="text" placeholder="owner/repo, https URL or folder" maxlength="500"><button type="submit">Add</button></form>
+    <h3>Available</h3>
+    <input id="team-plugins-filter" type="search" placeholder="Filter plugins" aria-label="Filter available plugins" maxlength="100">
+    <ul id="team-plugins-available" class="plugin-list"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-plugins-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-devcheck" class="wide-dialog" aria-labelledby="team-devcheck-title">
+    <h2 id="team-devcheck-title">Dev server check</h2>
+    <p class="dialog-help">Loads your dev server in the browser pane and lists console errors, failed loads and error responses. With the automatic check on, it runs after every turn that changes files and sends any problems, with a screenshot, back to that session (at most 3 rounds in a row).</p>
+    <form id="team-devcheck-form" class="schedule-grid">
+      <label for="team-devcheck-url">Dev server address</label><input id="team-devcheck-url" type="text" placeholder="localhost:3000" maxlength="2000">
+      <span></span><label class="gw-bool"><input id="team-devcheck-auto" type="checkbox"> Check automatically after a turn changes files</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button id="team-devcheck-run" type="button">Check now</button><button type="submit" class="accent">Save</button></div>
+    </form>
+    <p id="team-devcheck-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-devcheck-status" class="dialog-help" role="status"></p>
+    <ul id="team-devcheck-problems" class="devcheck-problems"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-devcheck-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-prwatch" class="wide-dialog" aria-labelledby="team-prwatch-title">
     <h2 id="team-prwatch-title">PR agent</h2>
     <p class="dialog-help">Watches GitHub through the <code>gh</code> CLI you are signed in to, for this workspace's repository. When CI fails, review comments arrive or the branch conflicts, the details go to the account you pick, in its open session here or a new one. A repository watch sends each new pull request to an account for review. Checks run every minute while Overkill is open.</p>
@@ -468,6 +514,7 @@
       <label for="team-voice-voice">Voice</label><select id="team-voice-voice"><option value="">System default</option></select>
       <span></span><label class="gw-bool"><input id="team-voice-read" type="checkbox"> Read answers aloud</label>
       <span></span><label class="gw-bool"><input id="team-voice-autosend" type="checkbox" checked> Send dictated messages right away</label>
+      <span></span><label class="gw-bool"><input id="team-voice-converse" type="checkbox"> Conversation mode (hands-free): read each answer aloud, then listen for your reply without the wake phrase. Say “goodbye” to stop.</label>
     </div>
     <p id="team-voice-heard" class="voice-heard" aria-live="polite"></p>
     <p id="team-voice-error" class="dialog-error" role="alert" hidden></p>

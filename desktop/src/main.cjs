@@ -13,7 +13,7 @@ const {SettingsStore} = require('./settings.cjs');
 const {StopMarker,haltOwnedWork}=require('./stop-marker.cjs');
 const {validate: coordinationInput, methods: coordinationMethods} = require('./coordination.cjs');
 const {profileDirectory} = require('./profile.cjs');
-const {BrowserPane, pruneCaptures} = require('./browser-pane.cjs');
+const {BrowserPane, pruneCaptures, normalizeAddress} = require('./browser-pane.cjs');
 const {Snapshots} = require('./snapshots.cjs');
 const {saveImage} = require('./attachments.cjs');
 const {searchFiles} = require('./file-search.cjs');
@@ -155,6 +155,17 @@ else {
       reviewPlan: input => hub.reviewPlan({session: input?.session, requestId: input?.requestId, approve: input?.approve === true, feedback: input?.feedback, mode: input?.mode}),
       setAutoResume: on => hub.setAutoResume(on !== false), cancelResume: id => hub.cancelResume(id), setSafetyHooks: on => hub.setSafetyHooks(on !== false),
       startFanOut: input => hub.startFanOut({prompt: input?.prompt, items: input?.items, accounts: input?.accounts, concurrency: input?.concurrency, worktrees: input?.worktrees === true, workspace}),
+      exportTrajectories: async input => {
+        const r = await hub.exportTrajectories({workspace, format: input?.format});
+        if (!r.count) throw new Error(r.errors.length ? `Nothing to export. ${r.errors[0]}` : 'There are no saved conversations in this workspace yet.');
+        const selected = await dialog.showSaveDialog(window, {title: 'Export conversations for training', defaultPath: `overkill-${r.format}.jsonl`, filters: [{name: 'JSON Lines', extensions: ['jsonl']}]});
+        if (selected.canceled || !selected.filePath) return {saved: false};
+        await fs.writeFile(selected.filePath, r.jsonl, 'utf8');
+        return {saved: true, path: selected.filePath, count: r.count, errors: r.errors};
+      },
+      securityScan: input => hub.securityScan({workspace, audits: input?.audits === true, review: input?.review === true}),
+      plugins: input => hub.plugins({account: input?.account}),
+      pluginAction: input => hub.pluginAction({account: input?.account, action: input?.action, plugin: input?.plugin, source: input?.source, name: input?.name, scope: input?.scope, acceptCommand: input?.acceptCommand, workspace}),
       fanOutState: id => hub.fanOutState(id), stopFanOut: id => hub.stopFanOut(id), fanOutMarkdown: id => hub.fanOutMarkdown(id),
       startBestOf: input => hub.startBestOf({prompt: input?.prompt, accounts: input?.accounts, workspace}), bestOfState: id => hub.bestOfState(id), pickBestOf: input => hub.pickBestOf({id: input?.id, session: input?.session}), discardBestOf: id => hub.discardBestOf(id),
       compact: id => hub.compact(id), usage: input => hub.usageLedger({days: input?.days}),
@@ -244,6 +255,45 @@ else {
       poll: id => prWatcher.pollNow(watchId(id)),
     };
     for (const [name, fn] of Object.entries(prCalls)) register(`desktop:prwatch:${name}`, fn);
+    // Dev server check: after a turn changes files, load the workspace's dev
+    // server in the browser pane and send console errors and failed requests
+    // back to the session (at most 3 automatic rounds in a row).
+    const devFile = path.join(home, 'devcheck.json');
+    const readDev = async () => { try { return JSON.parse(await fs.readFile(devFile, 'utf8')) || {}; } catch { return {}; } };
+    const devFor = async ws => (await readDev())[path.resolve(ws || '')] || {url: '', auto: false};
+    const devRounds = new Map();
+    const runDevCheck = async url => { const r = await pane().check(url); if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'devcheck', result: {...r, preview: ''}}); return r; };
+    hub.on('event', value => {
+      const e = value?.event;
+      if (value?.type === 'session_event' && e?.kind === 'message' && e.role === 'user' && !String(e.text || '').startsWith('Overkill loaded the dev server')) devRounds.delete(e.session);
+      if (value?.type !== 'session_event' || e?.kind !== 'changes') return;
+      const s = hub.sessions.get(e.session);
+      if (!s || s.role === 'reviewer' || s.fanOut || s.bestOf) return;
+      devFor(s.workspace).then(async cfg => {
+        if (!cfg.auto || !cfg.url || !browserPane) return;
+        const r = await runDevCheck(cfg.url);
+        if (r.ok) { s.out({kind: 'info', text: `Dev server check passed: ${r.url}`}); devRounds.delete(s.id); return; }
+        const n = (devRounds.get(s.id) || 0) + 1;
+        if (n > 3) { s.out({kind: 'info', text: `Dev server still shows ${r.problems.length} problem(s) after 3 automatic rounds; not sending more. Open the browser pane to look.`}); return; }
+        devRounds.set(s.id, n);
+        const text = `Overkill loaded the dev server at ${r.url} after your changes and found ${r.problems.length} problem(s):\n\n${r.problems.map(p => `- ${p}`).join('\n')}\n\nFix them. A screenshot is attached.`;
+        await hub.send({session: s.id, text, ...(r.screenshot ? {images: [r.screenshot]} : {})});
+      }).catch(error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Dev server check failed: ${error.message}`}); });
+    });
+    const devCalls = {
+      get: () => devFor(workspace),
+      set: async input => {
+        if (!workspace) throw new Error('Choose a workspace folder first.');
+        const url = String(input?.url || '').trim();
+        if (url) normalizeAddress(url);
+        const all = await readDev();
+        all[path.resolve(workspace)] = {url, auto: input?.auto === true && !!url};
+        await fs.writeFile(devFile, JSON.stringify(all, null, 2), {mode: 0o600});
+        return all[path.resolve(workspace)];
+      },
+      run: async input => runDevCheck(String(input?.url || (await devFor(workspace)).url || '')),
+    };
+    for (const [name, fn] of Object.entries(devCalls)) register(`desktop:devcheck:${name}`, fn);
     // Source control for the workspace, or the selected session's worktree.
     const gitPanel = new GitPanel();
     const gitDir = input => input?.session ? hub.session(String(input.session)).workspace : workspace;

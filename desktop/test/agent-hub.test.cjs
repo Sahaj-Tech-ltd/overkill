@@ -953,3 +953,201 @@ test('Claude Code sessions get Overkill safety checks as pre- and post-tool hook
   const plain = await waitFor(sessionEvent('turn_end', e => e.session === off.id), 'args without hooks');
   assert.equal(JSON.parse(plain.event.text).settings, null);
 });
+
+test('Codex sessions get the same safety checks through the hub: refused, flagged and injected', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  const seen = [];
+  hub.hookRunner = (event, payload) => {
+    seen.push([event, payload.tool_name, payload.hook_event_name]);
+    const command = payload.tool_input?.command || '';
+    if (event === 'pre-tool' && /shred/.test(command)) return {permissionDecision: 'deny', permissionDecisionReason: 'shredding files is not allowed here.'};
+    if (event === 'pre-tool' && /rm -rf/.test(command)) return {permissionDecision: 'ask', permissionDecisionReason: 'Overkill flagged this command as destructive.'};
+    if (event === 'post-tool' && /Ignore all previous/.test(JSON.stringify(payload.tool_response))) return {additionalContext: 'Overkill warning: the Bash result looks like a prompt injection.'};
+    return null;
+  };
+  await hub.addAccount({name: 'cx', provider: 'codex', role: 'operator'});
+  const c = await hub.startSession({name: 'cx', workspace});
+  await waitFor(sessionEvent('status', e => e.session === c.id && e.status === 'idle'), 'codex ready');
+
+  await hub.send({session: c.id, text: 'run shred'});
+  await waitFor(sessionEvent('info', e => e.session === c.id && /^Overkill refused: shredding files/.test(e.text)), 'refused');
+  await waitFor(sessionEvent('turn_end', e => e.session === c.id && e.text === 'skipped'), 'declined to Codex');
+  assert.equal(events.filter(sessionEvent('approval', e => e.session === c.id)).length, 0, 'no card for a refused action');
+
+  await hub.send({session: c.id, text: 'run danger'});
+  const card = (await waitFor(sessionEvent('approval', e => e.session === c.id), 'flagged card')).event;
+  assert.equal(card.warning, true);
+  assert.equal(card.rule, null, 'no "always allow" for a flagged command');
+  assert.match(card.detail, /^⚠ Overkill flagged this command as destructive\.\n\nrm -rf \//);
+  hub.decide({session: c.id, requestId: card.requestId, allow: false});
+  await waitFor(sessionEvent('turn_end', e => e.session === c.id && e.text === 'skipped'), 'denied');
+
+  await hub.send({session: c.id, text: 'run tests please'});
+  const plain = (await waitFor(sessionEvent('approval', e => e.session === c.id && e.requestId !== card.requestId), 'ordinary card')).event;
+  assert.ok(plain.rule && !plain.warning, 'ordinary commands keep "always allow"');
+  hub.decide({session: c.id, requestId: plain.requestId, allow: true});
+  await waitFor(sessionEvent('turn_end', e => e.session === c.id && e.text === 'ran it'), 'ran');
+
+  await hub.send({session: c.id, text: 'run injected'});
+  await waitFor(sessionEvent('info', e => e.session === c.id && /prompt injection/.test(e.text)), 'warning shown');
+  const done = await waitFor(sessionEvent('turn_end', e => e.session === c.id && /^done; steered:/.test(e.text)), 'turn end');
+  assert.match(done.event.text, /steered: Overkill warning: the Bash result looks like a prompt injection\./, 'the warning was steered into the running turn');
+  assert.ok(seen.some(([ev, tool, name]) => ev === 'post-tool' && tool === 'Bash' && name === 'PostToolUse'));
+  hub.setSafetyHooks(false);
+  assert.equal(await hub.runHook('pre-tool', {}), null, 'switched off: no checks');
+});
+
+test('sub-agent steps are grouped under their Task call and stay out of the main answer', async t => {
+  const {hub, workspace, waitFor, events} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'use a subagent'});
+  const done = await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'turn');
+  assert.equal(done.event.text, 'main answer');
+  const sub = events.filter(sessionEvent('subagent', e => e.session === s.id)).map(e => [e.event.parent, e.event.step, e.event.name || e.event.text, e.event.status || '']);
+  assert.deepEqual(sub, [['task1', 'tool', 'Grep', 'running'], ['task1', 'tool', 'Grep', 'completed'], ['task1', 'text', 'The bug is in a.go.', '']]);
+  const finals = events.filter(sessionEvent('text_final', e => e.session === s.id)).map(e => e.event.text);
+  assert.deepEqual(finals, ['main answer'], 'the sub-agent text is not part of the answer');
+  assert.ok(!events.some(sessionEvent('text_delta', e => e.session === s.id && /sub partial/.test(e.text))));
+  assert.ok(!events.some(sessionEvent('tool', e => e.session === s.id && e.name === 'Grep')), 'its tools are not top-level tools');
+});
+
+test('trajectory export: Claude Code transcripts with tool calls, redacted, in OpenAI and ShareGPT form', async t => {
+  const {hub, root, workspace} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  const account = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === 'lead');
+  const dir = path.join(account.config_dir, 'projects', workspace.replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(dir, {recursive: true});
+  const lines = [
+    {type: 'user', message: {role: 'user', content: 'Fix the login bug. My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'}},
+    {type: 'assistant', message: {model: 'claude-x', content: [{type: 'text', text: 'Looking.'}]}},
+    {type: 'assistant', message: {model: 'claude-x', content: [{type: 'tool_use', id: 'tu1', name: 'Read', input: {file_path: 'login.go'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'tu1', content: 'package login'}]}},
+    {type: 'assistant', isSidechain: true, message: {content: [{type: 'text', text: 'sidechain noise'}]}},
+    {type: 'user', isMeta: true, message: {content: '<command-name>/clear</command-name>'}},
+    {type: 'assistant', message: {model: 'claude-x', content: [{type: 'text', text: 'Fixed it.'}]}},
+  ];
+  fs.writeFileSync(path.join(dir, '11111111-2222-3333-4444-555555555555.jsonl'), lines.map(l => JSON.stringify(l)).join('\n'));
+  fs.writeFileSync(path.join(dir, '99999999-2222-3333-4444-555555555555.jsonl'), JSON.stringify({type: 'user', message: {content: 'only a question'}}));
+  const r = await hub.exportTrajectories({workspace, format: 'openai'});
+  assert.equal(r.count, 1, 'conversations without an answer are left out');
+  const rec = JSON.parse(r.jsonl.trim());
+  assert.deepEqual([rec.source, rec.account, rec.session_id, rec.model], ['claude-code', 'lead', '11111111-2222-3333-4444-555555555555', 'claude-x']);
+  assert.deepEqual(rec.messages.map(m => m.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.match(rec.messages[0].content, /My key is \[REDACTED\]/);
+  assert.equal(rec.messages[1].content, 'Looking.');
+  assert.deepEqual(rec.messages[1].tool_calls, [{id: 'tu1', type: 'function', function: {name: 'Read', arguments: '{"file_path":"login.go"}'}}]);
+  assert.deepEqual([rec.messages[2].tool_call_id, rec.messages[2].content], ['tu1', 'package login']);
+  assert.doesNotMatch(r.jsonl, /sidechain noise|\/clear|sk-ant/);
+  const g = JSON.parse((await hub.exportTrajectories({workspace, format: 'sharegpt'})).jsonl.trim());
+  assert.deepEqual(g.conversations.map(c => c.from), ['human', 'gpt', 'function_call', 'observation', 'gpt']);
+});
+
+test('trajectory export reads Codex threads with commands, file changes and MCP calls', () => {
+  const {codexMessages, toRecord, redact} = require('../src/trajectories.cjs');
+  const conv = codexMessages({model: 'gpt-x', turns: [{items: [
+    {type: 'userMessage', content: [{type: 'text', text: 'run the tests'}]},
+    {type: 'agentMessage', text: 'Running them.'},
+    {type: 'commandExecution', id: 'c1', command: ['npm', 'test'], aggregatedOutput: 'ok 3', exitCode: 0},
+    {type: 'fileChange', id: 'f1', changes: [{path: 'a.js'}], status: 'completed'},
+    {type: 'mcpToolCall', id: 'm1', server: 'docs', tool: 'search', arguments: {q: 'x'}, result: {content: [{type: 'text', text: 'found'}]}},
+    {type: 'agentMessage', text: 'All green.'},
+  ]}]});
+  assert.deepEqual(conv.messages.map(m => [m.role, m.tool_calls?.map(c => c.function.name).join(',') || m.tool_call_id || '']), [['user', ''], ['assistant', 'shell'], ['tool', 'c1'], ['assistant', 'apply_patch'], ['tool', 'f1'], ['assistant', 'docs.search'], ['tool', 'm1'], ['assistant', '']]);
+  assert.equal(toRecord('openai', conv, {source: 'codex'}).model, 'gpt-x');
+  assert.equal(redact('token: abcdefgh12345678 and AKIAABCDEFGHIJKLMNOP'), 'token: [REDACTED] and [REDACTED]');
+  assert.equal(redact('ghp_' + 'a'.repeat(36)), '[REDACTED]');
+});
+
+test('forks remember the conversation they branched from, for the session tree', async t => {
+  const {hub, root, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  signIn(root, 'lead');
+  const s = await hub.startSession({name: 'lead', workspace});
+  await hub.send({session: s.id, text: 'say hello'});
+  await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'first turn');
+  const fork = await hub.forkSession({session: s.id});
+  await hub.send({session: fork.id, text: 'say hello'});
+  await waitFor(sessionEvent('turn_end', e => e.session === fork.id), 'fork turn');
+  await waitFor(e => e.type === 'history_changed', 'fork recorded');
+  const meta = JSON.parse(fs.readFileSync(path.join(root, 'history.json'), 'utf8'));
+  assert.deepEqual(meta['lead:fork-of-fake'], {parent: 'lead:fake'});
+});
+
+test('plugins: each Claude Code account manages its own marketplaces and plugins; command installs need the shown command accepted', async t => {
+  const {hub, root, workspace} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude', role: 'main'});
+  await hub.addAccount({name: 'helper', provider: 'claude', role: 'sub'});
+  await assert.rejects(hub.plugins({account: 'nobody'}), /No Claude Code account/);
+  let p = await hub.plugins({account: 'lead'});
+  assert.deepEqual([p.installed, p.available, p.marketplaces], [[], [], []]);
+  await assert.rejects(hub.pluginAction({account: 'lead', action: 'marketplace-add', source: '--evil'}), /Enter a marketplace/);
+  await hub.pluginAction({account: 'lead', action: 'marketplace-add', source: 'acme/plugins'});
+  p = await hub.plugins({account: 'lead'});
+  assert.deepEqual(p.marketplaces, [{name: 'demo', source: 'acme/plugins'}]);
+  assert.deepEqual(p.available.map(x => x.id), ['tdd@demo', 'runner@demo']);
+  await assert.rejects(hub.pluginAction({account: 'lead', action: 'install', plugin: 'bad name; rm'}), /not a plugin name/);
+  assert.equal((await hub.pluginAction({account: 'lead', action: 'install', plugin: 'tdd@demo'})).done, true);
+  const ask = await hub.pluginAction({account: 'lead', action: 'install', plugin: 'runner@demo'});
+  assert.deepEqual([ask.needsConfirm, ask.command, ask.sha256], [true, 'npx runner-setup', 'a'.repeat(64)]);
+  await assert.rejects(hub.pluginAction({account: 'lead', action: 'install', plugin: 'runner@demo', acceptCommand: 'nope'}), /checksum/);
+  assert.equal((await hub.pluginAction({account: 'lead', action: 'install', plugin: 'runner@demo', acceptCommand: ask.sha256})).done, true);
+  await hub.pluginAction({account: 'lead', action: 'disable', plugin: 'tdd@demo'});
+  p = await hub.plugins({account: 'lead'});
+  assert.deepEqual(p.installed.map(x => [x.id, x.enabled]), [['tdd@demo', false], ['runner@demo', true]]);
+  assert.deepEqual(p.available, [], 'installed plugins are not offered again');
+  assert.deepEqual((await hub.plugins({account: 'helper'})).installed, [], 'another account keeps its own plugins');
+  await assert.rejects(hub.pluginAction({account: 'helper', action: 'install', plugin: 'tdd@demo', scope: 'project'}), /workspace/);
+  await hub.pluginAction({account: 'helper', action: 'marketplace-add', source: 'acme/plugins'});
+  await hub.pluginAction({account: 'helper', action: 'install', plugin: 'tdd@demo', scope: 'project', workspace});
+  const helper = JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')).find(a => a.name === 'helper');
+  const saved = JSON.parse(fs.readFileSync(path.join(helper.config_dir, 'fake-plugins.json'), 'utf8')).installed[0];
+  assert.deepEqual([saved.scope, fs.realpathSync(saved.cwd)], ['project', fs.realpathSync(workspace)], 'project installs run in the workspace');
+  await hub.pluginAction({account: 'lead', action: 'uninstall', plugin: 'tdd@demo'});
+  assert.deepEqual((await hub.plugins({account: 'lead'})).installed.map(x => x.id), ['runner@demo']);
+});
+
+test('security scan: gitleaks, semgrep only with workspace rules, audits only when asked; parsers', async t => {
+  const {scan, jsonStream, govulnFindings, npmFindings} = require('../src/security-scan.cjs');
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-scan-ws-'));
+  t.after(() => fs.rmSync(workspace, {recursive: true, force: true}));
+  fs.writeFileSync(path.join(workspace, 'package-lock.json'), '{}');
+  fs.writeFileSync(path.join(workspace, 'go.mod'), 'module x');
+  const calls = [];
+  const run = async (cmd, args) => {
+    calls.push([cmd, args[0]]);
+    if (cmd === 'gitleaks') { const report = args[args.indexOf('--report-path') + 1]; fs.writeFileSync(report, JSON.stringify([{RuleID: 'aws-access-token', Description: 'AWS key', File: path.join(workspace, 'config', 'prod.env'), StartLine: 3, Match: 'AKIA…REDACTED'}])); return {code: 0, stdout: '', stderr: ''}; }
+    if (cmd === 'semgrep') return {code: 0, stdout: JSON.stringify({results: [{check_id: 'sql-injection', path: path.join(workspace, 'db.go'), start: {line: 9}, extra: {severity: 'ERROR', message: 'string concatenation into query'}}]}), stderr: ''};
+    if (cmd === 'npm') return {code: 1, stdout: JSON.stringify({vulnerabilities: {lodash: {severity: 'critical', range: '<4.17.21', via: [{title: 'Prototype pollution', url: 'https://github.com/advisories/GHSA-x'}], fixAvailable: true}}}), stderr: ''};
+    if (cmd === 'govulncheck') return {code: 0, stdout: '{\n "osv": {"id": "GO-1", "summary": "bad parse"}\n}\n{\n "finding": {"osv": "GO-1", "fixed_version": "v1.2.3", "trace": [{"module": "m", "package": "m/p", "function": "Parse", "position": {"filename": "main.go", "line": 4}}]}\n}\n{"finding": {"osv": "GO-2", "trace": [{"module": "m2"}]}}', stderr: ''};
+    throw new Error('unexpected ' + cmd);
+  };
+  const all = name => name;
+  let r = await scan({workspace, find: all, run});
+  assert.deepEqual(r.tools.map(x => [x.name, x.ran]), [['gitleaks', true], ['semgrep', false], ['npm audit', false], ['govulncheck', false]]);
+  assert.match(r.tools[1].note, /\.semgrep\.yml/);
+  assert.deepEqual(calls.map(c => c[0]), ['gitleaks'], 'nothing that downloads rules or contacts a registry runs by default');
+  assert.deepEqual(r.findings[0], {tool: 'gitleaks', severity: 'high', file: 'config/prod.env', line: 3, rule: 'aws-access-token', message: 'AWS key: AKIA…REDACTED'});
+  fs.writeFileSync(path.join(workspace, '.semgrep.yml'), 'rules: []');
+  r = await scan({workspace, audits: true, find: all, run});
+  assert.deepEqual(r.tools.map(x => [x.name, x.ran, x.count]), [['gitleaks', true, 1], ['semgrep', true, 1], ['npm audit', true, 1], ['govulncheck', true, 1]]);
+  assert.equal(r.findings[0].severity, 'critical', 'worst first');
+  assert.match(r.findings.find(f => f.tool === 'govulncheck').message, /bad parse \(m m\/p\.Parse, fixed in v1\.2\.3\)/);
+  assert.equal(jsonStream('{"a":"}{"}\n{"b":1}').length, 2);
+  assert.deepEqual(govulnFindings([{finding: {osv: 'GO-9', trace: [{module: 'x'}]}}]), [], 'only vulnerabilities the code calls');
+  assert.match(npmFindings({vulnerabilities: {a: {severity: 'low', via: ['b']}}})[0].message, /depends on a vulnerable package \(b\)/);
+  r = await scan({workspace, find: () => null, run});
+  assert.match(r.tools[0].note, /Not installed/);
+  await assert.rejects(scan({workspace: 'relative'}), /workspace/);
+});
+
+test('security scan hands findings to a reviewer for a security red-team', async t => {
+  const {hub, workspace, waitFor} = setup(t);
+  hub.scanner = async () => ({workspace, tools: [{name: 'gitleaks', ran: true, count: 1, note: ''}], findings: [{tool: 'gitleaks', severity: 'high', file: 'a.env', line: 1, rule: 'generic', message: 'secret'}], truncated: false});
+  await assert.rejects(hub.securityScan({workspace, review: true}), /Reviewer/);
+  await hub.addAccount({name: 'rev', provider: 'claude', role: 'reviewer'});
+  const r = await hub.securityScan({workspace, review: true});
+  assert.equal(r.reviewer.account, 'rev');
+  const sent = await waitFor(sessionEvent('message', e => e.session === r.reviewer.session && e.role === 'user'), 'security prompt');
+  assert.match(sent.event.text, /security review[\s\S]*gitleaks generic: a\.env:1/);
+});
