@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:hub-event', listener);
       return () => ipcRenderer.removeListener('desktop:hub-event', listener);
     }]]))),
+  workflows: Object.freeze(Object.fromEntries(['list', 'get', 'save', 'remove', 'run', 'stop', 'runs'].map(name => [name, input => ipcRenderer.invoke(`desktop:workflows:${name}`, input)]))),
+  triggers: Object.freeze(Object.fromEntries(['list', 'add', 'update', 'remove', 'rotate'].map(name => [name, input => ipcRenderer.invoke(`desktop:triggers:${name}`, input)]))),
   extensions: Object.freeze(Object.fromEntries(['status', 'reload', 'enable', 'disable', 'trustWorkspace', 'untrustWorkspace', 'commands', 'run', 'slash', 'runSlash', 'expandSlash', 'panels', 'panelMessage', 'openFolder'].map(name => [name, input => ipcRenderer.invoke(`desktop:ext:${name}`, input)]))),
   policy: () => ipcRenderer.invoke('desktop:policy'),
   telemetry: Object.freeze(Object.fromEntries(['get', 'save', 'stats'].map(name => [name, input => ipcRenderer.invoke(`desktop:telemetry:${name}`, input)]))),

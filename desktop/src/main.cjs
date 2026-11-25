@@ -28,6 +28,8 @@ const {RemoteControl} = require('./remote.cjs');
 const {RemoteRuns, checkTarget, publicRuntime} = require('./remote-runs.cjs');
 const {ExtensionHost, createProtocolHandler} = require('./extensions.cjs');
 const {loadPolicy} = require('./policy.cjs');
+const {WorkflowRunner, WorkflowStore} = require('./workflows.cjs');
+const {Triggers} = require('./triggers.cjs');
 const {OtelExporter, validateConfig: validateTelemetry} = require('./otel.cjs');
 // Extension panels are served from overkill-ext://<name>/... into sandboxed iframes.
 protocol.registerSchemesAsPrivileged([{scheme: 'overkill-ext', privileges: {standard: true, secure: true}}]);
@@ -46,7 +48,7 @@ try {
     app.setPath('userData', profile);
   }
 } catch (error) { console.error(error.message); app.exit(1); }
-let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel;
+let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel, workflowRunner, triggers;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
@@ -532,6 +534,61 @@ else {
       history: id => remoteRuns.history(String(id || '')),
     };
     for (const [name, fn] of Object.entries(runCalls)) register(`desktop:remoteruns:${name}`, fn);
+    // Workflows: saved multi-step runs (prompts, fan-outs, judges, shell, if)
+    // across accounts. Webhook triggers start a workflow or send a prompt when
+    // something POSTs to their secret loopback URL.
+    const workflowStore = new WorkflowStore({userDir: path.join(home, 'workflows')});
+    workflowRunner = new WorkflowRunner({hub});
+    workflowRunner.on('run', run => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'workflow_run', run}); });
+    const runWorkflow = async ({name, inputs, workspace: ws, allowShell}) => {
+      const where = ws || workspace;
+      if (!where) throw new Error('Choose a workspace folder first.');
+      const {workflow} = await workflowStore.get({workspace: where, name});
+      return workflowRunner.run(workflow, {inputs, workspace: where, allowShell: allowShell === true});
+    };
+    const runPrompt = async ({account, prompt, workspace: ws}) => {
+      const where = ws || workspace;
+      if (!where || !(await fs.stat(where).catch(() => null))?.isDirectory()) throw new Error('Choose a workspace folder first.');
+      const same = s => s.account.name === account && s.status !== 'closed' && !s.worktree && path.resolve(s.workspace) === path.resolve(where);
+      let id = [...hub.sessions.values()].find(same)?.id;
+      if (!id) id = (await hub.startSession({name: account, workspace: where})).id;
+      await hub.send({session: id, text: prompt});
+      return {session: id};
+    };
+    const triggersPortFile = path.join(home, 'triggers-port.json');
+    let triggerPort = 8790;
+    try { triggerPort = JSON.parse(await fs.readFile(triggersPortFile, 'utf8')).port || 8790; } catch {}
+    triggers = new Triggers({file: path.join(home, 'triggers.json'), port: triggerPort, runWorkflow, runPrompt});
+    triggers.on('change', list => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'triggers', list}); });
+    triggers.on('fire', fire => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'trigger_fire', fire}); });
+    const startTriggers = async () => {
+      if (triggers.server) return;
+      try { await triggers.start(); }
+      catch (error) {
+        if (error.code !== 'EADDRINUSE') throw error;
+        triggers.port = 0; const {port} = await triggers.start();
+        await fs.writeFile(triggersPortFile, JSON.stringify({port}), {mode: 0o600});
+      }
+    };
+    triggers.load().then(list => (list.length ? startTriggers() : null)).catch(error => console.error('triggers:', error.message));
+    const flowCalls = {
+      list: () => workflowStore.list({workspace}),
+      get: name => workflowStore.get({workspace, name: String(name || '')}),
+      save: input => workflowStore.save({workspace, scope: input?.scope === 'user' ? 'user' : 'project', workflow: input?.workflow}),
+      remove: input => workflowStore.remove({workspace, scope: input?.scope === 'user' ? 'user' : 'project', name: input?.name}),
+      run: input => runWorkflow({name: String(input?.name || ''), inputs: input?.inputs, allowShell: input?.allowShell === true}),
+      stop: id => workflowRunner.stop(String(id || '')),
+      runs: () => workflowRunner.list(),
+    };
+    for (const [name, fn] of Object.entries(flowCalls)) register(`desktop:workflows:${name}`, fn);
+    const triggerCalls = {
+      list: async () => ({port: triggers.actualPort || 0, triggers: triggers.list()}),
+      add: async input => { await startTriggers(); return triggers.add({name: input?.name, target: input?.target, secret: input?.secret, enabled: input?.enabled !== false}); },
+      update: input => triggers.update(String(input?.id || ''), input?.patch && typeof input.patch === 'object' ? input.patch : {}),
+      remove: id => triggers.remove(String(id || '')),
+      rotate: id => triggers.rotateToken(String(id || '')),
+    };
+    for (const [name, fn] of Object.entries(triggerCalls)) register(`desktop:triggers:${name}`, fn);
     // Machine policy (an administrator's policy.json), desktop extensions and
     // OpenTelemetry export.
     policy = loadPolicy({allowEnvOverride: !app.isPackaged, log: message => console.warn('policy:', message)});
@@ -786,6 +843,6 @@ else {
     quitting = true;
     cancelCanvasSnapshots();
     scheduler?.stop(); prWatcher?.stop();
-    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(extensions?.dispose()).catch(() => {}), Promise.resolve(otel?.shutdown({timeoutMs: 3000})).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
+    Promise.all([Promise.resolve(remote?.dispose()).catch(() => {}), Promise.resolve(remoteRuns?.close()).catch(() => {}), Promise.resolve(extensions?.dispose()).catch(() => {}), Promise.resolve(workflowRunner?.dispose()).catch(() => {}), Promise.resolve(triggers?.stop()).catch(() => {}), Promise.resolve(otel?.shutdown({timeoutMs: 3000})).catch(() => {}), Promise.resolve(daemon?.stop()).catch(() => {}), Promise.resolve(voice?.close()).catch(() => {}), Promise.resolve(toolsPool?.closeAll()).catch(() => {}), Promise.resolve(gateways?.close()).catch(() => {}), Promise.resolve(hub?.closeAll()).catch(() => {}), Promise.resolve(terminals?.closeAll()).catch(() => {}), Promise.resolve(backend?.stop())]).finally(() => { quitReady = true; app.quit(); });
   });
 }

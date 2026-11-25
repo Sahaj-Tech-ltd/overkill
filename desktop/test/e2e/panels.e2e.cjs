@@ -345,3 +345,36 @@ test('desktop extensions run sandboxed with a working panel; machine policy show
   await page.locator('#team-telemetry-close').click();
   assert.deepEqual(errors, []);
 });
+
+test('workflows: built-ins listed, a saved shell workflow runs from the panel and from a webhook trigger', {timeout: 300000}, async t => {
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-wf'});
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('Workflows and webhook');
+  await page.keyboard.press('Enter');
+  await page.locator('#team-workflows[open]').waitFor();
+  await page.locator('#team-workflows-list').getByText('implement-test-fix', {exact: true}).waitFor({timeout: 30000});
+  await page.locator('#team-workflows-editor summary').click();
+  await page.locator('#team-workflows-json').fill(JSON.stringify({name: 'say-hello', description: 'echo a greeting', inputs: [{name: 'who', label: 'Who', default: 'world'}], steps: [{id: 'greet', type: 'shell', command: 'node -e "console.log(\'hello \' + process.env.WF_INPUT_WHO)"'}]}));
+  await page.locator('#team-workflows-save').click();
+  await page.locator('#team-workflows-list').getByText('say-hello', {exact: true}).waitFor();
+  assert.ok(fs.existsSync(path.join(dirs.ws, '.overkill', 'workflows', 'say-hello.json')));
+  await page.locator('#team-workflows-list li', {hasText: 'say-hello'}).locator('button', {hasText: 'Run'}).click();
+  await page.locator('#team-wf-in-who').fill('e2e');
+  await page.locator('#team-workflows-shell').check();
+  await page.locator('#team-workflows-run button[type=submit]').click();
+  await page.locator('#team-workflows-runs').getByText('say-hello · done').waitFor({timeout: 60000});
+  const runs = await page.evaluate(() => window.overkill.workflows.runs());
+  assert.match(runs[0].steps[0].text, /hello e2e/);
+  // Webhook: POST JSON to the trigger URL; the payload fills the input.
+  const trigger = await page.evaluate(() => window.overkill.triggers.add({name: 'hook', target: {type: 'workflow', name: 'say-hello', inputs: {who: 'sender.login'}, allowShell: true}}));
+  assert.match(trigger.url, /^http:\/\/127\.0\.0\.1:\d+\/hook\//);
+  const res = await fetch(trigger.url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({sender: {login: 'octocat'}})});
+  assert.equal(res.status, 202);
+  const bad = await fetch(trigger.url.replace(/[^/]+$/, 'wrong-token'), {method: 'POST', body: '{}'});
+  assert.equal(bad.status, 404);
+  await page.waitForFunction(async () => (await window.overkill.workflows.runs()).some(r => r.status === 'done' && /hello octocat/.test(r.steps[0].text)), null, {timeout: 60000, polling: 500});
+  await page.evaluate(id => window.overkill.triggers.remove(id), trigger.id);
+  assert.equal(await dialogError(page, 'team-workflows-error'), '');
+  await page.locator('#team-workflows-close').click();
+  assert.deepEqual(errors, []);
+});

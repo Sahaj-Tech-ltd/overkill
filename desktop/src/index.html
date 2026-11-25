@@ -284,6 +284,39 @@
     <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
   </dialog>
+  <dialog id="team-workflows" class="wide-dialog" aria-labelledby="team-workflows-title">
+    <h2 id="team-workflows-title">Workflows</h2>
+    <p class="dialog-help">A workflow is a saved run of steps across your accounts: prompts, fan-outs over a list, parallel steps, a judge that sends work back until it passes, shell commands and if/else. Built-ins can be copied and changed. Steps that need an approval wait in their session.</p>
+    <p id="team-workflows-error" class="dialog-error" role="alert" hidden></p>
+    <ul id="team-workflows-list" class="plugin-list"></ul>
+    <form id="team-workflows-run" class="schedule-grid" hidden>
+      <h3 id="team-workflows-run-title" class="span-all"></h3>
+      <div id="team-workflows-inputs" class="span-all schedule-grid"></div>
+      <span></span><label id="team-workflows-shell-row" class="gw-bool"><input id="team-workflows-shell" type="checkbox"> Allow its shell commands to run in this workspace</label>
+      <span></span><div class="dialog-actions"><button id="team-workflows-run-cancel" type="button">Cancel</button><span class="spacer"></span><button type="submit" class="accent">Run</button></div>
+    </form>
+    <h3>Runs</h3>
+    <ul id="team-workflows-runs" class="plugin-list"></ul>
+    <details id="team-workflows-editor">
+      <summary>Edit or write a workflow (JSON)</summary>
+      <textarea id="team-workflows-json" rows="14" spellcheck="false" aria-label="Workflow JSON"></textarea>
+      <div class="dialog-actions"><select id="team-workflows-scope" aria-label="Save to"><option value="project">This workspace (.overkill/workflows)</option><option value="user">All my workspaces</option></select><span class="spacer"></span><button id="team-workflows-save" type="button">Save workflow</button></div>
+    </details>
+    <details id="team-triggers">
+      <summary>Webhook triggers</summary>
+      <p class="dialog-help">Each trigger has a secret URL on this computer (127.0.0.1). A POST with JSON starts a workflow (inputs taken from the payload) or sends a prompt with {{payload.path}} filled in. For GitHub or CI, put a tunnel such as cloudflared in front, and set a secret so the request must carry GitHub's signature.</p>
+      <ul id="team-triggers-list" class="plugin-list"></ul>
+      <form id="team-triggers-form" class="schedule-grid">
+        <label for="team-trig-name">Name</label><input id="team-trig-name" type="text" maxlength="80" placeholder="PR opened">
+        <label for="team-trig-type">Runs</label><select id="team-trig-type"><option value="workflow">A workflow</option><option value="prompt">A prompt</option></select>
+        <label for="team-trig-target">Workflow or account</label><input id="team-trig-target" type="text" maxlength="64" placeholder="workflow name, or the account for a prompt">
+        <label for="team-trig-map">Inputs or prompt</label><textarea id="team-trig-map" rows="3" maxlength="20000" placeholder='Workflow: {"task": "pull_request.title"}  Prompt: Review {{payload.pull_request.html_url}}'></textarea>
+        <label for="team-trig-secret">Secret (optional)</label><input id="team-trig-secret" type="password" autocomplete="off" maxlength="256" placeholder="GitHub webhook secret">
+        <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit">Add trigger</button></div>
+      </form>
+    </details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-workflows-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="team-extensions" class="wide-dialog" aria-labelledby="team-extensions-title">
     <h2 id="team-extensions-title">Desktop extensions</h2>
     <p class="dialog-help">An extension is a folder with extension.json in the app's extensions folder, or in this workspace's .overkill/extensions once you trust the workspace. It can add commands, slash commands and panels. Its code runs in its own sandboxed process with only the permissions it lists.</p>

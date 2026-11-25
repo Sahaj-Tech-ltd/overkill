@@ -915,3 +915,9 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .ext-panel h4 { margin: 0 0 4px; font-size: 12px; color: var(--t-soft); }
 .ext-frame { width: 100%; height: 260px; border: 1px solid var(--t-line-2); border-radius: 6px; background: var(--t-bg, #fff); }
 #team-extensions h3 { font-size: 13px; margin: 10px 0 4px; }
+
+#team-workflows h3 { font-size: 13px; margin: 10px 0 4px; }
+#team-workflows-json { width: 100%; font: 12px/1.45 ui-monospace, Consolas, monospace; }
+#team-workflows .span-all { grid-column: 1 / -1; }
+.subagent-step[data-depth="1"] { padding-left: 14px; }
+.linklike { background: none; border: 0; padding: 0; color: var(--t-accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }

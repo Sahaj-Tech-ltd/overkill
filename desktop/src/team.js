@@ -1776,6 +1776,103 @@
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
   });
 
+  // ----------------------------------------------------------- workflows --
+  const flows = window.overkill.workflows, trig = window.overkill.triggers;
+  let flowBack = null, flowRuns = [], flowPicked = null;
+  const flowError = m => { $('team-workflows-error').textContent = m ? clean(m) : ''; $('team-workflows-error').hidden = !m; };
+  async function flowAct(fn, done) { try { flowError(''); await fn(); if (done) announce(done); } catch (error) { flowError(error); } }
+  async function paintFlows() {
+    const list = await flows.list();
+    $('team-workflows-list').replaceChildren(...list.map(w => pluginRow({name: w.name, marketplace: w.scope === 'builtin' ? 'built-in' : w.scope === 'user' ? 'all workspaces' : 'this workspace', scope: w.error ? 'error' : `${w.steps} step${w.steps === 1 ? '' : 's'}${w.shell ? ' · runs shell' : ''}`, description: w.error || w.description || ''}, [
+      w.error ? '' : btn('Run', () => openFlowRun(w)),
+      w.error ? '' : btn(w.scope === 'builtin' ? 'Copy' : 'Edit', () => flowAct(async () => {
+        const {workflow} = await flows.get(w.name);
+        $('team-workflows-json').value = JSON.stringify(workflow, null, 2);
+        $('team-workflows-scope').value = w.scope === 'user' ? 'user' : 'project';
+        $('team-workflows-editor').open = true; $('team-workflows-json').focus();
+      })),
+      w.scope === 'builtin' ? '' : btn('Delete', () => { if (window.confirm(`Delete the ${w.name} workflow?`)) flowAct(async () => { await flows.remove({name: w.name, scope: w.scope}); await paintFlows(); }, 'Deleted.'); }),
+    ].filter(Boolean))));
+  }
+  function openFlowRun(w) {
+    flowPicked = w;
+    $('team-workflows-run-title').textContent = `Run ${w.name}`;
+    $('team-workflows-inputs').replaceChildren(...w.inputs.flatMap(i => {
+      const id = `team-wf-in-${i.name}`;
+      const input = i.multiline ? el('textarea', {id, rows: 3, value: i.default || ''}) : el('input', {id, type: 'text', value: i.default || ''});
+      input.dataset.input = i.name;
+      return [el('label', {for: id, text: `${i.label || i.name}${i.required ? ' *' : ''}`}), input];
+    }));
+    $('team-workflows-shell-row').hidden = !w.shell; $('team-workflows-shell').checked = false;
+    $('team-workflows-run').hidden = false;
+    ($('team-workflows-inputs').querySelector('input,textarea') || $('team-workflows-run').querySelector('button[type=submit]')).focus();
+  }
+  $('team-workflows-run-cancel').addEventListener('click', () => { $('team-workflows-run').hidden = true; flowPicked = null; });
+  $('team-workflows-run').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!flowPicked) return;
+    const inputs = Object.fromEntries([...$('team-workflows-inputs').querySelectorAll('[data-input]')].map(n => [n.dataset.input, n.value]));
+    flowAct(async () => { await flows.run({name: flowPicked.name, inputs, allowShell: $('team-workflows-shell').checked}); $('team-workflows-run').hidden = true; flowPicked = null; }, 'Workflow started.');
+  });
+  const STEP_MARK = {waiting: '·', running: '…', done: '✓', failed: '✕', skipped: '–', stopped: '■'};
+  function paintFlowRuns() {
+    $('team-workflows-runs').replaceChildren(...(flowRuns.length ? flowRuns.slice().reverse().map(r => {
+      const steps = el('ol', {class: 'subagent-steps'}, ...r.steps.map(st => {
+        const li = el('li', {class: 'subagent-step', 'data-state': st.status === 'failed' ? 'failed' : st.status, 'data-depth': st.parent ? '1' : '0'});
+        li.append(`${STEP_MARK[st.status] || '·'} ${st.title || st.id} (${st.type})${st.verdict ? ` · ${st.verdict}` : ''}${st.attempts > 1 ? ` · attempt ${st.attempts}` : ''}${st.items?.length ? ` · ${st.items.filter(i => i.status === 'done').length}/${st.items.length} items` : ''}`);
+        if (st.session && sessions.has(st.session)) { const open = el('button', {type: 'button', class: 'linklike', text: 'open session'}); open.addEventListener('click', () => { closeFlows(); select(st.session, true); }); li.append(' ', open); }
+        if (st.text) li.title = st.text;
+        return li;
+      }));
+      const buttons = r.status === 'running' ? [btn('Stop', () => flowAct(() => flows.stop(r.id), 'Stopped.'))] : [];
+      return el('li', {class: 'plugin-row'}, el('div', {class: 'plugin-text'}, el('strong', {text: `${r.name} · ${r.status}`}), r.error ? el('span', {class: 'plugin-desc', text: r.error}) : '', steps), el('div', {class: 'plugin-actions'}, ...buttons));
+    }) : [el('li', {class: 'plugin-empty', text: 'No runs yet.'})]));
+  }
+  $('team-workflows-save').addEventListener('click', () => flowAct(async () => {
+    let workflow;
+    try { workflow = JSON.parse($('team-workflows-json').value); } catch (error) { throw new Error(`That is not valid JSON: ${error.message}`); }
+    await flows.save({workflow, scope: $('team-workflows-scope').value});
+    await paintFlows();
+  }, 'Workflow saved.'));
+  async function paintTriggers() {
+    const {port, triggers: list} = await trig.list();
+    $('team-triggers-list').replaceChildren(...(list.length ? list.map(t => pluginRow({name: t.name, marketplace: t.target.type === 'workflow' ? `workflow ${t.target.name}` : `prompt to ${t.target.account}`, scope: t.enabled ? (t.hasSecret ? 'on · signed' : 'on') : 'off', description: [t.url || `not listening${port ? '' : ' yet'}`, t.lastFired ? `last: ${new Date(t.lastFired).toLocaleString()} ${t.lastResult}` : ''].filter(Boolean).join(' · ')}, [
+      btn('Copy URL', () => flowAct(async () => { await navigator.clipboard.writeText(t.url); }, 'URL copied. Treat it like a password.')),
+      btn(t.enabled ? 'Turn off' : 'Turn on', () => flowAct(async () => { await trig.update({id: t.id, patch: {enabled: !t.enabled}}); await paintTriggers(); })),
+      btn('New URL', () => flowAct(async () => { await trig.rotate(t.id); await paintTriggers(); }, 'The old URL stops working now.')),
+      btn('Remove', () => { if (window.confirm(`Remove the ${t.name} trigger?`)) flowAct(async () => { await trig.remove(t.id); await paintTriggers(); }); }),
+    ])) : [el('li', {class: 'plugin-empty', text: 'No triggers.'})]));
+  }
+  $('team-triggers-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const type = $('team-trig-type').value, target = $('team-trig-target').value.trim(), map = $('team-trig-map').value.trim();
+    flowAct(async () => {
+      let t;
+      if (type === 'workflow') { let inputs = {}; if (map) { try { inputs = JSON.parse(map); } catch { throw new Error('Inputs must be JSON, like {"task": "pull_request.title"}.'); } } t = {type, name: target, inputs}; }
+      else t = {type, account: target, prompt: map};
+      await trig.add({name: $('team-trig-name').value, target: t, secret: $('team-trig-secret').value || undefined});
+      $('team-trig-secret').value = ''; $('team-trig-name').value = ''; await paintTriggers();
+    }, 'Trigger added.');
+  });
+  hub.onEvent(event => {
+    if (event.type === 'workflow_run') {
+      const i = flowRuns.findIndex(r => r.id === event.run.id);
+      if (i >= 0) flowRuns[i] = event.run; else flowRuns.push(event.run);
+      if ($('team-workflows').open) paintFlowRuns();
+      if (event.run.status !== 'running' && i >= 0) announce(`Workflow ${event.run.name} ${event.run.status}.`);
+    } else if (event.type === 'triggers' && $('team-workflows').open) paintTriggers().catch(() => {});
+    else if (event.type === 'trigger_fire' && !event.fire.ok) showError(`Trigger ${event.fire.name} failed: ${event.fire.error}`);
+  });
+  async function openFlows() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    flowBack = document.activeElement; flowError(''); $('team-workflows-run').hidden = true;
+    $('team-workflows').showModal();
+    try { flowRuns = await flows.runs(); await paintFlows(); paintFlowRuns(); await paintTriggers(); } catch (error) { flowError(error); }
+  }
+  const closeFlows = () => { $('team-workflows').close(); (flowBack?.isConnected ? flowBack : $('team-panels')).focus(); };
+  $('team-workflows-close').addEventListener('click', closeFlows);
+  $('team-workflows').addEventListener('cancel', event => { event.preventDefault(); closeFlows(); });
+
   // ---------------------------------------------------------- extensions --
   const deskExtApi = window.overkill.extensions;
   let deskExtBack = null;
@@ -2468,6 +2565,7 @@
     add('Panels', 'Security scan: secrets, rules and dependency audits, plus a security red-team', () => openSecurity());
     add('Panels', 'Remote runs: keep an agent going on SSH or a cloud sandbox while this PC is off', () => openRemoteRuns());
     add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
+    add('Panels', 'Workflows and webhook triggers', () => openFlows());
     add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
