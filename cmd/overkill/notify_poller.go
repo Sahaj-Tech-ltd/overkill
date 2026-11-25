@@ -37,6 +37,9 @@ type notifyBots struct {
 	slackBot              *slackbot.Bot
 	matrixBot             *matrixbot.Bot
 	signalBot             *signalbot.Bot
+
+	// moreNotifiers holds the IRC/iMessage/WeCom/QQ/Twilio bots by name.
+	moreNotifiers map[string]gateway.Notifier
 }
 
 // startCompletionNotifyPoller spins up a goroutine that reads
@@ -197,6 +200,34 @@ func buildNotifySenders(cfg *config.Config, bots notifyBots, logger *log.Logger)
 		} else if !em.Enabled {
 			logger.Printf("notify-poller: email notify_address set but email gateway disabled; skipping")
 		}
+	}
+
+	for _, g := range moreGateways {
+		target := g.notifyTarget(cfg.Gateways)
+		if target == "" {
+			continue
+		}
+		notifier := bots.moreNotifiers[g.name]
+		if notifier == nil && g.sendOnly && g.enabled(cfg.Gateways) {
+			// Not in this hub: a REST sender works without Run.
+			if bot, err := g.build(cfg, nil); err == nil {
+				notifier, _ = bot.(gateway.Notifier)
+			} else {
+				logger.Printf("notify-poller: %s notify target set but config invalid: %v", g.name, err)
+			}
+		}
+		if notifier == nil {
+			logger.Printf("notify-poller: %s notify target set but the %s gateway is not running here; skipping", g.name, g.name)
+			continue
+		}
+		name := g.name
+		out = append(out, notifySender{
+			name: name,
+			send: func(ctx context.Context, text string) error {
+				return notifier.Notify(ctx, target, text)
+			},
+		})
+		logger.Printf("notify-poller: %s to %s", name, target)
 	}
 
 	if sl := cfg.Gateways.Slack; sl.NotifyChannelID != "" {

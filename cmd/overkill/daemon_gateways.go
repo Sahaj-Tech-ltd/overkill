@@ -279,6 +279,32 @@ func startGatewaysWithAgent(
 		}
 	}
 
+	// ── IRC, iMessage, WeCom, QQ, Twilio (more_gateways.go) ──
+	for _, g := range moreGateways {
+		if !g.enabled(cfg.Gateways) {
+			continue
+		}
+		bot, err := g.build(cfg, disp)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "daemon: %s gateway not started: %v\n", g.name, err)
+			continue
+		}
+		name := g.name
+		gwWG.Add(1)
+		go func() {
+			defer gwWG.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("gateway %s: panic: %v", name, r)
+				}
+			}()
+			fmt.Fprintf(os.Stderr, "daemon: starting %s gateway\n", name)
+			if err := bot.Run(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "daemon: %s gateway exited: %v\n", name, err)
+			}
+		}()
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

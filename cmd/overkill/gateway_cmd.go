@@ -35,6 +35,8 @@ Press Ctrl+C to stop all gateways.
   overkill gateway          run all enabled gateways
   overkill gateway --list   only print which gateways are configured
 
+IRC, iMessage (BlueBubbles), WeCom, QQ and Twilio run here too.
+
 The HTTP sidecar bridge runs separately: overkill bridge.`,
 	RunE: runGateway,
 }
@@ -77,6 +79,11 @@ func configuredGateways(cfg *config.Config) []string {
 	if g.Email.Enabled && g.Email.Check() == nil {
 		out = append(out, "email")
 	}
+	for _, m := range moreGateways {
+		if m.enabled(g) && m.check(g) == nil {
+			out = append(out, m.name)
+		}
+	}
 	if g.WhatsApp.Enabled {
 		switch g.WhatsApp.Backend {
 		case "whatsmeow":
@@ -105,9 +112,13 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	if cfg.Gateways.Email.Enabled {
 		emailErr = cfg.Gateways.Email.Check()
 	}
+	moreErrs := moreGatewayErrors(cfg)
 	if gatewayListOnly {
 		if emailErr != nil {
 			fmt.Printf("Email gateway enabled but not startable: %v\n", emailErr)
+		}
+		for _, err := range moreErrs {
+			fmt.Printf("Gateway enabled but not startable: %v\n", err)
 		}
 		if len(available) == 0 {
 			fmt.Println("No gateways enabled. Set enabled = true and tokens under [gateways.*].")
@@ -121,6 +132,9 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	}
 	if emailErr != nil {
 		return fmt.Errorf("gateway: email: %w", emailErr)
+	}
+	if len(moreErrs) > 0 {
+		return fmt.Errorf("gateway: %w", errors.Join(moreErrs...))
 	}
 	if len(available) == 0 {
 		return errors.New("gateway: no gateways enabled (set enabled = true and tokens under [gateways.*]; see --list)")

@@ -132,6 +132,22 @@ func (c *Config) Validate() []error {
 			errs = append(errs, fmt.Errorf("config: %w", err))
 		}
 	}
+	for _, g := range []struct {
+		on    bool
+		check func() error
+	}{
+		{c.Gateways.IRC.Enabled, c.Gateways.IRC.Check},
+		{c.Gateways.IMessage.Enabled, c.Gateways.IMessage.Check},
+		{c.Gateways.WeCom.Enabled, c.Gateways.WeCom.Check},
+		{c.Gateways.QQ.Enabled, c.Gateways.QQ.Check},
+		{c.Gateways.Twilio.Enabled, c.Gateways.Twilio.Check},
+	} {
+		if g.on {
+			if err := g.check(); err != nil {
+				errs = append(errs, fmt.Errorf("config: %w", err))
+			}
+		}
+	}
 
 	if _, err := c.Compaction.ResolveStrategy(true); err != nil {
 		errs = append(errs, err)
