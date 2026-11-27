@@ -1,0 +1,121 @@
+/* Git graph & history dialog (git-graph.js). Mono and dark like team.css;
+   lane colours reuse the team view's accent tones so branches stay apart. */
+dialog.gitx-dialog { width: min(1180px, 96vw); max-width: 1180px; max-height: 92vh; overflow: auto; }
+.gitx-dialog select, .gitx-dialog input[type=text], .gitx-dialog input[type=number] { display: inline-block; width: auto; margin: 0; padding: 5px 8px; background: #141414; border: 1px solid #383838; border-radius: 7px; color: #ececec; font-size: 12.5px; }
+.gitx-dialog input[type=text] { min-width: 180px; }
+.gitx-dialog h3 { margin: 14px 0 6px; font-size: 13.5px; font-weight: 500; }
+.gitx-dialog button.subtle { padding: 4px 9px; font-size: 12px; }
+.gitx-dialog .gitx-mini { padding: 2px 7px; font-size: 11.5px; }
+.gitx-dialog .spacer { flex: 1; }
+.gitx-tabs { margin-top: 6px; }
+.gitx-panel { min-height: 300px; }
+.gitx-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.gitx-check, .gitx-inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: #c9c9c9; }
+.gitx-check input { width: auto; margin: 0; }
+.gitx-line { width: 90px !important; min-width: 0 !important; }
+.gitx-status { min-height: 1.2em; margin: 8px 0 0; font-size: 12.5px; color: #c9c9c9; }
+.gitx-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .gitx-split { grid-template-columns: 1fr; } }
+
+/* Graph rows */
+.gitx-graph { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; border: 1px solid #2e2e2e; border-radius: 10px; background: #151515; outline: none; }
+.gitx-graph:focus-visible { border-color: #969696; }
+.gitx-row { display: flex; align-items: center; gap: 8px; height: 26px; padding-right: 8px; cursor: pointer; font-size: 12.5px; white-space: nowrap; }
+.gitx-row:hover { background: #1f1f1f; }
+.gitx-row.selected { background: #2b2b2b; }
+.gitx-lanes { flex: none; overflow: visible; }
+.gitx-lanes .lane { fill: none; stroke-width: 1.6; }
+.gitx-lanes .node { stroke: #151515; stroke-width: 1.5; }
+.gitx-lanes .node.head { stroke: #ececec; stroke-width: 2; }
+.gitx-lanes .lane-0 { stroke: #c9c9c9; } .gitx-lanes .node.lane-0 { fill: #c9c9c9; }
+.gitx-lanes .lane-1 { stroke: #8fb2e8; } .gitx-lanes .node.lane-1 { fill: #8fb2e8; }
+.gitx-lanes .lane-2 { stroke: #e0a184; } .gitx-lanes .node.lane-2 { fill: #e0a184; }
+.gitx-lanes .lane-3 { stroke: #7fcf97; } .gitx-lanes .node.lane-3 { fill: #7fcf97; }
+.gitx-lanes .lane-4 { stroke: #f0b660; } .gitx-lanes .node.lane-4 { fill: #f0b660; }
+.gitx-lanes .lane-5 { stroke: #b7a0e0; } .gitx-lanes .node.lane-5 { fill: #b7a0e0; }
+.gitx-lanes .lane-6 { stroke: #f08a80; } .gitx-lanes .node.lane-6 { fill: #f08a80; }
+.gitx-lanes .lane-7 { stroke: #7a7a7a; } .gitx-lanes .node.lane-7 { fill: #7a7a7a; }
+.gitx-refs { display: inline-flex; gap: 4px; flex: none; }
+.gitx-ref { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font: 11px ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 5px; border: 1px solid #383838; color: #d0d0d0; background: #222; white-space: nowrap; }
+.gitx-ref.ref-branch { border-color: #4a4a4a; }
+.gitx-ref.ref-branch.current { background: #ececec; color: #141414; border-color: #ececec; font-weight: 600; }
+.gitx-ref.ref-remote { color: #8fb2e8; border-color: #2f3d52; }
+.gitx-ref.ref-tag { color: #f0b660; border-color: #4a3b1f; }
+.gitx-ref.ref-stash { color: #b7a0e0; border-color: #3c3350; }
+.gitx-ref.ref-worktree { color: #7fcf97; border-color: #24452f; }
+.gitx-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #e4e4e4; }
+.gitx-author { flex: none; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: #a8a8a8; }
+.gitx-more { padding: 6px; text-align: center; list-style: none; }
+
+/* Commit details */
+.gitx-details { border: 1px solid #2e2e2e; border-radius: 10px; padding: 10px 12px; max-height: 62vh; overflow: auto; background: #181818; }
+.gitx-commit-title { margin: 0 0 4px !important; font-size: 14px !important; font-weight: 600 !important; overflow-wrap: anywhere; }
+.gitx-meta { margin: 0 0 6px; font-size: 12px; color: #a8a8a8; }
+.gitx-meta code { color: #8fb2e8; }
+.gitx-message { white-space: pre-wrap; font: 12.5px/1.5 system-ui, sans-serif; color: #c9c9c9; margin: 6px 0; max-height: 160px; overflow: auto; }
+.gitx-pr-line { margin: 4px 0; font-size: 12.5px; color: #c9c9c9; }
+.gitx-pr-line:empty { display: none; }
+.gitx-dialog a { color: #8fb2e8; }
+.gitx-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.gitx-files li { gap: 6px; }
+.gitx-num { font: 11.5px ui-monospace, Consolas, monospace; color: #8a8a8a; }
+.gitx-patch { max-height: 36vh; }
+.gitx-ai { border: 1px solid #383838; border-radius: 8px; background: #1f1f1f; padding: 8px 10px; margin-bottom: 10px; }
+.gitx-ai h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: #c9c9c9; }
+.gitx-ai pre { white-space: pre-wrap; font: 12.5px/1.55 system-ui, sans-serif; margin: 0 0 6px; color: #ececec; }
+
+/* Blame and history */
+.gitx-blame { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; border: 1px solid #2e2e2e; border-radius: 10px; background: #141414; font: 12px/1.55 ui-monospace, Consolas, monospace; }
+.gitx-bl { display: grid; grid-template-columns: 210px 44px minmax(0, 1fr); align-items: baseline; }
+.gitx-bl.first { border-top: 1px solid #262626; }
+.gitx-bl.uncommitted .gitx-bl-who { color: #f0b660; }
+.gitx-bl-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; color: #a8a8a8; font: inherit; text-align: left; background: transparent; border: 0; border-radius: 0; }
+button.gitx-bl-who:hover { color: #ececec; background: #1f1f1f; }
+.gitx-bl-n { color: #5f5f5f; text-align: right; padding-right: 10px; user-select: none; }
+.gitx-bl-code { white-space: pre; overflow: hidden; text-overflow: ellipsis; color: #d8d8d8; }
+.gitx-history { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; border: 1px solid #2e2e2e; border-radius: 10px; }
+.gitx-history li { border-bottom: 1px solid #262626; }
+.gitx-hist { display: flex; gap: 8px; align-items: center; width: 100%; background: transparent; border: 0; border-radius: 0; padding: 6px 8px; text-align: left; font-size: 12.5px; }
+.gitx-hist code { color: #8fb2e8; }
+.gitx-hist:hover { background: #1f1f1f; }
+
+/* Lists: branches, worktrees, stashes, patches */
+.gitx-list { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid #2e2e2e; border-radius: 10px; max-height: 34vh; overflow: auto; }
+.gitx-list > li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid #262626; font-size: 12.5px; }
+.gitx-list > li:last-child { border-bottom: 0; }
+.gitx-wts > li { flex-direction: column; align-items: stretch; gap: 4px; }
+.gitx-wts > li.missing { opacity: .6; }
+.gitx-wt-head, .gitx-wt-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gitx-path { color: #8a8a8a; font-size: 11.5px; overflow-wrap: anywhere; }
+.gitx-sessions { color: #7fcf97; }
+.gitx-warn { color: #f0b660; font-size: 12.5px; margin: 4px 0 8px; }
+.gitx-warn-chip { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: #4a3b1f; color: #f0c779; }
+
+/* Rebase */
+.gitx-rebase { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid #2e2e2e; border-radius: 10px; }
+.gitx-rebase-row { padding: 5px 8px; border-bottom: 1px solid #262626; }
+.gitx-rebase-row:last-child { border-bottom: 0; }
+.gitx-rebase-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.gitx-rebase-line code { color: #8fb2e8; }
+.gitx-rebase-row.action-drop .gitx-subject { text-decoration: line-through; color: #8a8a8a; }
+.gitx-rebase-row.action-squash, .gitx-rebase-row.action-fixup { padding-left: 28px; }
+.gitx-rebase-msg, .gitx-paste { width: 100%; box-sizing: border-box; margin-top: 6px; background: #141414; border: 1px solid #383838; border-radius: 8px; color: #ececec; padding: 6px 8px; font: 12.5px system-ui, sans-serif; resize: vertical; min-height: 0; }
+
+/* PR inbox */
+.gitx-group h3 { margin-top: 12px; }
+.gitx-prs { list-style: none; margin: 0; padding: 0; border: 1px solid #2e2e2e; border-radius: 10px; }
+.gitx-pr { padding: 6px 10px; border-bottom: 1px solid #262626; }
+.gitx-pr:last-child { border-bottom: 0; }
+.gitx-pr.pinned { background: #1e1e1e; }
+.gitx-pr-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.gitx-pr-title { color: #ececec !important; font-weight: 500; text-decoration: none; }
+.gitx-pr-title:hover { text-decoration: underline; }
+.gitx-pr .gitx-actions { margin: 4px 0 0; }
+.gitx-ci { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #5f5f5f; }
+.gitx-ci.ci-ok { background: #7fcf97; } .gitx-ci.ci-bad { background: #f08a80; } .gitx-ci.ci-wait { background: #f0b660; }
+
+/* Entry points in Source control */
+.gitx-diff-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid #262626; background: #1a1a1a; position: sticky; top: 0; }
+dialog.gitx-ask { max-width: 420px; background: #1c1c1c; border: 1px solid #383838; color: #ececec; padding: 18px; }
+dialog.gitx-ask p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; }
+dialog.gitx-ask input { width: 100%; }
