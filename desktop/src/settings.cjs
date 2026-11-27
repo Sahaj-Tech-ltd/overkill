@@ -8,9 +8,32 @@ const types = new Set(['openai', 'anthropic', 'custom']);
 // Go agent approval levels: supervised asks per its rules, safe asks before every
 // tool, yolo asks only for dangerous commands, auto never asks.
 const AUTONOMY = ['supervised', 'safe', 'yolo', 'auto'];
+// Agent behaviour keys the chat backend reads from config.toml (internal/config)
+// plus the user.yaml safety profile (internal/config/profiles.go).
+const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'x-high'];
+const PERSONALITY = ['off', 'subtle', 'witty', 'full'];
+const COMPACTION = ['auto', 'seahorse', 'lcm', 'legacy'];
+const SAFETY_PROFILES = ['yolo', 'default', 'paranoid', 'enterprise', 'remote'];
+const MODEL_ID = /^[\w./:@+-]{1,200}$/;
+const BEHAVIOUR_DEFAULTS = Object.freeze({thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'});
+function validateBehaviour(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Agent behaviour must be an object.');
+  for (const key of Object.keys(input)) if (!Object.hasOwn(BEHAVIOUR_DEFAULTS, key)) throw new Error('Unknown agent behaviour setting.');
+  const out = {...BEHAVIOUR_DEFAULTS, ...input};
+  if (!THINKING.includes(out.thinking)) throw new Error('Choose a thinking level.');
+  if (!PERSONALITY.includes(out.personality)) throw new Error('Choose a personality level.');
+  if (typeof out.language !== 'string' || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(out.language)) throw new Error('Enter a language code such as en or pt-BR.');
+  for (const key of ['rewriter', 'autoMemory']) if (typeof out[key] !== 'boolean') throw new Error('Invalid agent behaviour switch.');
+  if (!COMPACTION.includes(out.compaction)) throw new Error('Choose a compaction strategy.');
+  for (const key of ['compactSoft', 'compactHard']) if (!Number.isInteger(out[key]) || out[key] < 1 || out[key] > 100) throw new Error('Compaction triggers must be whole percentages from 1 to 100.');
+  if (out.compactSoft >= out.compactHard) throw new Error('The soft compaction trigger must be below the hard trigger.');
+  if (!Array.isArray(out.fallbackModels) || out.fallbackModels.length > 5 || out.fallbackModels.some(model => typeof model !== 'string' || !MODEL_ID.test(model))) throw new Error('List up to five valid fallback model IDs.');
+  if (!SAFETY_PROFILES.includes(out.safetyProfile)) throw new Error('Choose a safety profile.');
+  return {...out, fallbackModels: [...new Set(out.fallbackModels)]};
+}
 function validateSettings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Settings must be an object.');
-  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode', 'autonomy'].includes(key)) throw new Error('Unknown setting.');
+  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode', 'autonomy', 'behaviour'].includes(key)) throw new Error('Unknown setting.');
   if (!types.has(input.provider)) throw new Error('Choose a supported provider.');
   if (typeof input.model !== 'string' || !/^[\w./:@+-]{1,200}$/.test(input.model)) throw new Error('Enter a valid model ID.');
   const baseURL = input.baseURL || '';
@@ -27,6 +50,7 @@ function validateSettings(input) {
   const out = {provider: input.provider, model: input.model, baseURL, workspaceInstructions: input.workspaceInstructions ?? false, autoMode: input.autoMode ?? false};
   // autonomy (supervised, safe, yolo, auto) is newer than autoMode; when set it wins.
   if (input.autonomy) { out.autonomy = input.autonomy; out.autoMode = input.autonomy === 'auto'; }
+  if (input.behaviour !== undefined) out.behaviour = validateBehaviour(input.behaviour);
   return out;
 }
 
@@ -96,6 +120,22 @@ class SettingsStore {
 function configTOML(settings, backendHome) {
   // JSON strings are a subset of TOML basic strings for these validated values.
   const quote = JSON.stringify;
-  return `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "\u0024{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n[security]\nautonomy_level = ${quote(AUTONOMY.includes(settings.autonomy) ? settings.autonomy : settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n`;
+  const behaviour = settings.behaviour ? validateBehaviour(settings.behaviour) : null;
+  const fallbacks = behaviour ? behaviour.fallbackModels.filter(model => model !== settings.model) : [];
+  // Fallbacks reuse the desktop provider (agent.fallback_models takes "provider/model").
+  const fallbackLine = fallbacks.length ? `fallback_models = [${fallbacks.map(model => quote(`desktop/${model}`)).join(', ')}]\n` : '';
+  const extraModels = fallbacks.map(model => `[[providers.models]]\nid = ${quote(model)}\nname = ${quote(model)}\n`).join('');
+  let text = `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n${fallbackLine}[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "${"$"}{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n${extraModels}[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n[security]\nautonomy_level = ${quote(AUTONOMY.includes(settings.autonomy) ? settings.autonomy : settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n`;
+  if (behaviour) {
+    text += `[thinking]\nlevel = ${quote(behaviour.thinking)}\n[personality]\nlevel = ${quote(behaviour.personality)}\nlanguage = ${quote(behaviour.language)}\n`;
+    text += `[rewriter]\nenabled = ${behaviour.rewriter}\nstrip_sycophancy = ${behaviour.rewriter}\nanti_pattern_guard = ${behaviour.rewriter}\nllm_rewrite = false\n`;
+    text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\n`;
+  }
+  return text;
 }
-module.exports = {SettingsStore, validateSettings, atomicWrite, configTOML};
+// The backend reads the safety profile from <OVERKILL_HOME>/user.yaml.
+function userYAML(settings) {
+  if (!settings?.behaviour) return null;
+  return `schema_version: 1\nprofile: ${validateBehaviour(settings.behaviour).safetyProfile}\n`;
+}
+module.exports = {SettingsStore, validateSettings, validateBehaviour, atomicWrite, configTOML, userYAML, THINKING, PERSONALITY, COMPACTION, SAFETY_PROFILES, BEHAVIOUR_DEFAULTS};
