@@ -139,6 +139,9 @@ func runDesktopServer(ctx context.Context, loaded *config.Config, options deskto
 	serverConfig.SyncManager = nil
 	srv := api.NewServer(serverConfig)
 	defer srv.Close()
+	probe, stopProbe := startDesktopImpossibleProbe(runCtx, &desktopCfg)
+	defer stopProbe()
+	srv.ConfigureExclusives(desktopExclusivesHost(services, &desktopCfg, home, probe))
 	err = serveDesktopAPI(runCtx, cancel, srv, output)
 	select {
 	case failure := <-databaseFailure:
