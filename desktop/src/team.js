@@ -2782,6 +2782,10 @@ ${s.textarea.value}`;
     if (live && s.lastAnswerText) add('This session', 'Send the last answer to another session', () => openHandoff(s, s.lastAnswerText));
     if (live && s.textarea.value.trim()) add('Panels', 'Save the message box as a prompt', () => openPrompts(s.textarea.value.trim()));
     for (const p of savedPrompts) if (live) add('Saved prompts', `/${p.name}`, () => { s.textarea.value = `/${p.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, p.description || '');
+    add('Overkill', 'Back to the Overkill chat', () => closeView());
+    add('Overkill', 'Exclusives: 32 things nobody else has', () => window.overkillHarnessView?.show('exclusives'));
+    add('Overkill', 'Fun: DOOM, fun facts, movie quotes', () => window.overkillHarnessView?.show('fun'));
+    add('Overkill', 'Play DOOM', () => window.overkill.chat.openDoom().catch(error => showError(error)), '/doom');
     add('Panels', 'Search history', () => $('team-history-search').focus());
     add('App', 'Choose workspace folder', () => $('team-pick-workspace').click());
     add('App', 'Add an account', () => openAdd());
@@ -4592,22 +4596,10 @@ ${s.textarea.value}`;
   hub.bestOfState().then(g => { if (g?.active && !bestof) bestof = g; }).catch(() => {});
 
   // ------------------------------------------------------ start-up view --
-  // Open the view used last, and this one when no provider API key is set
-  // (the chat view cannot do anything without one; AI accounts can).
-  (() => {
-    let last = '', noKey = false; try { last = localStorage.getItem('overkill.view') || ''; noKey = localStorage.getItem('overkill.hasKey') === '0'; } catch {}
-    // Opening before the first state arrives keeps the provider prompt from flashing up.
-    if ((last === 'team' || noKey) && $('team-view').hidden) openView();
-    window.overkill.state().then(st => {
-      try { localStorage.setItem('overkill.hasKey', st?.settings?.hasKey ? '1' : '0'); } catch {}
-      if (st?.settings?.hasKey || st?.stopped) return;
-      if ($('team-view').hidden) {
-        // Only the automatic first-run prompt is replaced; a dialog the person opened stays.
-        if ($('settings').open && !$('settings').dataset.userOpened) $('settings').close();
-        openView();
-      }
-    }).catch(() => {});
-  })();
+  // The app always opens on the Overkill chat (Memo, the harness). This view is
+  // one click away in the sidebar; with no provider key the chat's welcome
+  // screen offers it next to connecting a provider.
+  window.overkill.state().then(st => { try { localStorage.setItem('overkill.hasKey', st?.settings?.hasKey ? '1' : '0'); } catch {} }).catch(() => {});
   $('settings-button').addEventListener('click', () => { $('settings').dataset.userOpened = '1'; }, {capture: true});
   $('settings').addEventListener('close', () => { delete $('settings').dataset.userOpened; });
 })();

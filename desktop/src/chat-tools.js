@@ -17,6 +17,10 @@
   {command:'/goal set',args:'<objective>',description:'Set this chat’s goal'},
   {command:'/goal complete',description:'Mark the goal complete'},
   {command:'/goal blocked',description:'Mark the goal blocked'},
+  {command:'/goal pause',description:'Pause this chat’s goal'},
+  {command:'/goal resume',description:'Resume this chat’s goal'},
+  {command:'/goal clear',description:'Remove this chat’s goal'},
+  {command:'/doom',description:'Play DOOM in its own window'},
  ]);
  function modeFromReply(text){
   const match=/\*\*(Safe|YOLO|Auto|Plan|Build) mode\*\*/i.exec(typeof text==='string'?text:'');
@@ -34,7 +38,7 @@
   return SLASH.filter(item=>item.command.startsWith(query)||(query.startsWith(item.command+' ')&&item.args));
  }
  // The agent ignores /goal (a gateway command), so the desktop asks it to use
- // its create_goal / update_goal tools. Pause, resume and clear have no tool.
+ // its create_goal / update_goal tools. Pause, resume and clear use goal.* RPCs.
  function goalMessage(text){
   const match=/^\/goal(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i.exec(typeof text==='string'?text.trim():'');
   if(!match)return null;
@@ -42,8 +46,9 @@
   if(action==='set'){if(!rest)return {error:'Write the objective after /goal set.'};return {message:`Use the create_goal tool to set this chat’s goal. Objective: ${rest}`};}
   if(action==='complete'||action==='done')return {message:'Use the update_goal tool to mark this chat’s goal as complete.'};
   if(action==='blocked')return {message:'Use the update_goal tool to mark this chat’s goal as blocked.'};
-  if(['pause','resume','clear'].includes(action))return {error:`/goal ${action} is not available in the desktop chat yet. Use /goal set, /goal complete or /goal blocked.`};
-  return {error:'Use /goal set <objective>, /goal complete or /goal blocked.'};
+  // Pause, resume and clear go straight to the backend's goal.* calls.
+  if(['pause','resume','clear'].includes(action))return {control:action};
+  return {error:'Use /goal set <objective>, /goal complete, /goal blocked, /goal pause, /goal resume or /goal clear.'};
  }
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;

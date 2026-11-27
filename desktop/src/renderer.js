@@ -11,6 +11,10 @@ const flowView = window.overkillFlows.create({api,document,getSession:()=>curren
   canRefresh:()=>ready&&!running&&!loading&&!document.hidden,
   refreshHistory:async(id,stillCurrent)=>{const history=await api.messages(id);if(stillCurrent()){renderSavedHistory(history);scroll();}}
 });
+// The Overkill harness: Memo's line, the welcome screen, Fun and Exclusives (harness.js).
+let backendStarting=true, workspaceFolder='';
+const harness=window.overkillHarness.create({api,document,window,getState:()=>({ready,starting:backendStarting,current,running:!!running,settings:chatSettings,workspace:workspaceFolder})});
+window.overkillHarnessView=harness; // the team view's palette opens Fun and Exclusives through this
 let stoppingAll=false;
 let pendingSend=null;
 function admitSend(request){
@@ -18,7 +22,7 @@ function admitSend(request){
   if(current?.id!==request.sessionID)return;
   message('user',request.content);
   if($('message').value===request.draft)$('message').value='';
-  $('activity').textContent='Thinking…';controls();scroll();
+  $('activity').textContent='Thinking…';harness.turnStarted(request.content);controls();scroll();
 }
 const sessionEnvelopes=new Map();
 const chatTitle=session=>window.overkillHistory.sessionTitle(session.title||session.name,sessionEnvelopes.get(session.id));
@@ -94,7 +98,7 @@ async function select(session) {
     sessionEnvelopes.set(session.id,(history.messages||[]).filter(item=>(item.role??item.Role)==='user').map(item=>window.overkillHistory.parse(item.content??item.Content)).find(Boolean));
     current = session; evolutionView.reset(); flowView.reset(); clarification.reset();void clarification.sync(); canvasPanel.select(); $('chat-title').textContent = chatTitle(session);
     $('workspace-path').textContent = session.folder; $('transcript').replaceChildren();
-    renderSavedHistory(history); chatSelected(session, history);
+    renderSavedHistory(history); chatSelected(session, history); harness.sessionChanged();
     workspaceView.reset(); agreementPicker.reset(); $('peer-contract-pins').value = ''; clearReusedRequest(); reuseGeneration++;
     agentSelf = null; agentPeers = []; peerPage = null; peerDraft = null; browsingOlder = false;
     agentError(); agentError('', 'refresh');
@@ -104,12 +108,12 @@ async function select(session) {
   } finally { loading = false; controls(); }
 }
 function applyState(state) {
-  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; if (ready && !wasReady) void loadChatConfig();
+  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; backendStarting = !!state.starting; if (state.workspace) workspaceFolder = state.workspace; if (ready && !wasReady) void loadChatConfig();
   $('settings-stop-warning').hidden=!state.stopped;$('settings-save').textContent=state.stopped?'Reconnect and allow queued work':'Save and connect';
   if(wasReady!==ready){canvasPanel.connection();if(!ready)clarification.reset();else void clarification.sync();}
   $('connection').textContent = ready ? `${state.settings.provider} · ${state.settings.model} · Local database` : state.starting ? 'Connecting to the local backend…' : 'Connect a provider to begin.';
   if (state.workspace) $('workspace-path').textContent = state.workspace;
-  if (state.error) error(state.error); controls();
+  if (state.error) error(state.error); controls(); void harness.stateChanged();
 }
 async function showSettings() {
   // Startup state can arrive after the user has started editing this dialog.
@@ -134,7 +138,7 @@ $('settings-form').addEventListener('submit', async event => {
   finally { input.apiKey = ''; $('settings-save').disabled = false; }
 });
 $('workspace').addEventListener('click', async () => {
-  try { const folder = await api.pickWorkspace(); if (folder) $('workspace-path').textContent = folder; } catch (e) { error(e.message); }
+  try { const folder = await api.pickWorkspace(); if (folder) { $('workspace-path').textContent = folder; workspaceFolder = folder; harness.sessionChanged(); } } catch (e) { error(e.message); }
 });
 $('new-session').addEventListener('click', async () => {
   if (running || loading) return;
@@ -157,7 +161,11 @@ $('composer').addEventListener('submit', event => {
 async function submitMessage(text, draft = null) {
   if (running || !current || !ready) return false;
   let content = text;
+  const clearDraft = () => { if (draft !== null && $('message').value === draft) $('message').value = ''; };
+  // /doom opens DOOM in its own window; it never reaches the agent.
+  if (harness.handleCommand(content)) { clearDraft(); return true; }
   const goal = window.overkillChatTools.goalMessage(content);
+  if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
   error(); running = crypto.randomUUID(); assistant = null; reasoningBlock = null; activeTools.clear();
   lastSentLength = content.length;
@@ -183,7 +191,7 @@ $('chat-mode').addEventListener('change', () => {
 $('message').addEventListener('keydown', event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); $('composer').requestSubmit(); } });
 api.onEvent(event => {
   if (event.type === 'backend_state') { initialize(event.state).catch(e => error(e.message)); return; }
-  if (event.type === 'backend_exit') { clarification.reset();ready = false; canvasPanel.connection(); running = null; controls(); error(event.message); return; }
+  if (event.type === 'backend_exit') { clarification.reset();harness.stopped();ready = false; canvasPanel.connection(); running = null; controls(); error(event.message); return; }
   if(event.type==='admitted'){if(pendingSend?.id===event.id&&pendingSend.sessionID===event.data?.sessionID)admitSend(pendingSend);return;}
   if (!running || event.id !== running) return;
   const data = event.data || {};
@@ -198,6 +206,7 @@ api.onEvent(event => {
       let output = data.output; try { const parsed = JSON.parse(output); output = parsed.output || parsed.error || JSON.stringify(parsed, null, 2); } catch {}
       tool.firstChild.textContent = `${name} · Result`; tool.lastChild.textContent = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
     } else {
+      harness.toolEvent(name);
       const tool = document.createElement('details'); tool.className = 'tool';
       const summary = document.createElement('summary'); summary.textContent = `${name} · Running…`;
       const details = document.createElement('pre'); details.textContent = typeof data.input === 'string' ? data.input : JSON.stringify(data.input || {}, null, 2);
@@ -209,17 +218,18 @@ api.onEvent(event => {
   if (event.type === 'done' || event.type === 'error') {
     if (event.type === 'error') error(data.message || data.error || 'The response failed.');
     else { if (typeof data.response === 'string') { if (assistant) renderAnswer(assistant, data.response); else if (data.response) message('assistant', data.response); } if (data.blocked) error(data.block_reason || 'Agent stopped at a safety limit.'); }
-    turnFinished(event.type, data);
+    turnFinished(event.type, data); void harness.turnFinished(event.type);
     for (const [name, pending] of activeTools) for (const tool of pending) tool.firstChild.textContent = `${name} · No result received`;
     activeTools.clear(); running = null; assistant = null; finishReasoning(); $('activity').textContent = 'Ready when you are.'; controls();
     refresh().catch(e => error(e.message)); canvasPanel.refresh(); scroll();
   }
 });
 function initialize(state) {
-  // Do not pull someone out of the AI accounts view just because no API key is set,
-  // and do not flash the provider form while a saved provider is still connecting.
-  // It opens when nothing is saved yet, or when connecting failed.
-  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting && $('team-view').hidden && (!state.settings || state.error || state.stopped)) await showSettings(); });
+  // The app opens on the Overkill chat. With nothing saved yet, the welcome
+  // screen offers to connect a provider or use the AI accounts; the provider
+  // form opens by itself only when connecting failed or everything was stopped,
+  // and never while a saved provider is still connecting.
+  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting && $('team-view').hidden && (state.error || state.stopped)) await showSettings(); });
   return initialization;
 }
 api.state().then(initialize).catch(e => error(e.message));
@@ -517,7 +527,8 @@ function chatControls() {
   const admitted = !!running && !(pendingSend?.id === running && !pendingSend.accepted);
   $('steer-row').hidden = !admitted || !current;
   $('goal-bar').hidden = !current || !ready;
-  for (const id of ['goal-set', 'goal-complete', 'goal-blocked']) $(id).disabled = !idle;
+  for (const id of ['goal-set', 'goal-complete', 'goal-blocked', 'goal-pause', 'goal-resume', 'goal-clear']) $(id).disabled = !idle || chatBusy;
+  $('model-default').disabled = !ready || !!running || chatBusy;
   for (const button of $('transcript').querySelectorAll('.msg-actions button')) button.disabled = !idle || chatBusy;
 }
 
@@ -539,21 +550,42 @@ function renderModels() {
   const list = chosen && !ids.has(chosen) ? [{id: chosen, name: chosen}, ...chatModels] : chatModels;
   for (const model of list) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name || model.id; select.append(option); }
   select.value = chosen;
-  select.title = current && chatConfig?.model && current.model && current.model !== chatConfig.model ? `This chat uses ${current.model}. New chats use ${chatConfig.model}.` : 'Model for this chat and new chats';
+  const differs = !!(current && chatConfig?.model && chosen && chosen !== chatConfig.model);
+  select.title = differs ? `This chat uses ${chosen}. New chats use ${chatConfig.model}.` : current ? 'Model for this chat' : 'Model for new chats';
+  $('model-default').hidden = !differs;
 }
+// Makes the open chat's model the default for new chats (models.select).
+async function makeModelDefault(model = $('chat-model').value) {
+  if (!model) return;
+  chatBusy = true; controls();
+  try { const result = await api.chat.selectModel({provider: chatConfig?.provider || undefined, model}); if (chatConfig) chatConfig.model = result?.model || model; $('activity').textContent = `New chats use ${model}.`; }
+  catch (e) { error(e.message); }
+  finally { chatBusy = false; renderModels(); controls(); }
+}
+$('model-default').addEventListener('click', () => { void makeModelDefault(); });
 $('thinking-level').addEventListener('change', async () => {
   const level = $('thinking-level').value; chatBusy = true; controls();
   try { await api.chat.thinking(level); if (chatConfig) chatConfig.thinking = level; $('activity').textContent = `Thinking: ${$('thinking-level').selectedOptions[0].textContent} (all chats).`; }
   catch (e) { error(e.message); $('thinking-level').value = chatConfig?.thinking || 'off'; }
   finally { chatBusy = false; controls(); }
 });
+// The picker switches the open chat's model (session.set_model). With no chat
+// open, or on a backend without set_model, it sets the default for new chats.
 $('chat-model').addEventListener('change', async () => {
-  const model = $('chat-model').value; chatBusy = true; controls();
+  const model = $('chat-model').value, session = current;
+  if (!session) { await makeModelDefault(model); renderContext(); return; }
+  if (running) { error('A turn is running in this chat. Switch the model after it finishes or is stopped.'); renderModels(); return; }
+  chatBusy = true; controls();
   try {
-    const result = await api.chat.selectModel({provider: chatConfig?.provider || undefined, model});
-    if (chatConfig) chatConfig.model = result?.model || model;
-    // models.select sets the backend default; a chat keeps the model it was created with.
-    $('activity').textContent = current?.model && current.model !== model ? `New chats use ${model}. This chat keeps ${current.model}; start a new chat to switch.` : `Model: ${model}.`;
+    const result = await api.chat.setModel({sessionID: session.id, model, provider: chatConfig?.provider || undefined});
+    if (result?.available === false) {
+      const fallback = await api.chat.selectModel({provider: chatConfig?.provider || undefined, model});
+      if (chatConfig) chatConfig.model = fallback?.model || model;
+      $('activity').textContent = `New chats use ${model}. This backend can't switch an open chat; start a new chat to use it.`;
+    } else {
+      session.model = result.model || model;
+      $('activity').textContent = `This chat now uses ${session.model}.${result.live === false ? ' It applies from the next message.' : ''}`;
+    }
   } catch (e) { error(e.message); }
   finally { chatBusy = false; renderModels(); renderContext(); controls(); }
 });
@@ -588,15 +620,44 @@ async function refreshGoal() {
   let goal = null, available = true;
   try { const result = await api.chat.goal(sessionID); available = result?.available !== false; if (result?.objective) goal = result; } catch { available = false; }
   if (current?.id !== sessionID) return;
+  paintGoal(sessionID, goal, available);
+}
+// Goal bar from the GET /api/goal or goal.* shape: status, token and time budget use.
+function paintGoal(sessionID, goal, available = true) {
+  const core = window.overkillHarnessCore;
   info(sessionID).goal = goal;
+  const status = core.goalStatus(goal);
   $('goal-text').textContent = goal ? goal.objective : available ? 'No goal set' : 'Goal status unavailable';
   $('goal-text').title = goal ? goal.objective : '';
-  $('goal-bar').dataset.status = goal?.status || '';
-  const budget = goal?.token_budget ? ` · ${tools.shortNumber(goal.tokens_used)} / ${tools.shortNumber(goal.token_budget)} tokens` : goal?.tokens_used ? ` · ${tools.shortNumber(goal.tokens_used)} tokens` : '';
-  $('goal-progress').textContent = goal ? `${goal.status || (goal.active ? 'active' : 'paused')}${budget}` : '';
+  $('goal-bar').dataset.status = status;
+  $('goal-progress').textContent = status;
+  $('goal-budget').textContent = core.goalBudgetText(goal);
+  $('goal-budget').title = goal ? 'Token and time budget used' : '';
   $('goal-set').textContent = goal ? 'Change goal' : 'Set goal';
-  $('goal-complete').hidden = !goal || goal.status === 'complete'; $('goal-blocked').hidden = !goal || goal.status === 'blocked';
+  $('goal-complete').hidden = !goal || status === 'complete'; $('goal-blocked').hidden = !goal || status === 'blocked';
+  $('goal-pause').hidden = !goal || status !== 'active';
+  $('goal-resume').hidden = !goal || status === 'active' || status === 'complete';
+  $('goal-clear').hidden = !goal;
 }
+// Pause, resume and clear (goal.pause / goal.resume / goal.clear). The backend
+// refuses them while a turn runs in this chat.
+async function goalControl(action) {
+  const sessionID = current?.id; if (!sessionID || !ready) return;
+  if (running) { error('A turn is running in this chat. Stop it or wait, then try again.'); return; }
+  const call = {pause: api.chat.goalPause, resume: api.chat.goalResume, clear: api.chat.goalClear}[action];
+  if (!call) return;
+  chatBusy = true; controls();
+  try {
+    const result = await call(sessionID);
+    if (current?.id !== sessionID) return;
+    paintGoal(sessionID, result?.goal || null);
+    $('activity').textContent = action === 'clear' ? (result?.cleared === false ? 'This chat had no goal.' : 'Goal cleared.') : action === 'pause' ? 'Goal paused.' : 'Goal resumed.';
+  } catch (e) { error(e.message); }
+  finally { chatBusy = false; controls(); }
+}
+$('goal-pause').addEventListener('click', () => { void goalControl('pause'); });
+$('goal-resume').addEventListener('click', () => { void goalControl('resume'); });
+$('goal-clear').addEventListener('click', () => { void goalControl('clear'); });
 function hideGoalForm() { $('goal-form').hidden = true; $('goal-input').value = ''; }
 $('goal-set').addEventListener('click', () => { $('goal-form').hidden = false; $('goal-input').value = current ? info(current.id).goal?.objective || '' : ''; $('goal-input').focus(); });
 $('goal-cancel').addEventListener('click', hideGoalForm);
@@ -781,11 +842,19 @@ function paletteActions() {
     {label: 'Stop response', run: () => $('stop').click(), enabled: !$('stop').hidden},
     {label: 'Toggle canvas', run: () => $('canvas-toggle').click(), enabled: true},
     {label: 'Toggle agents panel', run: () => $('agents-toggle').click(), enabled: true},
+    {label: 'Exclusives', hint: '32 things nobody else has', run: () => harness.show('exclusives'), enabled: true},
+    {label: 'Fun', hint: 'DOOM, fun facts, movie quotes, cooking mode, milestones', run: () => harness.show('fun'), enabled: true},
+    {label: 'Play DOOM', hint: '/doom', run: () => harness.openDoom(), enabled: ready},
+    {label: 'Back to the chat', run: () => harness.show('chat'), enabled: harness.view !== 'chat'},
+    {label: `Use ${$('chat-model').value || 'this model'} for new chats`, hint: 'default model', run: () => makeModelDefault(), enabled: ready && !running && !!$('chat-model').value},
+    {label: 'Pause goal', hint: '/goal pause', run: () => goalControl('pause'), enabled: idle && !$('goal-pause').hidden},
+    {label: 'Resume goal', hint: '/goal resume', run: () => goalControl('resume'), enabled: idle && !$('goal-resume').hidden},
+    {label: 'Clear goal', hint: '/goal clear', run: () => goalControl('clear'), enabled: idle && !$('goal-clear').hidden},
     {label: 'AI accounts & team commands', hint: 'Ctrl+Shift+P', run: () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'P', ctrlKey: true, shiftKey: true, bubbles: true})), enabled: true},
   ];
   for (const option of $('thinking-level').options) actions.push({label: `Thinking: ${option.textContent}`, hint: 'reasoning level', run: () => { $('thinking-level').value = option.value; $('thinking-level').dispatchEvent(new Event('change')); }, enabled: !$('thinking-level').disabled});
   for (const item of tools.SLASH) {
-    const direct = !item.args && !item.command.startsWith('/goal');
+    const direct = !item.args && (!item.command.startsWith('/goal') || ['/goal pause', '/goal resume', '/goal clear'].includes(item.command));
     actions.push({label: item.command, hint: item.description, enabled: idle, run: () => {
       if (item.command === '/build') return chooseBuildPlan();
       if (direct) return submitMessage(item.command);
@@ -830,4 +899,11 @@ window.addEventListener('keydown', event => {
   event.preventDefault(); event.stopPropagation();
   if ($('chat-palette').open) $('chat-palette').close(); else openPalette();
 }, true);
+// Esc stops the running answer, as Memo's line says (not while a dialog,
+// the team view or a Fun / Exclusives page is open).
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || !running || $('stop').hidden) return;
+  if (document.querySelector('dialog[open]') || !$('team-view').hidden || harness.view !== 'chat') return;
+  event.preventDefault(); $('stop').click();
+});
 controls();
