@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -147,6 +148,8 @@ Just a paragraph with no code.
 }
 
 func TestRenderPlanToFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OVERKILL_HOME", home)
 	markdown := []byte("# File Test\n\nContent here.\n")
 	path, err := RenderPlanToFile(markdown, RenderConfig{Name: "file-test"})
 	if err != nil {
@@ -158,7 +161,9 @@ func TestRenderPlanToFile(t *testing.T) {
 	if !strings.HasSuffix(path, ".html") {
 		t.Error("path should end with .html")
 	}
-	t.Logf("rendered to: %s", path)
+	if want := filepath.Join(home, "plans", "file-test.html"); path != want {
+		t.Errorf("path = %q, want %q (OVERKILL_HOME must be honoured)", path, want)
+	}
 }
 
 func TestSlugify(t *testing.T) {
