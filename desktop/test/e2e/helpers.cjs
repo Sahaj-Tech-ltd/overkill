@@ -33,7 +33,8 @@ async function launch(t, {prefix = 'ok-e2e', env: extra = {}, account = true} = 
   await page.waitForSelector('#team-button');
   await page.locator('#settings[open]').waitFor({timeout: 15000}).catch(() => {});
   if (account) {
-    if (await page.locator('#settings[open]').count()) await page.locator('#settings-use-accounts').click(); else await page.locator('#team-button').click();
+    // With no provider key the app opens the AI accounts view by itself.
+    if (await page.locator('#settings[open]').count()) await page.locator('#settings-use-accounts').click(); else if (await page.locator('#team-view').isHidden()) await page.locator('#team-button').click();
     await page.getByRole('button', {name: 'Add an account'}).click();
     await page.locator('input[name=team-add-provider][value=claude]').check();
     await page.locator('#team-add-name').fill('lead');

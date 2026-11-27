@@ -942,3 +942,51 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 .team-strip .worker-chip[data-status="ended"] { opacity: .55; }
 
 .side-kbd { margin-left: auto; font-size: 10px; color: var(--t-soft); border: 1px solid var(--t-line); border-radius: 4px; padding: 0 4px; }
+
+/* Sidebar groups: every panel listed, folded per group (remembered). */
+.side-group { margin-top: 6px; }
+.side-group-title { margin: 0; font: inherit; }
+.team-view .side-group-head { width: 100%; display: flex; align-items: center; gap: 6px; background: transparent; border: 0; border-radius: 6px; padding: 5px 8px 3px; color: var(--t-muted); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; text-align: left; }
+.team-view .side-group-head:hover:not(:disabled) { background: transparent; color: var(--t-soft); }
+.side-group-head .chevron { width: 12px; height: 12px; transition: transform .15s ease; }
+.side-group-head[aria-expanded=true] .chevron { transform: rotate(90deg); }
+.side-group-count { margin-left: auto; color: var(--t-warn); font-size: 14px; line-height: 1; }
+.side-group-body .side-item { padding: 5px 8px 5px 10px !important; font-size: 12.5px; }
+.side-group-body .side-item .icon { width: 15px; height: 15px; }
+.side-group-body .side-kbd { opacity: 0; transition: opacity .12s; }
+.side-group-body .side-item:hover .side-kbd, .side-group-body .side-item:focus-visible .side-kbd { opacity: 1; }
+.side-count.side-alert { background: var(--t-warn); color: #221703; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .side-group-head .chevron { transition: none; } }
+
+/* A short visible note at the bottom of the team view. */
+.team-main { position: relative; }
+.team-toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100% - 32px)); padding: 8px 8px 8px 14px; background: #232323; border: 1px solid var(--t-line-2); border-radius: 12px; color: var(--t-text); font-size: 12.5px; box-shadow: 0 10px 28px #0007; }
+.team-toast[hidden] { display: none; }
+.team-toast #team-toast-text { flex: 1; min-width: 0; }
+
+/* Which Overkill home a settings editor writes to. */
+.home-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; color: #a8a8a8; }
+.home-pick { flex: 1; min-width: 0; background: #141414; border: 1px solid #383838; border-radius: 8px; color: #ececec; padding: 5px 8px; font: 12.5px system-ui, sans-serif; text-overflow: ellipsis; }
+
+/* Automation: routines and procedures. */
+.mem-search.auto-short { flex: 0 0 auto; width: 9em; }
+select.mem-search.auto-short { width: auto; }
+.auto-details { margin: 0 0 10px; border: 1px solid #2c2c2c; border-radius: 9px; padding: 6px 10px; }
+.auto-details summary { cursor: pointer; font-size: 12.5px; color: #d0d0d0; }
+.auto-create { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.auto-create > input { flex: none; }
+.mem-steps { width: 100%; box-sizing: border-box; resize: vertical; background: #141414; border: 1px solid #383838; border-radius: 8px; color: #ececec; padding: 6px 9px; font: 13px/1.5 system-ui, sans-serif; }
+.mem-list li[data-enabled=false] .mem-title { color: #9a9a9a; }
+
+/* Alerts, worktrees, services. */
+#team-alerts .mem-bar, #team-worktrees .mem-bar { align-items: center; }
+#team-alerts .mem-bar .spacer, #team-worktrees .mem-bar .spacer { flex: 1; }
+.alert-list li[data-ack=true] { opacity: .6; }
+#team-alerts button.subtle, #team-worktrees button.subtle, #team-export button.subtle { background: transparent; border: 1px solid #383838; color: #d0d0d0; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.cli-only { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #a8a8a8; }
+.cli-only code { font: 12px ui-monospace, Consolas, monospace; background: #262626; border-radius: 5px; padding: 1px 5px; color: #e4e4e4; }
+
+/* WhatsApp pairing QR code from `overkill whatsapp pair`: qrterminal draws light modules as glyphs (█ ▀ ▄), so glyphs are white on black. */
+.gw-pair { margin-top: 4px; }
+.gw-pair .mem-bar { align-items: center; margin: 0; }
+.gw-qr { margin: 8px 0 0; padding: 12px; background: #000; color: #fff; border-radius: 8px; font: 10px/1 ui-monospace, Consolas, "Cascadia Mono", monospace; letter-spacing: 0; white-space: pre; overflow: auto; width: max-content; max-width: 100%; }
