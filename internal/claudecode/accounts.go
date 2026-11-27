@@ -23,6 +23,7 @@ const (
 	RoleSub      Role = "sub"      // helper builder for the lead
 	RoleReviewer Role = "reviewer" // checks and red-teams the lead's work
 	RoleOperator Role = "operator" // browser and computer use
+	RoleAny      Role = ""         // no standing role: does whatever it is asked
 )
 
 // Provider names the CLI an account runs.
@@ -36,8 +37,8 @@ const (
 // providerRoles lists the roles each provider supports. Delegation to helpers
 // runs through Claude Code, and computer use through Codex.
 var providerRoles = map[Provider][]Role{
-	ProviderClaude: {RoleMain, RoleSub, RoleReviewer},
-	ProviderCodex:  {RoleReviewer, RoleOperator},
+	ProviderClaude: {RoleAny, RoleMain, RoleSub, RoleReviewer},
+	ProviderCodex:  {RoleAny, RoleReviewer, RoleOperator},
 }
 
 // StoreDirEnv overrides the default account store location.
@@ -244,7 +245,12 @@ func (s *Store) Main() (Account, error) {
 	return Account{}, errors.New("no main account: run `overkill claude add <name> --role main`")
 }
 
-// Subs returns the Claude Code helper accounts the lead can delegate to.
+// DelegateExcludeEnv names an account (the caller) that Subs leaves out, so a
+// lead with no fixed role does not delegate to itself.
+const DelegateExcludeEnv = "OVERKILL_DELEGATE_EXCLUDE"
+
+// Subs returns the Claude Code helper accounts the lead can delegate to:
+// helper accounts and accounts with no fixed role, except the caller.
 func (s *Store) Subs() ([]Account, error) {
 	accounts, err := s.List()
 	if err != nil {
@@ -252,7 +258,7 @@ func (s *Store) Subs() ([]Account, error) {
 	}
 	var subs []Account
 	for _, account := range accounts {
-		if account.Role == RoleSub && account.ProviderOrDefault() == ProviderClaude {
+		if (account.Role == RoleSub || account.Role == RoleAny) && account.ProviderOrDefault() == ProviderClaude && account.Name != os.Getenv(DelegateExcludeEnv) {
 			subs = append(subs, account)
 		}
 	}

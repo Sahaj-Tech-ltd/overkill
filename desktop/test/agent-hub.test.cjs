@@ -1150,7 +1150,7 @@ test('security scan: gitleaks, semgrep only with workspace rules, audits only wh
 test('security scan hands findings to a reviewer for a security red-team', async t => {
   const {hub, workspace, waitFor} = setup(t);
   hub.scanner = async () => ({workspace, tools: [{name: 'gitleaks', ran: true, count: 1, note: ''}], findings: [{tool: 'gitleaks', severity: 'high', file: 'a.env', line: 1, rule: 'generic', message: 'secret'}], truncated: false});
-  await assert.rejects(hub.securityScan({workspace, review: true}), /Reviewer/);
+  await assert.rejects(hub.securityScan({workspace, review: true}), /second account/);
   await hub.addAccount({name: 'rev', provider: 'claude', role: 'reviewer'});
   const r = await hub.securityScan({workspace, review: true});
   assert.equal(r.reviewer.account, 'rev');

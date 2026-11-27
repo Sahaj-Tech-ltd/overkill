@@ -37,6 +37,8 @@
         <button id="team-close" type="button" class="icon-btn" aria-label="Back to chats" title="Back to chats"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <button id="team-pick-workspace" type="button" class="side-item folder-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
+      <button id="team-palette-open" type="button" class="side-item" aria-haspopup="dialog" title="Every tool and panel (Ctrl+K)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20"/></svg><span>All tools</span><kbd class="side-kbd">Ctrl K</kbd></button>
+      <button id="team-orch-open" type="button" class="side-item orch-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 8v4M12 12l-6 4M12 12l6 4"/></svg><span>Orchestrate a team</span><span id="team-orch-dot" class="side-count gw-live" hidden>on</span></button>
       <button id="team-browser-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 12h17M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg><span>Browser</span></button>
       <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
       <button id="team-compare-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg><span>Ask and compare</span></button>
@@ -73,7 +75,16 @@
         <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
         <ul id="team-account-list" class="account-list"></ul>
       </section>
-      <div class="side-bottom switch"><input type="checkbox" id="team-auto-review" role="switch" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review with Codex</label></div>
+      <div class="side-bottom">
+        <div class="default-modes" role="group" aria-labelledby="team-modes-label">
+          <p id="team-modes-label" class="side-label">New sessions start in</p>
+          <label for="team-mode-claude">Claude Code</label><select id="team-mode-claude"></select>
+          <label for="team-mode-codex">Codex</label><select id="team-mode-codex"></select>
+        </div>
+        <div class="switch"><input type="checkbox" id="team-auto-review" role="switch" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review with Codex</label></div>
+        <div class="switch"><input type="checkbox" id="team-safety-hooks" role="switch" aria-describedby="team-safety-hooks-help"><label for="team-safety-hooks">Safety checks</label></div>
+        <p id="team-safety-hooks-help" class="sr-only">Overkill checks every command and file write, even in full access: destructive commands ask first and protected paths are refused.</p>
+      </div>
       <p id="team-auto-review-help" class="sr-only">After each lead answer, the reviewer checks the changes and sends findings back, for at most two fix rounds.</p>
     </div>
     <div class="team-main">
@@ -129,15 +140,17 @@
       <h2 id="team-add-heading">Add an account</h2>
       <fieldset class="provider-pick">
         <legend>App</legend>
-        <label class="provider-option" data-provider="claude"><input type="radio" name="team-add-provider" value="claude" checked><span><strong>Claude Code</strong><small>Builds and takes delegated work</small></span></label>
-        <label class="provider-option" data-provider="codex"><input type="radio" name="team-add-provider" value="codex"><span><strong>Codex</strong><small>Reviews, red-teams, browses</small></span></label>
+        <label class="provider-option" data-provider="claude"><input type="radio" name="team-add-provider" value="claude" checked><span><strong>Claude Code</strong><small>Best at writing code</small></span></label>
+        <label class="provider-option" data-provider="codex"><input type="radio" name="team-add-provider" value="codex"><span><strong>Codex</strong><small>Plans, checks, browser and computer use</small></span></label>
       </fieldset>
       <label for="team-add-name">Name</label>
       <input id="team-add-name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" aria-describedby="team-add-name-help">
       <p id="team-add-name-help" class="muted">Lowercase letters, digits, hyphens or underscores, for example lead, helper2 or codex-review.</p>
-      <label for="team-add-role">Role</label>
-      <select id="team-add-role" aria-describedby="team-add-role-help"></select>
-      <p id="team-add-role-help" class="muted"></p>
+      <details class="add-role"><summary>Standing job (optional)</summary>
+        <label for="team-add-role">Standing job</label>
+        <select id="team-add-role" aria-describedby="team-add-role-help"></select>
+        <p id="team-add-role-help" class="muted"></p>
+      </details>
       <div class="inline-check"><input type="checkbox" id="team-add-existing" aria-describedby="team-add-existing-help"><label id="team-add-existing-label" for="team-add-existing">Use the login already on this computer</label></div>
       <p id="team-add-existing-help" class="muted">Leave unchecked to create a separate profile and sign in with another account.</p>
       <div class="dialog-actions"><button type="button" id="team-add-cancel" class="subtle">Cancel</button><button type="submit" class="primary">Add account</button></div>
@@ -269,6 +282,24 @@
       <p id="team-limits-used" class="dialog-help" role="status"></p>
       <p id="team-limits-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions"><span class="spacer"></span><button id="team-limits-cancel" type="button">Cancel</button><button type="submit" class="accent">Save limits</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-orch" class="wide-dialog" aria-labelledby="team-orch-title">
+    <h2 id="team-orch-title">Orchestrate a team</h2>
+    <form id="team-orch-form">
+      <p class="dialog-help">One account leads. It plans, starts workers on your other accounts (each in its own tab), and gets their reports back. Workers can run their own sub-agents. You talk to the orchestrator; open any worker's tab to watch or step in.</p>
+      <div class="schedule-grid">
+        <label for="team-orch-lead">Orchestrator</label><select id="team-orch-lead"></select>
+      </div>
+      <fieldset class="room-members"><legend>Accounts it can start workers on</legend><div id="team-orch-workers"></div></fieldset>
+      <fieldset class="orch-approvals"><legend>Who approves the workers' actions</legend>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="orchestrator" checked><span><strong>The orchestrator (autopilot)</strong> · workers edit files freely; commands, questions and plans go to the orchestrator</span></label>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="full"><span><strong>Nobody (full access, yolo)</strong> · no approvals at all; Overkill's safety checks still go to the orchestrator</span></label>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="me"><span><strong>Me</strong> · approval cards in each worker's tab</span></label>
+      </fieldset>
+      <div class="schedule-grid"><label for="team-orch-goal">Goal (optional)</label><textarea id="team-orch-goal" rows="4" maxlength="64000" placeholder="e.g. Add Stripe checkout to the web app: plan it, have the Claude accounts build the API and the UI in parallel, then red-team it."></textarea></div>
+      <p id="team-orch-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="team-orch-cancel" type="button" class="subtle">Cancel</button><span class="spacer"></span><button type="submit" class="accent">Start team</button></div>
     </form>
   </dialog>
   <dialog id="team-bestof" class="wide-dialog compare-dialog" aria-labelledby="team-bestof-title">
@@ -798,7 +829,7 @@
       <label>Model ID<input id="model" required maxlength="200" placeholder="Your provider's model ID" autocomplete="off"></label>
       <label>API base URL <span class="muted">(optional for native providers)</span><input id="base-url" type="url" placeholder="https://your-provider.example/v1" autocomplete="off"></label>
       <label>API key<input id="api-key" type="password" autocomplete="off" maxlength="8192" placeholder="Enter API key"></label>
-      <fieldset class="workspace-preferences"><legend>Workspace guidance and review</legend><label><input id="workspace-instructions" type="checkbox"> Use workspace AGENTS.md</label><p class="muted">Authorize guidance from the selected workspace's root AGENTS.md. Files are reread for each request.</p><label><input id="autonomous-mode" type="checkbox"> Autonomous mode with answer review</label><p class="muted">Enable auto mode, which skips tool approval prompts and can revise answers through additional provider calls. Existing safety checks and turn limits still apply. Confidence is not a test result.</p></fieldset>
+      <fieldset class="workspace-preferences"><legend>Workspace guidance and review</legend><label><input id="workspace-instructions" type="checkbox"> Use workspace AGENTS.md</label><p class="muted">Authorize guidance from the selected workspace's root AGENTS.md. Files are reread for each request.</p><label for="autonomy-level">Approvals</label><select id="autonomy-level"><option value="supervised">Supervised (asks for risky tools)</option><option value="safe">Safe (asks before every tool)</option><option value="yolo">Yolo (asks only for dangerous commands)</option><option value="auto">Auto (never asks, reviews its own answers)</option></select><input id="autonomous-mode" type="checkbox" hidden><p class="muted">Yolo still asks before git push, rm -rf, piping downloads into a shell and similar. Auto never asks and can revise answers through extra provider calls. Turn limits always apply. You can also type /safe, /yolo or /auto in a chat.</p></fieldset>
       <p id="settings-stop-warning" role="status" hidden>All agents in this app remain stopped. Reconnecting allows queued requests to resume. Earlier effects cannot be undone; external agents are unaffected.</p>
       <p id="settings-error" role="alert"></p><div class="dialog-actions"><button type="button" id="settings-cancel">Cancel</button><button type="submit" id="settings-save">Save and connect</button></div>
     </form>

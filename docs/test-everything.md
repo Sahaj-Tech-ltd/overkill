@@ -24,9 +24,7 @@ cd desktop; npm start
 
 Then, in the app:
 1. Open **AI accounts & team**.
-2. **Add an account** (the + next to Accounts). Use "Use my existing sign-in" for the Claude Code or Codex login you already have, or sign in fresh. Add at least:
-   - one Claude Code account as **Lead**;
-   - one Codex (or second Claude Code) account as **Reviewer and red team**, for reviews, security red-team and best-of-N.
+2. **Add an account** (the + next to Accounts). Use "Use my existing sign-in" for the Claude Code or Codex login you already have, or sign in fresh. No role is needed: every account does whatever it is asked ("Standing job" under the account's options is optional).
 3. **Choose workspace** (top of the sidebar): use a throwaway git repository, not a real project, for the first run.
 4. Press **Ctrl+K** for the command palette. Almost everything below starts there.
 
@@ -35,6 +33,16 @@ Known blocker: on this machine the default Claude Code login had a billing probl
 ## 2. Checklist
 
 Tick these off in order; later ones build on earlier ones. "No model" means it works without spending model usage.
+
+### Autopilot and orchestration
+
+| Try | How | Needs |
+|---|---|---|
+| Yolo for new sessions | Sidebar bottom → **New sessions start in**: Claude Code "Full access (yolo)", Codex "Full access (yolo)" (or palette → "New Claude Code sessions: full access (yolo)") | none |
+| Yolo for one session | The **Permission mode** menu in the session's message box, or palette → "Permission mode: Full access (yolo)" | a session |
+| Safety checks | Sidebar bottom → **Safety checks** switch. On, they still stop `rm -rf`, force pushes and protected-path writes even in full access | none |
+| Orchestrate a team | Sidebar → **Orchestrate a team**: pick the Codex account as orchestrator, tick the Claude accounts, choose "The orchestrator (autopilot)", give a goal. The orchestrator starts workers (each in its own tab, chips above its transcript), answers their approvals, questions and plans, and gets each finished turn as a report | 2+ signed-in accounts |
+| Main-window approvals | Provider settings → **Approvals**: Supervised, Safe, Yolo (asks only for dangerous commands), Auto. `/safe`, `/yolo`, `/auto` also work in a chat | provider key |
 
 ### Sessions and conversation
 

@@ -111,7 +111,7 @@ async function showSettings() {
   $('settings-stop-warning').hidden=!state.stopped;$('settings-save').textContent=state.stopped?'Reconnect and allow queued work':'Save and connect';
   $('provider').value = state.settings?.provider || 'openai'; $('model').value = state.settings?.model || '';
   $('base-url').value = state.settings?.baseURL || ''; $('api-key').value = '';
-  $('workspace-instructions').checked=state.settings?.workspaceInstructions===true; $('autonomous-mode').checked=state.settings?.autoMode===true;
+  $('workspace-instructions').checked=state.settings?.workspaceInstructions===true; $('autonomous-mode').checked=state.settings?.autoMode===true; $('autonomy-level').value=state.settings?.autonomy||(state.settings?.autoMode===true?'auto':'supervised');
   $('api-key').placeholder = state.settings?.hasKey ? 'Leave blank to keep your saved key' : 'Enter API key';
   $('settings-error').textContent = ''; if (!$('settings').open) $('settings').showModal();
 }
@@ -120,7 +120,7 @@ $('settings-cancel').addEventListener('click', () => { $('api-key').value = ''; 
 $('settings').addEventListener('close', () => { $('api-key').value = ''; });
 $('settings-form').addEventListener('submit', async event => {
   event.preventDefault(); $('settings-save').disabled = true; $('settings-error').textContent = 'Starting the local database and backend…';
-  const input = {provider: $('provider').value, model: $('model').value.trim(), baseURL: $('base-url').value.trim(), apiKey: $('api-key').value, workspaceInstructions:$('workspace-instructions').checked, autoMode:$('autonomous-mode').checked}; $('api-key').value = '';
+  const input = {provider: $('provider').value, model: $('model').value.trim(), baseURL: $('base-url').value.trim(), apiKey: $('api-key').value, workspaceInstructions:$('workspace-instructions').checked, autoMode:$('autonomy-level').value==='auto', autonomy:$('autonomy-level').value}; $('api-key').value = '';
   try { applyState(await api.saveSettings(input)); $('emergency-stop-status').hidden=true;$('emergency-stop-status').textContent=''; $('settings').close(); error(); await refresh(); }
   catch (e) { $('settings-error').textContent = readableError(e.message); }
   finally { input.apiKey = ''; $('settings-save').disabled = false; }

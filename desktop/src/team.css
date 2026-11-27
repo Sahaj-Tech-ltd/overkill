@@ -921,3 +921,24 @@ li[data-status=info] .health-dot { background: #6f9be0; }
 #team-workflows .span-all { grid-column: 1 / -1; }
 .subagent-step[data-depth="1"] { padding-left: 14px; }
 .linklike { background: none; border: 0; padding: 0; color: var(--t-accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* Orchestrated teams and default modes */
+.orch-item { color: var(--t-text) !important; font-weight: 600; }
+.side-bottom .switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.default-modes { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+.default-modes .side-label { grid-column: 1 / -1; margin: 0 0 2px; }
+.default-modes select { min-width: 0; font-size: 12px; padding: 3px 6px; }
+.default-modes select[data-yolo="true"] { border-color: var(--t-danger, #c0392b); color: var(--t-danger, #c0392b); }
+.orch-approvals { display: grid; gap: 6px; border: 0; padding: 0; margin: 10px 0; }
+.orch-approvals .gw-bool span { font-size: 13px; }
+.add-role { margin: 6px 0 10px; }
+.add-role summary { cursor: pointer; color: var(--t-soft); font-size: 13px; }
+.tab-team { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; padding: 0 5px; border-radius: 4px; border: 1px solid var(--t-line); margin-left: 4px; color: var(--t-soft); }
+.tab-team[data-as="orchestrator"] { color: var(--t-text); border-color: var(--t-text); }
+.team-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--t-line); font-size: 12px; }
+.team-strip .worker-chip { border: 1px solid var(--t-line); border-radius: 999px; padding: 2px 8px; cursor: pointer; background: transparent; color: var(--t-text); font-size: 12px; }
+.team-strip .worker-chip[data-status="needs_decision"] { border-color: #d4a017; }
+.team-strip .worker-chip[data-status="working"] { border-color: var(--t-accent, #3b82f6); }
+.team-strip .worker-chip[data-status="ended"] { opacity: .55; }
+
+.side-kbd { margin-left: auto; font-size: 10px; color: var(--t-soft); border: 1px solid var(--t-line); border-radius: 4px; padding: 0 4px; }

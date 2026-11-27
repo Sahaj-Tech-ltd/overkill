@@ -183,3 +183,24 @@ func TestMCPServerDelegatesInParallel(t *testing.T) {
 		}
 	}
 }
+
+func TestAnyJobAccountsTakeDelegatedWorkExceptTheCaller(t *testing.T) {
+	store := NewStore(t.TempDir())
+	for _, a := range []Account{{Name: "c1"}, {Name: "c2"}, {Name: "helper", Role: RoleSub}, {Name: "cx", Provider: ProviderCodex}} {
+		if _, err := store.Add(a); err != nil {
+			t.Fatalf("add %s: %v", a.Name, err)
+		}
+	}
+	t.Setenv(DelegateExcludeEnv, "c1")
+	subs, err := store.Subs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range subs {
+		names = append(names, s.Name)
+	}
+	if strings.Join(names, ",") != "c2,helper" {
+		t.Fatalf("subs = %v, want c2,helper (no caller, no codex)", names)
+	}
+}

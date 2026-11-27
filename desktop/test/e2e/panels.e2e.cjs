@@ -408,3 +408,25 @@ test('IDE bridge: an editor connects with the lock-file token, shares its select
   assert.equal(path.resolve(open.path), path.resolve(file));
   assert.deepEqual(errors, []);
 });
+
+test('roles are optional, default modes (yolo) persist, and the orchestrate dialog lists the accounts', {timeout: 180000}, async t => {
+  const {page, dirs, errors} = await launch(t, {prefix: 'ok-e2e-orch', account: true});
+  await page.locator('#team-account-list .acct', {hasText: 'lead'}).waitFor({timeout: 30000});
+  assert.match(await page.locator('#sub-lead').innerText(), /Claude Code/);
+  await page.locator('#team-mode-claude option[value=bypassPermissions]').waitFor({state: 'attached', timeout: 30000});
+  await page.locator('#team-mode-claude').selectOption('bypassPermissions');
+  await page.locator('#team-confirm-ok').click();
+  await page.waitForFunction(() => document.getElementById('team-mode-claude').dataset.yolo === 'true', null, {timeout: 15000});
+  const policies = JSON.parse(fs.readFileSync(path.join(dirs.root, 'policies.json'), 'utf8'));
+  assert.equal(policies.defaultModes.claude, 'bypassPermissions');
+  await page.locator('#team-safety-hooks').waitFor();
+  assert.equal(await page.locator('#team-safety-hooks').isChecked(), true);
+  await page.locator('#team-orch-open').click();
+  await page.locator('#team-orch[open]').waitFor();
+  assert.deepEqual(await page.locator('#team-orch-lead option').allInnerTexts(), ['lead · Claude Code']);
+  assert.equal(await page.locator('#team-orch-workers input:checked').count(), 1);
+  await page.locator('#team-orch-cancel').click();
+  await page.locator('#team-palette-open').click();
+  await page.getByRole('option', {name: /Orchestrate a team/}).first().waitFor({timeout: 10000});
+  assert.deepEqual(errors, []);
+});

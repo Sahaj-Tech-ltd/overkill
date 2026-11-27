@@ -5,9 +5,12 @@ const credentialStore = process.platform === 'darwin' ? 'Keychain' : 'Credential
 const credentialAdvice = process.platform === 'darwin' ? 'Unlock or authorize access in macOS' : 'Unlock or authorize access in your operating system';
 
 const types = new Set(['openai', 'anthropic', 'custom']);
+// Go agent approval levels: supervised asks per its rules, safe asks before every
+// tool, yolo asks only for dangerous commands, auto never asks.
+const AUTONOMY = ['supervised', 'safe', 'yolo', 'auto'];
 function validateSettings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Settings must be an object.');
-  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode'].includes(key)) throw new Error('Unknown setting.');
+  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode', 'autonomy'].includes(key)) throw new Error('Unknown setting.');
   if (!types.has(input.provider)) throw new Error('Choose a supported provider.');
   if (typeof input.model !== 'string' || !/^[\w./:@+-]{1,200}$/.test(input.model)) throw new Error('Enter a valid model ID.');
   const baseURL = input.baseURL || '';
@@ -20,7 +23,11 @@ function validateSettings(input) {
   if (input.provider === 'custom' && !baseURL) throw new Error('Enter the compatible provider URL.');
   if (input.apiKey !== undefined && (typeof input.apiKey !== 'string' || input.apiKey.length > 8192 || /[\r\n\0]/.test(input.apiKey))) throw new Error('Invalid API key.');
   for(const key of ['workspaceInstructions','autoMode'])if(input[key]!==undefined && typeof input[key]!=='boolean')throw new Error('Invalid workspace preference.');
-  return {provider: input.provider, model: input.model, baseURL, workspaceInstructions: input.workspaceInstructions ?? false, autoMode: input.autoMode ?? false};
+  if (input.autonomy !== undefined && !AUTONOMY.includes(input.autonomy)) throw new Error('Choose an approval level.');
+  const out = {provider: input.provider, model: input.model, baseURL, workspaceInstructions: input.workspaceInstructions ?? false, autoMode: input.autoMode ?? false};
+  // autonomy (supervised, safe, yolo, auto) is newer than autoMode; when set it wins.
+  if (input.autonomy) { out.autonomy = input.autonomy; out.autoMode = input.autonomy === 'auto'; }
+  return out;
 }
 
 async function atomicWrite(file, data) {
@@ -89,6 +96,6 @@ class SettingsStore {
 function configTOML(settings, backendHome) {
   // JSON strings are a subset of TOML basic strings for these validated values.
   const quote = JSON.stringify;
-  return `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "\u0024{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n[security]\nautonomy_level = ${quote(settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n`;
+  return `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "\u0024{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n[security]\nautonomy_level = ${quote(AUTONOMY.includes(settings.autonomy) ? settings.autonomy : settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n`;
 }
 module.exports = {SettingsStore, validateSettings, atomicWrite, configTOML};

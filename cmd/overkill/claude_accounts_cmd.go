@@ -321,7 +321,7 @@ func runAttached(ctx context.Context, binary string, args, env []string, stdin s
 }
 
 func init() {
-	claudeAddCmd.Flags().String("role", string(claudecode.RoleSub), "main, sub or reviewer (codex: reviewer or operator)")
+	claudeAddCmd.Flags().String("role", string(claudecode.RoleSub), "main, sub or reviewer (codex: reviewer or operator); empty for any job")
 	claudeAddCmd.Flags().String("provider", string(claudecode.ProviderClaude), "claude or codex")
 	claudeAddCmd.Flags().String("config-dir", "", "Use an existing Claude Code config folder (e.g. ~/.claude) instead of a new profile")
 	claudeAddCmd.Flags().String("model", "", "Default model for this account")

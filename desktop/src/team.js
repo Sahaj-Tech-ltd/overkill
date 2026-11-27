@@ -37,6 +37,7 @@
   const PROVIDER = {claude: 'Claude Code', codex: 'Codex'};
   const STATUS = {starting: 'Starting', idle: 'Ready', running: 'Working', closed: 'Ended'};
   const ROLE_HELP = {
+    '': 'No fixed job: it does whatever you, or an orchestrator, ask.',
     main: 'Builds in the workspace and can hand tasks to your helper accounts.',
     sub: 'Takes tasks the lead builder delegates to it.',
     reviewer: 'Checks or red-teams the lead’s changes in a read-only sandbox.',
@@ -250,13 +251,13 @@
 
   // --------------------------------------------------- getting-started steps --
   function renderSteps() {
-    const lead = accounts.find(a => a.role === 'main');
-    const leadStatus = lead && statuses.get(lead.name);
+    const signedIn = accounts.filter(a => statuses.get(a.name)?.signedIn);
+    const out = accounts.find(a => statuses.get(a.name) && !statuses.get(a.name).signedIn);
     const steps = [
       {done: !!folder, text: 'Choose the workspace folder the agents work in.', action: folder ? null : ['Choose workspace', () => $('team-pick-workspace').click()]},
-      {done: !!lead, text: 'Add a Claude Code account as the lead builder.', action: lead ? null : ['Add account', openAdd]},
-      {done: !!leadStatus?.signedIn, text: lead ? `Sign in ${lead.name}.` : 'Sign the lead in.', action: lead && leadStatus && !leadStatus.signedIn ? ['Sign in', () => openLogin(lead)] : null},
-      {done: false, text: 'Start the lead’s session, then add Codex to review its work.', action: lead && leadStatus?.signedIn && folder ? ['Start session', () => startSession(lead.name)] : null},
+      {done: accounts.length > 0, text: 'Add your Claude Code and Codex accounts.', action: accounts.length ? null : ['Add account', openAdd]},
+      {done: !!signedIn.length && !out, text: out ? `Sign in ${out.name}.` : 'Sign the accounts in.', action: out ? ['Sign in', () => openLogin(out)] : null},
+      {done: false, text: 'Start a session on any account, or orchestrate a team: one account leads and the others work for it.', action: signedIn.length && folder ? ['Orchestrate', () => openOrchestrate()] : null},
     ];
     $('team-steps').replaceChildren(...steps.map(step => el('li', {'data-done': String(step.done)},
       el('span', {text: step.text}), step.done ? el('span', {class: 'sr-only', text: ' (done)'}) : null,
@@ -296,7 +297,7 @@
       const panel = el('div', {class: 'acct-panel', id: panelId, hidden: !openPanels.has(account.name)},
         el('p', {class: 'account-status', id: `status-${account.name}`, 'data-signed-in': known ? String(known.signedIn) : 'unknown', text: known ? statusText(known) : 'Checking sign-in…'}),
         el('p', {class: 'acct-detail', text: `${PROVIDER[account.provider]} · ${account.existingLogin ? 'this computer’s login' : 'separate profile'}`}),
-        el('label', {for: roleSelect.id, text: 'Role'}), roleSelect,
+        el('label', {for: roleSelect.id, text: 'Standing job (optional)'}), roleSelect,
         el('div', {class: 'acct-actions', id: `actions-${account.name}`}));
       more.addEventListener('click', () => {
         const open = panel.hidden;
@@ -315,7 +316,7 @@
     renderSteps();
   }
   // The visible line is the role; the avatar dot and hidden text carry the sign-in state.
-  function shortStatus(account) { return meta.labels[account.role] || account.role; }
+  function shortStatus(account) { return account.role ? meta.labels[account.role] || account.role : PROVIDER[account.provider]; }
   function setRowStatus(account, known) {
     const sub = $(`sub-${account.name}`);
     if (!sub) return;
@@ -555,18 +556,19 @@
     if (account) renderAccountActions(account);
     return s;
   }
-  const roleLabel = info => `${info.bot ? `bot on ${info.account}` : meta.labels[info.role] || info.role}${info.runtime ? ` · on ${info.runtime.name}` : ''}`;
+  const roleLabel = info => `${info.team ? (info.team.as === 'orchestrator' ? `orchestrator · ${PROVIDER[info.provider]}` : `worker ${info.team.name} → ${info.team.lead}`) : info.bot ? `bot on ${info.account}` : info.role ? meta.labels[info.role] || info.role : PROVIDER[info.provider]}${info.runtime ? ` · on ${info.runtime.name}` : ''}`;
   const nameOf = info => info.bot || info.account;
   function button(text, cls, onClick, props = {}) { const b = el('button', {type: 'button', class: cls, text, ...props}); b.addEventListener('click', onClick); return b; }
   function buildPanel(s) {
     const id = s.info.id;
     const actions = el('div', {class: 'session-actions'});
-    if (s.info.role === 'main') actions.append(
+    if ((s.info.role === 'main' || !s.info.role) && !s.info.team && !s.info.bot) actions.append(
       button('Check with Codex', 'accent', () => runReview(id, 'check')),
       button('Red-team with Codex', '', () => runReview(id, 'redteam')));
-    if (s.info.role === 'reviewer') actions.append(button('Send findings to lead', 'accent', () => attempt(async () => {
-      const lead = [...sessions.values()].find(x => x.info.role === 'main' && x.info.status !== 'closed');
-      if (!lead) throw new Error('Start a lead builder session first.');
+    if (s.info.role === 'reviewer' || (s.info.provider === 'codex' && !s.info.team)) actions.append(button('Send findings to lead', 'accent', () => attempt(async () => {
+      const live = [...sessions.values()].filter(x => x.info.status !== 'closed' && x.info.id !== id && x.info.role !== 'reviewer');
+      const lead = live.find(x => x.info.role === 'main') || live.filter(x => !x.info.team || x.info.team.as === 'orchestrator').pop();
+      if (!lead) throw new Error('Start a session that builds first.');
       await hub.findings({reviewer: id, lead: lead.info.id}); select(lead.info.id, true); announce('Findings sent to the lead.');
     })));
     actions.append(
@@ -835,7 +837,7 @@
   ];
   function appCommands(s) {
     const cli = new Set((s.options?.choices?.commands || []).map(c => c.name));
-    return APP_COMMANDS.filter(c => (!c.lead || s.info.role === 'main') && (!c.builder || s.info.role !== 'reviewer') && (c.override || !cli.has(c.name)));
+    return APP_COMMANDS.filter(c => (!c.lead || s.info.role === 'main' || !s.info.role) && (!c.builder || s.info.role !== 'reviewer') && (c.override || !cli.has(c.name)));
   }
   function allCommands(s) {
     const app = appCommands(s).map(c => ({name: c.name, description: c.description, hint: '', app: true}));
@@ -1495,6 +1497,19 @@
   $('settings-use-accounts').addEventListener('click', () => { $('api-key').value = ''; $('settings').close(); openView(); });
   $('team-pick-workspace').addEventListener('click', () => attempt(async () => { await window.overkill.pickWorkspace(); const chosen = await refreshWorkspace(); if (chosen) announce(`Workspace set to ${chosen}.`); refreshHistory(); }));
   $('team-auto-review').addEventListener('change', event => attempt(async () => { await hub.autoReview(event.target.checked); announce(event.target.checked ? 'Codex will review each lead answer, up to two fix rounds.' : 'Automatic review is off.'); }));
+  $('team-safety-hooks').addEventListener('change', async event => {
+    const on = event.target.checked;
+    if (!on && !(await confirmDialog({title: 'Turn off safety checks?', body: 'Overkill stops checking commands and file writes. In full access, agents can then run destructive commands (rm -rf, force pushes) and write protected files such as SSH keys without asking. Their own CLI permission modes still apply.', ok: 'Turn off'}))) { event.target.checked = true; return; }
+    const r = await attempt(() => hub.setSafetyHooks(on));
+    if (!r) { event.target.checked = !on; return; }
+    announce(on ? 'Safety checks are on for new sessions.' : 'Safety checks are off for new sessions.');
+  });
+  $('team-palette-open').addEventListener('click', () => openPalette());
+  hub.toggles().then(t => {
+    $('team-auto-review').checked = t.autoReview; $('team-safety-hooks').checked = t.safetyHooks;
+    $('team-auto-review').disabled = t.locked.includes('autoReview'); $('team-safety-hooks').disabled = t.locked.includes('safetyHooks');
+    const skill = document.getElementById('team-skill-auto'); if (skill) skill.checked = t.autoSkills;
+  }).catch(() => {});
 
   // --------------------------------------------------------- rules files --
   const rules = {name: 'CLAUDE.md', saved: '', back: null};
@@ -1753,7 +1768,7 @@
   function openBestOf() {
     if (!folder) { showError('Choose a workspace folder first.'); return; }
     const builders = accounts.filter(a => a.role !== 'reviewer');
-    if (builders.length < 2) { showError('Add at least two builder accounts first (lead or helper roles).'); return; }
+    if (builders.length < 2) { showError('Add at least two accounts first.'); return; }
     bestofBack = document.activeElement;
     if (!bestof?.active) {
       bestof = null;
@@ -1785,6 +1800,94 @@
     if ($('team-bestof').open) paintBestOf(bestof);
     if (bestof.active && bestof.entries.every(e => e.status !== 'running')) announce('Best of N: every candidate has finished.');
   });
+
+  // ------------------------------------------------- orchestrated teams --
+  let orchBack = null;
+  const teams = new Map();
+  const orchError = m => { $('team-orch-error').textContent = m ? clean(m) : ''; $('team-orch-error').hidden = !m; };
+  function openOrchestrate() {
+    if (!folder) { showError('Choose a workspace folder first.'); return; }
+    if (!accounts.length) { showError('Add an account first.'); return; }
+    orchBack = document.activeElement;
+    const usable = accounts.filter(a => statuses.get(a.name)?.signedIn !== false);
+    const pool = usable.length ? usable : accounts;
+    const lead = $('team-orch-lead'), previous = lead.value;
+    const firstCodex = pool.find(a => a.provider === 'codex') || pool[0];
+    lead.replaceChildren(...pool.map(a => el('option', {value: a.name, text: `${a.name} · ${PROVIDER[a.provider]}`, selected: previous ? a.name === previous : a === firstCodex})));
+    const paintWorkers = () => {
+      const off = new Set([...document.querySelectorAll('#team-orch-workers input')].filter(b => !b.checked).map(b => b.value));
+      $('team-orch-workers').replaceChildren(...pool.map(a => {
+        const id = `orch-w-${a.name}`, box = el('input', {type: 'checkbox', id, value: a.name});
+        box.checked = !off.has(a.name);
+        const own = a.name === lead.value;
+        return el('label', {class: 'gw-bool', for: id}, box, el('span', {text: `${a.name} · ${PROVIDER[a.provider]}${own ? ' (the orchestrator itself, for planners and checkers)' : a.provider === 'claude' ? ' (coding)' : ' (planning, checks, browser)'}`}));
+      }));
+    };
+    lead.onchange = paintWorkers;
+    paintWorkers();
+    orchError('');
+    $('team-orch').showModal(); $('team-orch-goal').focus();
+  }
+  const closeOrch = () => { $('team-orch').close(); (orchBack?.isConnected ? orchBack : $('team-panels')).focus(); };
+  $('team-orch-open').addEventListener('click', openOrchestrate);
+  $('team-orch-cancel').addEventListener('click', closeOrch);
+  $('team-orch').addEventListener('cancel', event => { event.preventDefault(); closeOrch(); });
+  $('team-orch-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const approvals = document.querySelector('input[name=team-orch-approvals]:checked')?.value || 'orchestrator';
+    if (approvals === 'full' && !(await confirmDialog({title: 'Run the team with full access?', body: 'Workers will run commands and change files with no approvals at all. Overkill’s safety checks still stop destructive commands and send them to the orchestrator. Use this only in a workspace you trust.', ok: 'Start with full access'}))) return;
+    try {
+      const workers = [...document.querySelectorAll('#team-orch-workers input:checked')].map(b => b.value);
+      const r = await hub.startTeam({orchestrator: $('team-orch-lead').value, workers, approvals, goal: $('team-orch-goal').value});
+      $('team-orch-goal').value = ''; orchError('');
+      $('team-orch').close();
+      ensureSession(r.session); select(r.session.id, true);
+      paintTeamStrip(r.team);
+      announce(`Team started. ${r.team.lead} is orchestrating ${r.team.accounts.length} account${r.team.accounts.length === 1 ? '' : 's'}.`);
+    } catch (error) { orchError(error); }
+  });
+  function paintTeamStrip(team) {
+    teams.set(team.id, team);
+    $('team-orch-dot').hidden = ![...teams.values()].some(t => t.active);
+    const s = sessions.get(team.orchestrator);
+    if (!s) return;
+    if (!s.teamStrip) { s.teamStrip = el('div', {class: 'team-strip', role: 'group', 'aria-label': 'Workers'}); s.panel.firstElementChild?.after(s.teamStrip); }
+    const label = team.active ? (team.workers.length ? 'Workers:' : 'No workers yet. Tell the orchestrator what to build.') : 'Team ended.';
+    s.teamStrip.replaceChildren(el('span', {text: label}),
+      ...team.workers.map(w => button(`${w.name} · ${w.status.replace('_', ' ')}${w.pending ? ` (${w.pending})` : ''}`, 'worker-chip', () => { if (sessions.has(w.session)) select(w.session, true); }, {'data-status': w.status, title: `${w.account}${w.branch ? ` · branch ${w.branch}` : ''}`})),
+      team.active ? button('End team', 'subtle', () => attempt(async () => { if (await confirmDialog({title: 'End this team?', body: 'The orchestrator loses its team tools. Worker sessions stay open so you can keep using them.', ok: 'End team'})) { await hub.stopTeam({id: team.id}); announce('Team ended.'); } })) : '');
+  }
+  hub.onEvent(event => {
+    if (event.type !== 'team') return;
+    const before = teams.get(event.team.id);
+    paintTeamStrip(event.team);
+    const asks = event.team.workers.reduce((n, w) => n + w.pending, 0), had = before ? before.workers.reduce((n, w) => n + w.pending, 0) : 0;
+    if (asks > had && event.team.approvals === 'me') announce('A worker is waiting for your approval.');
+  });
+
+  // ------------------------------------------- default modes (yolo) --
+  let modeChoices = null;
+  async function paintDefaultModes() {
+    modeChoices ||= await hub.modeChoices();
+    const p = await hub.policies();
+    for (const provider of ['claude', 'codex']) {
+      const sel = $(`team-mode-${provider}`), current = p.defaultModes?.[provider] || '';
+      sel.replaceChildren(el('option', {value: '', text: 'Ask before tools (default)'}),
+        ...modeChoices[provider].filter(m => !(provider === 'claude' ? m.value === 'default' : m.value === 'auto')).map(m => el('option', {value: m.value, text: m.value === 'bypassPermissions' || m.value === 'full' ? `${m.label} (yolo)` : m.label, title: m.description})));
+      sel.value = current;
+      sel.dataset.yolo = String(current === 'bypassPermissions' || current === 'full');
+      sel.disabled = provider === 'claude' && !!p.machine?.locked?.includes('permissionMode');
+    }
+  }
+  for (const provider of ['claude', 'codex']) $(`team-mode-${provider}`).addEventListener('change', async event => {
+    const sel = event.target, v = sel.value;
+    if ((v === 'bypassPermissions' || v === 'full') && !(await confirmDialog({title: 'Start new sessions with full access?', body: `New ${PROVIDER[provider]} sessions will run commands and change files without asking. Overkill’s safety checks still stop destructive commands. Use this only in workspaces you trust.`, ok: 'Turn on'}))) { await paintDefaultModes(); return; }
+    const r = await attempt(() => hub.setDefaultModes({[provider]: v}));
+    if (r) announce(`New ${PROVIDER[provider]} sessions start in ${sel.selectedOptions[0]?.textContent || v}. Running sessions keep their mode; change it from the session's mode menu.`);
+    await paintDefaultModes();
+  });
+  paintDefaultModes().catch(() => {});
+  hub.onEvent(event => { if (event.type === 'policies') paintDefaultModes().catch(() => {}); });
 
   // ----------------------------------------------------------- workflows --
   const flows = window.overkill.workflows, trig = window.overkill.triggers;
@@ -2569,7 +2672,8 @@
       add('This session', 'Compact conversation', () => attempt(async () => { await hub.compact(s.info.id); announce('Compacting the conversation.'); }));
       add('This session', 'Find in transcript', () => openFind(s), 'Ctrl+F');
       add('This session', 'Stop the answer', () => attempt(() => hub.interrupt(s.info.id)));
-      if (s.info.role === 'main') { add('This session', 'Check with Codex', () => runReview(s.info.id, 'check')); add('This session', 'Red-team with Codex', () => runReview(s.info.id, 'redteam')); }
+      if (s.info.role === 'main' || (!s.info.role && !s.info.team)) { add('This session', 'Check with Codex', () => runReview(s.info.id, 'check')); add('This session', 'Red-team with Codex', () => runReview(s.info.id, 'redteam')); }
+      for (const m of s.options?.choices?.modes || []) if (m.value !== s.options?.settings?.mode) add('This session', `Permission mode: ${m.label}${m.value === 'bypassPermissions' || m.value === 'full' ? ' (yolo)' : ''}`, () => { s.pickMode.value = m.value; changeSetting(s, 'mode', s.pickMode); }, m.description);
       if (s.info.worktree) add('This session', 'Worktree actions', () => showWorktree(s), s.info.worktree.branch);
     }
     if (live) for (const x of sessions.values()) if (x.info.id !== s.info.id && x.info.status !== 'closed' && x.info.id !== splitWith) add('Side by side', `Show ${x.info.account} beside this session`, () => setSplit(x.info.id), roleLabel(x.info));
@@ -2633,6 +2737,10 @@ ${s.textarea.value}`;
     add('App', 'Choose workspace folder', () => $('team-pick-workspace').click());
     add('App', 'Add an account', () => openAdd());
     add('App', `${$('team-auto-review').checked ? 'Turn off' : 'Turn on'} auto-review with Codex`, () => $('team-auto-review').click());
+    add('Team', 'Orchestrate a team (one account leads, the others work for it)', () => openOrchestrate(), 'autopilot');
+    add('App', 'New Claude Code sessions: full access (yolo)', () => { const sel = $('team-mode-claude'); sel.value = 'bypassPermissions'; sel.dispatchEvent(new Event('change')); }, 'default mode');
+    add('App', 'New Codex sessions: full access (yolo)', () => { const sel = $('team-mode-codex'); sel.value = 'full'; sel.dispatchEvent(new Event('change')); }, 'default mode');
+    add('App', 'New sessions: ask before tools', () => attempt(async () => { await hub.setDefaultModes({claude: '', codex: ''}); announce('New sessions ask before tools.'); }), 'default mode');
     if (live) for (const c of s.options?.choices?.commands || []) add('Slash commands', `/${c.name}`, () => { s.textarea.value = `/${c.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, c.description || '');
     return out;
   }

@@ -37,7 +37,6 @@ async function launch(t, {prefix = 'ok-e2e', env: extra = {}, account = true} = 
     await page.getByRole('button', {name: 'Add an account'}).click();
     await page.locator('input[name=team-add-provider][value=claude]').check();
     await page.locator('#team-add-name').fill('lead');
-    await page.locator('#team-add-role').selectOption('main');
     await page.locator('#team-add-existing').check();
     await page.locator('#team-add-form button[type=submit]').click();
     await page.locator('#team-pick-workspace').click();
