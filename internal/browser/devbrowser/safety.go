@@ -11,7 +11,11 @@ import (
 // be provided. The current Chrome API does not enforce a pinned, validated
 // destination for every redirect, subresource, worker and other network request.
 // Initial URL/DNS checks or CDP interception alone are not network isolation.
-var ErrNetworkIsolationUnavailable = errors.New("dev-browser: restricted-network browsing is unavailable: request-time destination isolation is not implemented")
+var ErrNetworkIsolationUnavailable = errors.New("dev-browser: restricted-network browsing is unavailable: request-time destination isolation is not implemented; the operator can allow trusted-network browsing by starting overkill with " + TrustedNetworkEnv + "=1")
+
+// TrustedNetworkEnv is the operator opt-in the CLI reads to construct a
+// TrustedNetwork manager. It is process configuration, never tool input.
+const TrustedNetworkEnv = "OVERKILL_DEV_BROWSER_TRUSTED_NETWORK"
 
 // Options are application-owned construction policy, never model tool input.
 type Options struct {

@@ -15,7 +15,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/api"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automation"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/browser"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/browser/devbrowser"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/compaction"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
@@ -350,7 +349,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.LSPQuerier = newLSPManagerAdapter(deps.LSPManager)
 	options := browser.Options{Headless: r.cfg.Browser.Headless, Visible: !r.cfg.Browser.Headless, ChromePath: r.cfg.Browser.ChromePath, UserAgent: r.cfg.Browser.UserAgent, Timeout: r.cfg.Browser.Timeout}
 	deps.BrowserManager = browser.NewManager(options)
-	deps.DevBrowserManager = devbrowser.NewManager()
+	deps.DevBrowserManager = newDevBrowserManager()
 	subagents := setupSubagentSystemForWorkspace(r.cfg, workspace)
 	deps.SubagentManager = subagents.Manager
 	// Contracts with isolation:"worktree" run in their own git worktree
