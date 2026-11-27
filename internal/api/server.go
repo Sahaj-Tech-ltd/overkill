@@ -48,6 +48,7 @@ type Server struct {
 	flowCancel            context.CancelFunc
 	flowDone              chan struct{}
 	dashboardGoalReader   func(context.Context, string) (*agent.Goal, error)
+	goalControls          GoalController
 	dashboardPlanReader   func(context.Context, string) (*plan.Plan, error)
 	callbackDestinations  map[string]string
 	callbackTransport     http.RoundTripper
@@ -211,6 +212,9 @@ type ServerConfig struct {
 	Canvas                *web.CanvasStore
 	DashboardGoalReader   func(context.Context, string) (*agent.Goal, error)
 	DashboardPlanReader   func(context.Context, string) (*plan.Plan, error)
+	// GoalControls backs goal.pause, goal.resume and goal.clear (the shared
+	// goal store, *agent.GoalStore). Nil makes those RPCs report unavailable.
+	GoalControls GoalController
 	// CoordStore enables durable delivery for explicitly bound peers.
 	CallbackDestinations  map[string]string
 	CallbackTransport     http.RoundTripper // Explicit application/test injection; nil uses protected HTTPS.
@@ -309,6 +313,7 @@ func NewServer(sc ServerConfig) *Server {
 	return &Server{
 		flowQueue:             sc.FlowQueue,
 		dashboardGoalReader:   sc.DashboardGoalReader,
+		goalControls:          sc.GoalControls,
 		dashboardPlanReader:   sc.DashboardPlanReader,
 		callbackDestinations:  sc.CallbackDestinations,
 		callbackTransport:     sc.CallbackTransport,
@@ -590,6 +595,10 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "mode.get":
 		result, rpcErr := s.handleModeGet(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "session.set_model":
+		resp.Result, resp.Error = s.handleSessionSetModel(ctx, req.Params)
+	case "goal.pause", "goal.resume", "goal.clear":
+		resp.Result, resp.Error = s.handleGoalControl(ctx, req.Method, req.Params)
 	case "session.usage":
 		result, rpcErr := s.handleSessionUsage(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr

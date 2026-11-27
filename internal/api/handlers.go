@@ -1232,6 +1232,12 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	if err := s.cfg.Security.ValidateSupported(); err != nil {
 		return nil, err
 	}
+	// The safety profile the desktop writes to <config dir>/user.yaml. A
+	// profile that cannot be read fails loudly rather than running unguarded.
+	safetyProfile, err := loadSafetyProfile()
+	if err != nil {
+		return nil, fmt.Errorf("api: safety profile: %w", err)
+	}
 	// Load session for metadata (model, provider).
 	var model string
 	var providerName string
@@ -1451,10 +1457,20 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// Context-budget compaction triggers from [compaction].
 	a.SetCompactionTriggers(s.cfg.Compaction.SoftTriggerPercent, s.cfg.Compaction.HardTriggerPercent)
 
+	// The safety profile adds denied tools and approval requirements on top
+	// of the autonomy level, and may cap monthly spend.
+	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	var monthlyCap float64
+	var capProfile string
+	if safetyProfile != nil {
+		monthlyCap, capProfile = safetyProfile.Basic.CostCapMonthly, safetyProfile.Profile
+	}
 	// Chat turns are metered in dollars: each model call is recorded in the
 	// cost tracker (session.usage) and refused once a cost limit is used up.
 	if s.costTracker != nil {
-		a.SetSpendLedger(&turnCostLedger{s: s, tracker: s.costTracker, sessionID: sessionID, provider: providerName, prov: prov, model: a.Model})
+		a.SetSpendLedger(&turnCostLedger{s: s, tracker: s.costTracker, sessionID: sessionID, provider: providerName, prov: prov, model: a.Model, monthlyCapUSD: monthlyCap, capProfile: capProfile})
+	} else if monthlyCap > 0 {
+		log.Printf("api: session %s: the %s safety profile's monthly cost cap cannot be enforced without a cost tracker", sessionID, capProfile)
 	}
 
 	// Long-term memory tools need the shared Postgres pool.

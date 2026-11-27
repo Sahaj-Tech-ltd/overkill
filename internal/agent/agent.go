@@ -111,6 +111,9 @@ type Agent struct {
 	// the hot read in react.go's tool dispatch path doesn't need a.mu
 	// (SetPrivilegeGate writes via Store).
 	privilege atomic.Pointer[security.PrivilegeGate]
+	// safety is the user.yaml safety profile as enforced for this session
+	// (see SetSafetyPolicy). Nil means no profile: built-in behaviour.
+	safety atomic.Pointer[safetyRules]
 	// configuredReadonly is the configuration ceiling, independent of an
 	// optional runtime gate. Installing a writer gate cannot bypass it.
 	configuredReadonly atomic.Bool
@@ -2025,6 +2028,10 @@ func (a *Agent) buildToolDefs() []providers.Tool {
 				})
 				continue
 			}
+			if a.toolHidden(t.Name()) {
+				// Denied by the session's safety profile.
+				continue
+			}
 			definition := providers.Tool{Name: t.Name(), Description: "Execute tool: " + t.Name()}
 			if described, ok := t.(interface{ Description() string }); ok {
 				definition.Description = described.Description()
@@ -2392,7 +2399,7 @@ func (a *Agent) Compact(ctx context.Context) (compactResult *CompactResult, comp
 		if err := checkModelCall(ctx); err != nil {
 			return nil, err
 		}
-		resp, err := a.provider.Complete(ctx, req)
+		resp, err := a.currentProvider().Complete(ctx, req)
 		if usageErr := recordProviderUsage(ctx, usageResponseModel(req.Model, resp), resp.Usage, resp.UsageReported); usageErr != nil {
 			return nil, usageErr
 		}
@@ -2705,7 +2712,13 @@ func (a *Agent) approvalCheck(toolName, args, risk string) bool {
 	}
 	a.mu.RUnlock()
 
-	if auto == nil {
+	if a.PolicyRequiresApproval(toolName, args, risk) {
+		// The safety profile requires a decision at every autonomy level.
+		if fn == nil {
+			// Nobody can be asked: refuse what needs approval.
+			return false
+		}
+	} else if auto == nil {
 		// No autonomy level (legacy supervised): a client, when there is one,
 		// is asked about every medium- and high-risk tool; headless runs go ahead.
 		if fn == nil {

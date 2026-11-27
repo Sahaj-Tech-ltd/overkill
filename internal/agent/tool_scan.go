@@ -30,6 +30,10 @@ func (a *Agent) preToolScan(toolName, args string) (bool, string) {
 	if blocked, reason := checkProtectedPaths(toolName, args); blocked {
 		return true, reason
 	}
+	// The session's safety profile (denied tools, web domain allowlist).
+	if blocked, reason := a.policyBlocks(toolName, args); blocked {
+		return true, reason
+	}
 
 	if len(a.scanners) == 0 {
 		return false, ""

@@ -141,6 +141,12 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	if err != nil {
 		return err
 	}
+	// Safety profile from <config dir>/user.yaml (same file as the desktop
+	// server). No profile keeps the built-in behaviour.
+	safetyProfile, err := config.LoadSafetyProfile(filepath.Join(homeDir, "user.yaml"))
+	if err != nil {
+		return fmt.Errorf("safety profile: %w", err)
+	}
 	signalCtx, stopSignals := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	databaseOwner, err := openCommandDatabase(signalCtx, cmd, cfg, false)
@@ -300,6 +306,10 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	if cfg.Security.AutonomyLevel != "" {
 		a.SetAutoMode(cfg.Security.AutonomyLevel)
 	}
+	// Denied tools and approval requirements from the safety profile. This
+	// loop has no approval prompt, so calls the profile says must be approved
+	// are refused, as the safe level already does here.
+	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
 
 	// BeatRecorder — relationship arc tracking.
 	a.SetBeatRecorder(&beatRecorderAdapter{tracker: personality.NewRelationshipTracker()})

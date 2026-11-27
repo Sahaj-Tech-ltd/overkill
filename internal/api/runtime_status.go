@@ -155,14 +155,7 @@ func (s *Server) dashboardGoal(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"session_id": id, "goal": nil})
 		return
 	}
-	status := g.Status
-	if status == "" {
-		status = "active"
-		if !g.Active {
-			status = "paused"
-		}
-	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"session_id": id, "objective": g.Text, "active": g.Active, "status": status, "token_budget": g.TokenBudget, "tokens_used": g.TokensUsed, "time_budget_s": g.TimeBudgetSeconds, "time_used_s": float64(g.TimeUsedNanoseconds) / 1e9})
+	_ = json.NewEncoder(w).Encode(goalView(id, g))
 }
 func (s *Server) dashboardPlan(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.dashboardSession(w, r)
