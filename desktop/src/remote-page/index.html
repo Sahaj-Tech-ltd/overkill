@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111418">
+  <meta name="referrer" content="no-referrer">
+  <title>Overkill Remote</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <button id="back" class="icon-btn" type="button" aria-label="Back to sessions" hidden>&#8592;</button>
+    <h1 id="title">Overkill</h1>
+    <span id="conn" class="conn" role="status" aria-live="polite">Connecting…</span>
+  </header>
+
+  <main id="main">
+    <section id="pair-view" class="panel" hidden aria-labelledby="pair-title">
+      <h2 id="pair-title">Not paired</h2>
+      <p id="pair-msg">Open the remote link shown in the Overkill desktop app on this phone.</p>
+    </section>
+
+    <section id="list-view" aria-labelledby="list-title" hidden>
+      <h2 id="list-title" class="sr-only">Sessions</h2>
+      <p id="empty" class="muted" hidden>No agent sessions are running on the desktop.</p>
+      <ul id="sessions" class="sessions"></ul>
+    </section>
+
+    <section id="session-view" aria-labelledby="title" hidden>
+      <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
+      <div id="draft" class="msg assistant draft" aria-hidden="true" hidden></div>
+    </section>
+  </main>
+
+  <form id="composer" class="composer" hidden>
+    <div id="attach-preview" class="attach" hidden>
+      <img id="attach-img" alt="Attached photo preview">
+      <button id="attach-remove" type="button" class="link-btn">Remove photo</button>
+    </div>
+    <label for="text" class="sr-only">Message</label>
+    <textarea id="text" rows="2" placeholder="Message the agent…" maxlength="64000"></textarea>
+    <div class="actions">
+      <label class="btn secondary" for="photo">
+        <span aria-hidden="true">&#128247;</span> Photo
+      </label>
+      <input id="photo" class="sr-only" type="file" accept="image/*" capture="environment" aria-label="Take or choose a photo">
+      <button id="stop" type="button" class="btn danger">Stop</button>
+      <button id="send" type="submit" class="btn primary">Send</button>
+    </div>
+    <p id="error" class="error" role="alert"></p>
+  </form>
+</body>
+</html>
