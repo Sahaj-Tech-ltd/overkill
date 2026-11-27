@@ -170,3 +170,69 @@ dialog h2 { font-size: 18px; font-weight: 600; }
 .composer-actions .mode-label { display: inline; margin: 0; font-size: 12px; opacity: .75; }
 #chat-mode { display: inline-block; width: auto; margin: 0; font-size: 12px; padding: 5px 8px; max-width: 260px; }
 #chat-mode[data-mode="yolo"], #chat-mode[data-mode="auto"] { border-color: #c0392b; color: #c0392b; }
+
+/* Chat controls: mode chip, thinking, model, meta row, steer, goal, advisories */
+.composer-actions { flex-wrap: wrap; }
+#thinking-level, #chat-model { display: inline-block; width: auto; margin: 0; font-size: 12px; padding: 5px 8px; max-width: 200px; }
+.mode-chip { font-size: 11px; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; color: var(--soft); white-space: nowrap; }
+.mode-chip[data-mode="yolo"], .mode-chip[data-mode="auto"], .mode-chip[data-mode="build"] { border-color: #c0392b; color: #e8968c; }
+.mode-chip[data-mode="plan"], .mode-chip[data-mode="safe"] { border-color: #3d5270; color: #cfe0fb; }
+.composer-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; flex-wrap: wrap; }
+.composer-meta .context-meter { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+.composer-meta meter { width: 80px; height: 8px; }
+.composer-meta button { font-size: 11.5px; padding: 3px 10px; border-radius: 999px; }
+#usage-line:empty, #context-label:empty { display: none; }
+.slash-hint { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; border-top: 1px solid var(--line); padding-top: 6px; }
+.slash-hint button { display: flex; gap: 10px; text-align: left; background: transparent; border-color: transparent; padding: 4px 8px; font-size: 12.5px; }
+.slash-hint button[aria-selected=true], .slash-hint button:hover:not(:disabled) { background: var(--hover); }
+.slash-hint .muted { font-size: 12px; }
+.steer-row, .goal-bar, .advisories { margin: 0 auto 8px; width: min(var(--col), calc(100% - 48px)); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.steer-row input, .goal-form input { flex: 1; margin: 0; padding: 7px 10px; min-width: 160px; }
+.goal-bar { font-size: 12.5px; border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; background: #1c1c1c; }
+.goal-label { font-size: 11px; color: var(--subtle); text-transform: uppercase; letter-spacing: 1px; }
+.goal-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-bar[data-status="complete"] .goal-text { color: #bfe6cb; }
+.goal-bar[data-status="blocked"] .goal-text, .goal-bar[data-status="budget_limited"] .goal-text { color: #f3cf96; }
+.goal-bar button, .steer-row button { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; }
+.goal-form { display: flex; gap: 8px; flex-basis: 100%; }
+.advisory-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; border: 1px solid var(--line-2); border-radius: 999px; padding: 3px 4px 3px 10px; background: #1e1e1e; color: var(--soft); max-width: 100%; }
+.advisory-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advisory-chip button { padding: 0 7px; border-radius: 999px; font-size: 12px; line-height: 1.5; }
+/* Answers rendered as Markdown, reasoning blocks and per-answer actions */
+.message.assistant { position: relative; }
+.message .answer-body { min-height: 1em; }
+.message .answer-body.plain { white-space: pre-wrap; font-size: 14px; line-height: 1.7; }
+.reasoning { max-width: var(--col); margin: 0 auto 10px; color: var(--subtle); font-size: 12.5px; }
+.reasoning pre { margin: 6px 0 0; padding: 9px 12px; border-left: 2px solid var(--line-2); white-space: pre-wrap; max-height: 300px; overflow: auto; font: 12.5px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--subtle); }
+.msg-actions { display: flex; gap: 6px; margin-top: 6px; opacity: 0; transition: opacity .12s; }
+.message.assistant:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+.msg-actions button { font-size: 11.5px; padding: 3px 10px; border-radius: 999px; background: transparent; }
+/* Checkpoints and the chat command palette */
+.checkpoints-dialog { width: min(620px, 92vw); max-width: 620px; max-height: 86vh; overflow-y: auto; }
+.checkpoints-list { list-style: none; padding: 0; margin: 0; }
+.checkpoints-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.checkpoints-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.checkpoints-list button { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; }
+.checkpoints-list button[data-confirm=true] { border-color: #c0392b; color: #ffc9c2; }
+.chat-palette { width: min(560px, 92vw); max-width: 560px; padding: 10px; margin-top: 12vh; }
+.chat-palette input { margin: 0 0 8px; }
+.chat-palette ul { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow-y: auto; }
+.chat-palette li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.chat-palette li[aria-selected=true] { background: var(--hover); }
+.chat-palette li .muted { font-size: 12px; }
+/* Settings: agent behaviour and usage */
+.agent-behaviour .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.agent-behaviour .settings-grid label { display: block; margin-top: 8px; }
+.agent-behaviour label.block-label { display: block; }
+.settings-pair { display: flex; gap: 8px; }
+.settings-pair input { margin-top: 7px; }
+.settings-usage { margin-top: 16px; }
+.settings-usage-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.settings-usage-actions button { font-size: 12px; }
+.usage-output { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, Consolas, monospace; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+.usage-output:empty { display: none; }
+/* Markdown answers in the chat view (the shared .md rules live in team.css and read these tokens) */
+.message .answer-body { --t-line: #2a2a2a; --t-line-2: #383838; --t-text: #ececec; --t-soft: #c9c9c9; --t-muted: #969696; }
+.message .answer-body .md-pre pre { margin: 0; padding: 12px 14px; overflow-x: auto; white-space: pre; font: 12.5px/1.6 ui-monospace, Consolas, monospace; color: #e4e4e4; max-height: 520px; }
+.message .answer-body button.md-copy { padding: 2px 9px; font-size: 11.5px; background: transparent; border-color: transparent; color: var(--soft); border-radius: 6px; }
+.message .answer-body button.md-copy:hover:not(:disabled) { background: #2e2e2e; color: var(--text); }

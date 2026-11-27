@@ -41,7 +41,7 @@ function controls() {
   $('refresh').disabled = !ready || !!running || loading || evolutionBusy;
   $('settings-button').disabled = !!running || evolutionBusy;
   for(const button of $('sessions').querySelectorAll('button'))button.disabled=!!running || loading || evolutionBusy;
-  agentControls();
+  agentControls(); chatControls();
 }
 function scroll() { $('transcript').scrollTop = $('transcript').scrollHeight; }
 function message(role, content, {saved=false}={}) {
@@ -53,6 +53,7 @@ function message(role, content, {saved=false}={}) {
   }
   const section = document.createElement('article'); section.className = `message ${role === 'user' ? 'user' : 'assistant'}`;
   const label = document.createElement('h3'); label.textContent = role === 'user' ? 'You' : 'Overkill';
+  if (role !== 'user') { const body = document.createElement('div'); body.className = 'answer-body'; renderAnswer(body, content); section.append(label, body); $('transcript').append(section); return body; }
   const text = document.createElement('pre'); text.textContent = content;
   section.append(label, text); $('transcript').append(section); return text;
 }
@@ -83,6 +84,7 @@ function renderSavedHistory(history) {
         raw.append(rawSummary, rawText); tool.append(summary, output, raw); $('transcript').append(tool);
       }
     }
+    decorateLastAnswer();
 }
 async function select(session) {
   if (running || loading) return;
@@ -92,7 +94,7 @@ async function select(session) {
     sessionEnvelopes.set(session.id,(history.messages||[]).filter(item=>(item.role??item.Role)==='user').map(item=>window.overkillHistory.parse(item.content??item.Content)).find(Boolean));
     current = session; evolutionView.reset(); flowView.reset(); clarification.reset();void clarification.sync(); canvasPanel.select(); $('chat-title').textContent = chatTitle(session);
     $('workspace-path').textContent = session.folder; $('transcript').replaceChildren();
-    renderSavedHistory(history);
+    renderSavedHistory(history); chatSelected(session, history);
     workspaceView.reset(); agreementPicker.reset(); $('peer-contract-pins').value = ''; clearReusedRequest(); reuseGeneration++;
     agentSelf = null; agentPeers = []; peerPage = null; peerDraft = null; browsingOlder = false;
     agentError(); agentError('', 'refresh');
@@ -102,7 +104,7 @@ async function select(session) {
   } finally { loading = false; controls(); }
 }
 function applyState(state) {
-  const wasReady=ready; ready = state.ready;
+  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; if (ready && !wasReady) void loadChatConfig();
   $('settings-stop-warning').hidden=!state.stopped;$('settings-save').textContent=state.stopped?'Reconnect and allow queued work':'Save and connect';
   if(wasReady!==ready){canvasPanel.connection();if(!ready)clarification.reset();else void clarification.sync();}
   $('connection').textContent = ready ? `${state.settings.provider} · ${state.settings.model} · Local database` : state.starting ? 'Connecting to the local backend…' : 'Connect a provider to begin.';
@@ -118,7 +120,7 @@ async function showSettings() {
   $('provider').value = state.settings?.provider || 'openai'; $('model').value = state.settings?.model || '';
   $('base-url').value = state.settings?.baseURL || ''; $('api-key').value = '';
   $('workspace-instructions').checked=state.settings?.workspaceInstructions===true; $('autonomous-mode').checked=state.settings?.autoMode===true; $('autonomy-level').value=state.settings?.autonomy||(state.settings?.autoMode===true?'auto':'supervised');
-  $('api-key').placeholder = state.settings?.hasKey ? 'Leave blank to keep your saved key' : 'Enter API key';
+  $('api-key').placeholder = state.settings?.hasKey ? 'Leave blank to keep your saved key' : 'Enter API key'; if (typeof fillBehaviour === 'function') { fillBehaviour(state.settings?.behaviour); $('usage-output').textContent = ''; }
   $('settings-error').textContent = ''; if (!$('settings').open) $('settings').showModal();
 }
 $('settings-button').addEventListener('click', () => showSettings().catch(e => error(e.message)));
@@ -126,7 +128,7 @@ $('settings-cancel').addEventListener('click', () => { $('api-key').value = ''; 
 $('settings').addEventListener('close', () => { $('api-key').value = ''; });
 $('settings-form').addEventListener('submit', async event => {
   event.preventDefault(); $('settings-save').disabled = true; $('settings-error').textContent = 'Starting the local database and backend…';
-  const input = {provider: $('provider').value, model: $('model').value.trim(), baseURL: $('base-url').value.trim(), apiKey: $('api-key').value, workspaceInstructions:$('workspace-instructions').checked, autoMode:$('autonomy-level').value==='auto', autonomy:$('autonomy-level').value}; $('api-key').value = '';
+  const input = {provider: $('provider').value, model: $('model').value.trim(), baseURL: $('base-url').value.trim(), apiKey: $('api-key').value, workspaceInstructions:$('workspace-instructions').checked, autoMode:$('autonomy-level').value==='auto', autonomy:$('autonomy-level').value, behaviour: readBehaviour()}; $('api-key').value = '';
   try { applyState(await api.saveSettings(input)); $('emergency-stop-status').hidden=true;$('emergency-stop-status').textContent=''; $('settings').close(); error(); await refresh(); }
   catch (e) { $('settings-error').textContent = readableError(e.message); }
   finally { input.apiKey = ''; $('settings-save').disabled = false; }
@@ -145,11 +147,21 @@ $('stop').addEventListener('click', async () => {
   try { await api.stop(sessionID); if (running === responseID) $('activity').textContent = 'Stopping…'; }
   catch (e) { if (current?.id === sessionID) error(e.message); }
 });
-$('composer').addEventListener('submit', async event => {
+$('composer').addEventListener('submit', event => {
   event.preventDefault(); if (running || !current || !ready) return;
   const content = $('message').value.trim(); if (!content) return;
-  error(); running = crypto.randomUUID(); assistant = null; activeTools.clear();
-  const request={id:running,sessionID:current.id,content,draft:$('message').value,accepted:false};pendingSend=request;controls();
+  hideSlashHint(); void submitMessage(content, $('message').value);
+});
+// draft: the composer text this send came from (cleared on admission), or null
+// for sends that do not come from the composer (mode menu, actions, palette).
+async function submitMessage(text, draft = null) {
+  if (running || !current || !ready) return false;
+  let content = text;
+  const goal = window.overkillChatTools.goalMessage(content);
+  if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
+  error(); running = crypto.randomUUID(); assistant = null; reasoningBlock = null; activeTools.clear();
+  lastSentLength = content.length;
+  const request={id:running,sessionID:current.id,content,draft,accepted:false};pendingSend=request;controls();
   $('activity').textContent='Waiting for backend admission…';
   try {
     const result=await api.send({id:request.id,sessionID:request.sessionID,message:content});
@@ -159,16 +171,14 @@ $('composer').addEventListener('submit', async event => {
   } catch (e) {
     if(!request.accepted&&pendingSend===request&&current?.id===request.sessionID){error(e.message);if(running===request.id){running=null;$('activity').textContent='Admission not confirmed. Draft preserved; review the chat before submitting again.';}controls();}
   } finally {if(pendingSend===request)pendingSend=null;}
-});
+  return true;
+}
 $('chat-mode').addEventListener('change', () => {
   const mode = $('chat-mode').value;
   if (!mode || !current || running || !ready) { controls(); return; }
-  chatModes.set(current.id, mode);
-  const draft = $('message').value;
-  $('message').value = `/${mode}`;
-  $('composer').requestSubmit();
-  // Keep what the user was typing; the mode command goes out on its own.
-  setTimeout(() => { if (!$('message').value || $('message').value === `/${mode}`) $('message').value = draft; }, 0);
+  if (mode === 'build') { void chooseBuildPlan(); return; }
+  // The mode command goes out on its own; what the user was typing stays.
+  void submitMessage(`/${mode}`);
 });
 $('message').addEventListener('keydown', event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); $('composer').requestSubmit(); } });
 api.onEvent(event => {
@@ -177,7 +187,9 @@ api.onEvent(event => {
   if(event.type==='admitted'){if(pendingSend?.id===event.id&&pendingSend.sessionID===event.data?.sessionID)admitSend(pendingSend);return;}
   if (!running || event.id !== running) return;
   const data = event.data || {};
-  if (event.type === 'text') { if (!assistant) assistant = message('assistant', ''); assistant.textContent += data.content || ''; scroll(); }
+  if (event.type === 'reasoning') { appendReasoning(data.content || ''); return; }
+  if (window.overkillChatTools.advisoryText(event.type, data)) addAdvisory(window.overkillChatTools.advisoryText(event.type, data));
+  if (event.type === 'text') { if (!assistant) assistant = message('assistant', ''); appendAnswer(assistant, data.content || ''); }
   if (event.type === 'tool_call') {
     const name = data.name || 'Tool', pending = activeTools.get(name) || [];
     if (data.phase === 'output' || data.output !== undefined) {
@@ -196,9 +208,10 @@ api.onEvent(event => {
   if (event.type === 'status') $('activity').textContent = data.content || data.phase || 'Working…';
   if (event.type === 'done' || event.type === 'error') {
     if (event.type === 'error') error(data.message || data.error || 'The response failed.');
-    else { if (typeof data.response === 'string') { if (assistant) assistant.textContent = data.response; else if (data.response) message('assistant', data.response); } if (data.blocked) error(data.block_reason || 'Agent stopped at a safety limit.'); }
+    else { if (typeof data.response === 'string') { if (assistant) renderAnswer(assistant, data.response); else if (data.response) message('assistant', data.response); } if (data.blocked) error(data.block_reason || 'Agent stopped at a safety limit.'); }
+    turnFinished(event.type, data);
     for (const [name, pending] of activeTools) for (const tool of pending) tool.firstChild.textContent = `${name} · No result received`;
-    activeTools.clear(); running = null; assistant = null; $('activity').textContent = 'Ready when you are.'; controls();
+    activeTools.clear(); running = null; assistant = null; finishReasoning(); $('activity').textContent = 'Ready when you are.'; controls();
     refresh().catch(e => error(e.message)); canvasPanel.refresh(); scroll();
   }
 });
@@ -388,3 +401,431 @@ setInterval(()=>{void clarification.sync();},500);
 $('emergency-stop').addEventListener('click',async()=>{if(!ready||stoppingAll)return;stoppingAll=true;controls();$('emergency-stop-status').hidden=false;$('emergency-stop-status').textContent='Stopping agents owned by this app… Earlier effects cannot be undone.';try{const result=await api.emergencyStop();if(result.status!=='stopped'||result.reconnectRequired!==true)throw new Error('Stop outcome is unconfirmed.');clarification.reset();applyState(await api.state());$('emergency-stop-status').textContent='All agents in this app are stopped. Reconnect in Provider settings to resume; queued requests may resume. Earlier effects remain. External agents are unaffected.';}catch(e){$('emergency-stop-status').textContent='Stop request failed: '+readableError(e.message);}finally{stoppingAll=false;controls();}});
 
 setInterval(()=>{void flowView.sync();},1000);
+
+// ---------------------------------------------------------------------------
+// Chat controls for Overkill's own agent: mode readback and Build, thinking,
+// model, reasoning, Markdown answers, per-answer actions, steer, usage,
+// context, goal, checkpoints, agent behaviour settings, palette, advisories.
+// `var` keeps these readable from controls() before this block has run.
+var lastSentLength = 0, chatSettings = null, chatConfig = null, chatModels = [], reasoningBlock = null, chatBusy = false;
+var chatInfo = new Map(); // session id → {chars, compacted, localTokens, goal, backendMode}
+var tools = window.overkillChatTools;
+var answerText = new WeakMap(), answerQueued = new Set();
+function info(id) { if (!chatInfo.has(id)) chatInfo.set(id, {chars: 0, compacted: null, localTokens: 0, goal: null, backendMode: ''}); return chatInfo.get(id); }
+function renderAnswer(node, text) {
+  answerText.set(node, text);
+  const md = window.overkillMarkdown;
+  if (md) { node.classList.remove('plain'); node.replaceChildren(md.render(text, {onCopy: value => api.copyText(value)})); }
+  else { node.classList.add('plain'); node.textContent = text; }
+}
+function appendAnswer(node, chunk) {
+  answerText.set(node, (answerText.get(node) || '') + chunk);
+  if (answerQueued.has(node)) return;
+  answerQueued.add(node);
+  requestAnimationFrame(() => { answerQueued.delete(node); renderAnswer(node, answerText.get(node) || ''); scroll(); });
+}
+$('transcript').addEventListener('click', event => {
+  const link = event.target.closest?.('a.md-link');
+  if (!link) return;
+  event.preventDefault();
+  api.copyText(link.dataset.url).then(() => { $('activity').textContent = `Link copied: ${link.dataset.url}`; }).catch(() => {});
+});
+// Reasoning stream (SSE "reasoning"): one collapsible block per answer.
+function appendReasoning(text) {
+  if (!text) return;
+  if (!reasoningBlock) {
+    const block = document.createElement('details'); block.className = 'reasoning';
+    const summary = document.createElement('summary'); summary.textContent = 'Thinking…';
+    const body = document.createElement('pre'); block.append(summary, body);
+    const answer = assistant?.closest?.('article');
+    if (answer) answer.before(block); else $('transcript').append(block);
+    reasoningBlock = {block, summary, body};
+  }
+  reasoningBlock.body.textContent += text; scroll();
+}
+function finishReasoning() { if (reasoningBlock) reasoningBlock.summary.textContent = `Thought process (${tools.shortNumber(reasoningBlock.body.textContent.length)} characters)`; reasoningBlock = null; }
+// Advisory chips (dismissible, one per kind).
+function addAdvisory(item) {
+  const box = $('advisories');
+  for (const chip of box.querySelectorAll('.advisory-chip')) if (chip.dataset.key === item.key) chip.remove();
+  const chip = document.createElement('span'); chip.className = 'advisory-chip'; chip.dataset.key = item.key;
+  const text = document.createElement('span'); text.textContent = item.text; text.title = item.text;
+  const close = document.createElement('button'); close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', `Dismiss: ${item.text}`);
+  close.addEventListener('click', () => { chip.remove(); box.hidden = !box.children.length; });
+  chip.append(text, close); box.append(chip);
+  while (box.children.length > 5) box.firstChild.remove();
+  box.hidden = false;
+}
+function clearAdvisories() { $('advisories').replaceChildren(); $('advisories').hidden = true; }
+
+// Mode: the backend's mode.get when it exists, else the agent's own replies to
+// /safe /yolo /auto /plan /build, else the Settings default.
+function effectiveMode() {
+  if (!current) return '';
+  return chatModes.get(current.id) || chatSettings?.autonomy || (chatSettings?.autoMode ? 'auto' : 'supervised');
+}
+async function readBackendMode(sessionID) {
+  try {
+    const result = await api.chat.mode(sessionID);
+    if (!result?.available || !result.mode || current?.id !== sessionID) return;
+    chatModes.set(sessionID, result.plan ? 'plan' : result.mode); info(sessionID).backendMode = result.mode; controls();
+  } catch {}
+}
+async function chooseBuildPlan() {
+  try {
+    const file = await api.chat.pickPlan();
+    if (!file) { controls(); return; }
+    await submitMessage(`/build ${file}`);
+  } catch (e) { error(e.message); controls(); }
+}
+
+// Per-chat state when a chat opens.
+function chatSelected(session, history) {
+  const state = info(session.id);
+  state.chars = tools.estimateTokens(history.messages) * 4; state.compacted = null;
+  const replyMode = tools.modeFromHistory(history.messages);
+  if (replyMode) chatModes.set(session.id, replyMode);
+  clearAdvisories(); hideGoalForm(); $('steer-input').value = '';
+  void readBackendMode(session.id); void refreshUsage(); void refreshGoal();
+  renderModels(); renderContext(); controls();
+}
+function turnFinished(type, data) {
+  const sessionID = current?.id;
+  if (!sessionID) return;
+  const state = info(sessionID);
+  const response = typeof data.response === 'string' ? data.response : '';
+  const mode = tools.modeFromReply(response);
+  if (mode) chatModes.set(sessionID, mode);
+  const compacted = tools.compactTokens(response);
+  if (compacted) { state.compacted = compacted.after; state.chars = 0; }
+  else state.chars += response.length + lastSentLength;
+  if (Number(data.tokens) > 0) state.localTokens += Number(data.tokens);
+  setTimeout(() => { if (current?.id !== sessionID) return; decorateLastAnswer(); renderContext(); void readBackendMode(sessionID); void refreshUsage(); void refreshGoal(); controls(); }, 0);
+}
+function chatControls() {
+  if (!tools) return;
+  const idle = ready && !!current && !running && !loading && !evolutionBusy;
+  const mode = effectiveMode();
+  $('mode-chip').hidden = !current; $('mode-chip').dataset.mode = mode;
+  $('mode-chip').textContent = tools.modeLabel(mode);
+  $('mode-chip').title = current && chatModes.has(current.id) ? (info(current.id).backendMode ? 'Mode reported by the backend' : 'Mode from this chat’s last mode reply') : 'Settings default';
+  $('thinking-level').disabled = !ready || !!running || chatBusy;
+  $('chat-model').disabled = !ready || !!running || chatBusy || !chatModels.length;
+  $('compact-now').disabled = !idle; $('checkpoints-open').disabled = !ready || !current;
+  const admitted = !!running && !(pendingSend?.id === running && !pendingSend.accepted);
+  $('steer-row').hidden = !admitted || !current;
+  $('goal-bar').hidden = !current || !ready;
+  for (const id of ['goal-set', 'goal-complete', 'goal-blocked']) $(id).disabled = !idle;
+  for (const button of $('transcript').querySelectorAll('.msg-actions button')) button.disabled = !idle || chatBusy;
+}
+
+// Thinking level and model (backend-wide settings, read back from config.get).
+async function loadChatConfig() {
+  try {
+    chatConfig = await api.chat.config();
+    $('thinking-level').value = chatConfig.thinking || 'off';
+    const listed = await api.chat.models();
+    chatModels = listed.models || [];
+    if (chatConfig.model && !chatModels.some(model => model.id === chatConfig.model)) chatModels.unshift({id: chatConfig.model, name: chatConfig.model, contextWindow: 0});
+  } catch { chatModels = []; }
+  renderModels(); renderContext(); controls();
+}
+function renderModels() {
+  const select = $('chat-model'), chosen = current?.model || chatConfig?.model || '';
+  select.replaceChildren();
+  const ids = new Set(chatModels.map(model => model.id));
+  const list = chosen && !ids.has(chosen) ? [{id: chosen, name: chosen}, ...chatModels] : chatModels;
+  for (const model of list) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name || model.id; select.append(option); }
+  select.value = chosen;
+  select.title = current && chatConfig?.model && current.model && current.model !== chatConfig.model ? `This chat uses ${current.model}. New chats use ${chatConfig.model}.` : 'Model for this chat and new chats';
+}
+$('thinking-level').addEventListener('change', async () => {
+  const level = $('thinking-level').value; chatBusy = true; controls();
+  try { await api.chat.thinking(level); if (chatConfig) chatConfig.thinking = level; $('activity').textContent = `Thinking: ${$('thinking-level').selectedOptions[0].textContent} (all chats).`; }
+  catch (e) { error(e.message); $('thinking-level').value = chatConfig?.thinking || 'off'; }
+  finally { chatBusy = false; controls(); }
+});
+$('chat-model').addEventListener('change', async () => {
+  const model = $('chat-model').value; chatBusy = true; controls();
+  try {
+    const result = await api.chat.selectModel({provider: chatConfig?.provider || undefined, model});
+    if (chatConfig) chatConfig.model = result?.model || model;
+    // models.select sets the backend default; a chat keeps the model it was created with.
+    $('activity').textContent = current?.model && current.model !== model ? `New chats use ${model}. This chat keeps ${current.model}; start a new chat to switch.` : `Model: ${model}.`;
+  } catch (e) { error(e.message); }
+  finally { chatBusy = false; renderModels(); renderContext(); controls(); }
+});
+
+// Context meter (estimated from the transcript; the backend reports no budget).
+function renderContext() {
+  if (!current) { $('context-meter').hidden = true; $('context-label').textContent = ''; return; }
+  const state = info(current.id), tokens = (state.compacted || 0) + Math.ceil(state.chars / 4);
+  const model = chatModels.find(item => item.id === (current.model || chatConfig?.model));
+  const view = tools.contextText(tokens, model?.contextWindow || 0);
+  $('context-meter').hidden = view.percent === null; if (view.percent !== null) $('context-meter').value = view.percent;
+  $('context-label').textContent = view.label;
+  $('context-label').title = 'Estimated from this chat’s text (about 4 characters per token)';
+}
+$('compact-now').addEventListener('click', () => { void submitMessage('/compact'); });
+
+// Usage line: session.usage when cost tracking reports this chat, else the
+// tokens reported by this app session's finished turns.
+async function refreshUsage() {
+  const sessionID = current?.id; if (!sessionID || !ready) { $('usage-line').textContent = ''; return; }
+  let text = '';
+  try { const result = await api.chat.usage({sessionID}); if (result?.available) text = tools.usageText(result.report?.summary); } catch {}
+  if (current?.id !== sessionID) return;
+  const local = info(sessionID).localTokens;
+  $('usage-line').textContent = text || (local ? `${tools.shortNumber(local)} tokens this session` : '');
+  $('usage-line').title = text ? 'From the backend cost tracker' : 'Tokens reported by finished answers since the app started; the backend has no cost record for this chat';
+}
+
+// Goal bar: read from /api/goal; set and update through the agent's goal tools.
+async function refreshGoal() {
+  const sessionID = current?.id; if (!sessionID || !ready) return;
+  let goal = null, available = true;
+  try { const result = await api.chat.goal(sessionID); available = result?.available !== false; if (result?.objective) goal = result; } catch { available = false; }
+  if (current?.id !== sessionID) return;
+  info(sessionID).goal = goal;
+  $('goal-text').textContent = goal ? goal.objective : available ? 'No goal set' : 'Goal status unavailable';
+  $('goal-text').title = goal ? goal.objective : '';
+  $('goal-bar').dataset.status = goal?.status || '';
+  const budget = goal?.token_budget ? ` · ${tools.shortNumber(goal.tokens_used)} / ${tools.shortNumber(goal.token_budget)} tokens` : goal?.tokens_used ? ` · ${tools.shortNumber(goal.tokens_used)} tokens` : '';
+  $('goal-progress').textContent = goal ? `${goal.status || (goal.active ? 'active' : 'paused')}${budget}` : '';
+  $('goal-set').textContent = goal ? 'Change goal' : 'Set goal';
+  $('goal-complete').hidden = !goal || goal.status === 'complete'; $('goal-blocked').hidden = !goal || goal.status === 'blocked';
+}
+function hideGoalForm() { $('goal-form').hidden = true; $('goal-input').value = ''; }
+$('goal-set').addEventListener('click', () => { $('goal-form').hidden = false; $('goal-input').value = current ? info(current.id).goal?.objective || '' : ''; $('goal-input').focus(); });
+$('goal-cancel').addEventListener('click', hideGoalForm);
+$('goal-form').addEventListener('submit', event => { event.preventDefault(); const text = $('goal-input').value.trim(); if (!text) return; hideGoalForm(); void submitMessage(`/goal set ${text}`); });
+$('goal-complete').addEventListener('click', () => { void submitMessage('/goal complete'); });
+$('goal-blocked').addEventListener('click', () => { void submitMessage('/goal blocked'); });
+
+// Steer: guidance reaches the running agent at its next tool step.
+async function steer() {
+  const message = $('steer-input').value.trim(), sessionID = current?.id;
+  if (!message || !sessionID || !running) return;
+  $('steer-send').disabled = true;
+  try { await api.chat.steer({sessionID, message}); $('steer-input').value = ''; $('activity').textContent = 'Guidance sent; the agent reads it at its next step.'; }
+  catch (e) { error(e.message); } finally { $('steer-send').disabled = false; }
+}
+$('steer-send').addEventListener('click', () => { void steer(); });
+$('steer-input').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void steer(); } });
+
+// Per-answer actions on the latest answer: Retry, Undo, Fork, Copy.
+function decorateLastAnswer() {
+  for (const node of $('transcript').querySelectorAll('.msg-actions')) node.remove();
+  const answers = $('transcript').querySelectorAll('article.message.assistant');
+  const last = answers[answers.length - 1]; if (!last) return;
+  const bar = document.createElement('div'); bar.className = 'msg-actions';
+  const add = (label, title, fn) => { const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.title = title; button.addEventListener('click', fn); bar.append(button); };
+  add('Retry', 'Remove this exchange and ask again', () => void undoLast(true));
+  add('Undo', 'Remove this exchange from the agent’s memory and put your message back in the composer', () => void undoLast(false));
+  add('Fork', 'Start a new chat that branches from this point', () => void forkChat());
+  add('Copy', 'Copy this answer', () => { const body = last.querySelector('.answer-body'); api.copyText(answerText.get(body) || body?.textContent || '').then(() => { $('activity').textContent = 'Answer copied.'; }).catch(e => error(e.message)); });
+  last.append(bar);
+  if (tools) chatControls();
+}
+function removeLastExchange() {
+  const items = [...$('transcript').children], index = items.map(node => node.matches?.('article.message.user')).lastIndexOf(true);
+  if (index >= 0) for (const node of items.slice(index)) node.remove();
+}
+const friendlyUndoError = message => /no active agent/i.test(message) ? 'Undo and retry work on answers given since the app started. Send a message first.' : message;
+async function undoLast(retry) {
+  const sessionID = current?.id; if (!sessionID || running) return;
+  chatBusy = true; controls();
+  try {
+    const result = await api.chat.undo(sessionID);
+    if (current?.id !== sessionID) return;
+    const removed = typeof result?.removed_text === 'string' ? result.removed_text : '';
+    removeLastExchange(); decorateLastAnswer();
+    info(sessionID).chars = Math.max(0, info(sessionID).chars - removed.length); renderContext();
+    if (retry && removed) { chatBusy = false; await submitMessage(removed); return; }
+    if (removed && !$('message').value) $('message').value = removed;
+    $('activity').textContent = 'Removed the last exchange from the agent’s memory. The saved chat updates after your next message.';
+  } catch (e) { error(friendlyUndoError(readableError(e.message))); }
+  finally { chatBusy = false; controls(); }
+}
+async function forkChat() {
+  const sessionID = current?.id; if (!sessionID || running) return;
+  chatBusy = true; controls();
+  try { const result = await api.chat.fork(sessionID); chatBusy = false; await select(result.session); $('activity').textContent = 'Forked. This is the new branch; the original chat is unchanged.'; }
+  catch (e) { error(e.message); } finally { chatBusy = false; controls(); }
+}
+
+// Checkpoints: files the agent saved before destructive tool calls.
+async function loadCheckpoints() {
+  const sessionID = current?.id; if (!sessionID) return;
+  $('checkpoints-status').textContent = 'Loading…'; $('checkpoints-list').replaceChildren();
+  try {
+    const {checkpoints} = await api.chat.checkpoints(sessionID);
+    if (current?.id !== sessionID) return;
+    $('checkpoints-status').textContent = checkpoints.length ? '' : 'No checkpoints for this chat yet.';
+    for (const item of checkpoints) {
+      const row = document.createElement('li'), text = document.createElement('span');
+      text.textContent = `${item.created}${item.reason ? ` · ${item.reason}` : ''}`; text.title = item.id;
+      const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = 'Restore';
+      restore.addEventListener('click', async () => {
+        if (restore.dataset.confirm !== 'true') { restore.dataset.confirm = 'true'; restore.textContent = 'Confirm restore'; return; }
+        restore.disabled = true; $('checkpoints-status').textContent = 'Restoring…';
+        try {
+          const result = await api.chat.restoreCheckpoint({sessionID, id: item.id});
+          $('checkpoints-status').textContent = `Restored files from ${item.created}.${result.skipped?.length ? ` Skipped (too large): ${result.skipped.join(', ')}` : ''}`;
+        } catch (e) { $('checkpoints-status').textContent = readableError(e.message); restore.disabled = false; }
+      });
+      row.append(text, restore); $('checkpoints-list').append(row);
+    }
+  } catch (e) { $('checkpoints-status').textContent = readableError(e.message); }
+}
+function openCheckpoints() { if (!current) return; if (!$('checkpoints-dialog').open) $('checkpoints-dialog').showModal(); void loadCheckpoints(); }
+$('checkpoints-open').addEventListener('click', openCheckpoints);
+$('checkpoints-refresh').addEventListener('click', () => { void loadCheckpoints(); });
+$('checkpoints-close').addEventListener('click', () => $('checkpoints-dialog').close());
+
+// Settings → Agent behaviour and Usage.
+var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'};
+function fillBehaviour(saved) {
+  const value = {...BEHAVIOUR_DEFAULTS, ...(saved || {})};
+  $('behaviour-thinking').value = value.thinking; $('behaviour-personality').value = value.personality; $('behaviour-language').value = value.language;
+  $('behaviour-safety').value = value.safetyProfile; $('behaviour-compaction').value = value.compaction;
+  $('behaviour-soft').value = String(value.compactSoft); $('behaviour-hard').value = String(value.compactHard);
+  $('behaviour-rewriter').checked = value.rewriter; $('behaviour-memory').checked = value.autoMemory;
+  $('behaviour-fallbacks').value = value.fallbackModels.join(', ');
+}
+function readBehaviour() {
+  return {thinking: $('behaviour-thinking').value, personality: $('behaviour-personality').value, language: $('behaviour-language').value.trim() || 'en',
+    safetyProfile: $('behaviour-safety').value, compaction: $('behaviour-compaction').value,
+    compactSoft: Number($('behaviour-soft').value) || 50, compactHard: Number($('behaviour-hard').value) || 95,
+    rewriter: $('behaviour-rewriter').checked, autoMemory: $('behaviour-memory').checked,
+    fallbackModels: $('behaviour-fallbacks').value.split(',').map(item => item.trim()).filter(Boolean)};
+}
+async function showUsage(load) {
+  $('usage-output').textContent = 'Loading…';
+  try { $('usage-output').textContent = await load(); } catch (e) { $('usage-output').textContent = readableError(e.message); }
+}
+const summaryLine = (title, summary) => `${title}: ${tools.usageText(summary) || 'no recorded usage'}${summary?.request_count ? ` (${summary.request_count} requests)` : ''}`;
+$('usage-chat-today').addEventListener('click', () => showUsage(async () => {
+  if (!ready) return 'Connect the chat backend first.';
+  const result = await api.chat.usage({scope: 'daily'});
+  return result.available ? summaryLine('Chat backend today', result.daily) : `Chat cost tracking is off: ${result.message || 'not configured'}.`;
+}));
+$('usage-chat-all').addEventListener('click', () => showUsage(async () => {
+  if (!ready) return 'Connect the chat backend first.';
+  const result = await api.chat.usage({scope: 'all'});
+  if (!result.available) return `Chat cost tracking is off: ${result.message || 'not configured'}.`;
+  const lines = [summaryLine('Chat backend, all time', result.report?.summary)];
+  for (const [model, summary] of Object.entries(result.report?.by_model || {})) lines.push(summaryLine(`  ${model}`, summary));
+  return lines.join('\n');
+}));
+// cli.usage: `overkill usage --json` over the shared Overkill home (CLI and team tools).
+$('usage-cli').addEventListener('click', () => showUsage(async () => {
+  const result = await api.cli.usage(30);
+  if (result?.summary) {
+    const lines = [summaryLine('Overkill, last 30 days', result.summary)];
+    for (const [model, summary] of Object.entries(result.by_model || {})) lines.push(summaryLine(`  ${model}`, summary));
+    return lines.join('\n');
+  }
+  return JSON.stringify(result, null, 2);
+}));
+
+// "/" hint in the composer.
+var slashIndex = 0;
+function hideSlashHint() { $('slash-hint').hidden = true; $('slash-hint').replaceChildren(); }
+function renderSlashHint() {
+  const matches = tools.slashMatches($('message').value);
+  if (!matches.length || $('message').disabled) { hideSlashHint(); return; }
+  slashIndex = Math.min(slashIndex, matches.length - 1);
+  $('slash-hint').replaceChildren(...matches.map((item, index) => {
+    const button = document.createElement('button'); button.type = 'button'; button.setAttribute('role', 'option'); button.setAttribute('aria-selected', String(index === slashIndex));
+    const name = document.createElement('span'); name.textContent = item.command + (item.args ? ` ${item.args}` : '');
+    const hint = document.createElement('span'); hint.className = 'muted'; hint.textContent = item.description;
+    button.append(name, hint);
+    button.addEventListener('mousedown', event => event.preventDefault());
+    button.addEventListener('click', () => completeSlash(item));
+    return button;
+  }));
+  $('slash-hint').hidden = false;
+}
+function completeSlash(item) {
+  if (item.command === '/build') { hideSlashHint(); $('message').value = ''; void chooseBuildPlan(); return; }
+  $('message').value = item.command + (item.args ? ' ' : ''); hideSlashHint(); $('message').focus();
+}
+$('message').addEventListener('input', () => { slashIndex = 0; renderSlashHint(); });
+$('message').addEventListener('blur', () => setTimeout(hideSlashHint, 100));
+$('message').addEventListener('keydown', event => {
+  if ($('slash-hint').hidden) return;
+  const matches = tools.slashMatches($('message').value);
+  if (!matches.length) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); slashIndex = (slashIndex + (event.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length; renderSlashHint(); }
+  else if (event.key === 'Tab') { event.preventDefault(); completeSlash(matches[slashIndex] || matches[0]); }
+  else if (event.key === 'Escape') { event.preventDefault(); hideSlashHint(); }
+});
+
+// Ctrl+K: chat actions and slash commands (the team view keeps its own palette).
+var paletteItems = [], paletteIndex = 0, paletteBack = null;
+function paletteActions() {
+  const idle = ready && !!current && !running && !loading;
+  const actions = [
+    {label: 'New chat', run: () => $('new-session').click(), enabled: !$('new-session').disabled},
+    {label: 'Refresh chats', run: () => $('refresh').click(), enabled: !$('refresh').disabled},
+    {label: 'Provider and agent behaviour settings', hint: 'thinking personality safety profile usage', run: () => $('settings-button').click(), enabled: !$('settings-button').disabled},
+    {label: 'Compact now', hint: '/compact context', run: () => submitMessage('/compact'), enabled: idle},
+    {label: 'Set goal…', hint: '/goal', run: () => $('goal-set').click(), enabled: idle},
+    {label: 'Checkpoints…', hint: 'restore files', run: openCheckpoints, enabled: ready && !!current},
+    {label: 'Retry last answer', run: () => undoLast(true), enabled: idle},
+    {label: 'Undo last exchange', run: () => undoLast(false), enabled: idle},
+    {label: 'Fork this chat', hint: 'branch', run: forkChat, enabled: idle},
+    {label: 'Stop response', run: () => $('stop').click(), enabled: !$('stop').hidden},
+    {label: 'Toggle canvas', run: () => $('canvas-toggle').click(), enabled: true},
+    {label: 'Toggle agents panel', run: () => $('agents-toggle').click(), enabled: true},
+    {label: 'AI accounts & team commands', hint: 'Ctrl+Shift+P', run: () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'P', ctrlKey: true, shiftKey: true, bubbles: true})), enabled: true},
+  ];
+  for (const option of $('thinking-level').options) actions.push({label: `Thinking: ${option.textContent}`, hint: 'reasoning level', run: () => { $('thinking-level').value = option.value; $('thinking-level').dispatchEvent(new Event('change')); }, enabled: !$('thinking-level').disabled});
+  for (const item of tools.SLASH) {
+    const direct = !item.args && !item.command.startsWith('/goal');
+    actions.push({label: item.command, hint: item.description, enabled: idle, run: () => {
+      if (item.command === '/build') return chooseBuildPlan();
+      if (direct) return submitMessage(item.command);
+      $('message').value = item.command + ' '; $('message').focus();
+    }});
+  }
+  return actions;
+}
+function renderPalette() {
+  paletteItems = tools.filterActions(paletteActions(), $('chat-palette-input').value).filter(item => item.enabled);
+  paletteIndex = Math.max(0, Math.min(paletteIndex, paletteItems.length - 1));
+  $('chat-palette-list').replaceChildren(...paletteItems.map((item, index) => {
+    const row = document.createElement('li'); row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(index === paletteIndex));
+    const label = document.createElement('span'); label.textContent = item.label;
+    const hint = document.createElement('span'); hint.className = 'muted'; hint.textContent = item.hint || '';
+    row.append(label, hint); row.addEventListener('click', () => runPalette(index));
+    return row;
+  }));
+}
+function runPalette(index) {
+  const item = paletteItems[index]; if (!item) return;
+  $('chat-palette').close();
+  Promise.resolve().then(item.run).catch(e => error(e.message));
+}
+function openPalette() {
+  paletteBack = document.activeElement; $('chat-palette-input').value = ''; paletteIndex = 0; renderPalette();
+  $('chat-palette').showModal(); $('chat-palette-input').focus();
+}
+$('chat-palette-input').addEventListener('input', () => { paletteIndex = 0; renderPalette(); });
+$('chat-palette-input').addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (paletteItems.length) paletteIndex = (paletteIndex + (event.key === 'ArrowDown' ? 1 : paletteItems.length - 1)) % paletteItems.length; renderPalette(); }
+  else if (event.key === 'Enter') { event.preventDefault(); runPalette(paletteIndex); }
+});
+$('chat-palette').addEventListener('close', () => { if (paletteBack?.isConnected) paletteBack.focus?.(); paletteBack = null; });
+// Capture phase, so the team view's document-level Ctrl+K handler does not
+// also open its palette while the chat view is showing.
+window.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+  if (!$('team-view').hidden) return;
+  const open = document.querySelector('dialog[open]');
+  if (open && open.id !== 'chat-palette') return;
+  event.preventDefault(); event.stopPropagation();
+  if ($('chat-palette').open) $('chat-palette').close(); else openPalette();
+}, true);
+controls();
