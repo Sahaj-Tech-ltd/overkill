@@ -25,10 +25,16 @@ const chatTitle=session=>window.overkillHistory.sessionTitle(session.title||sess
 const activeTools = new Map();
 const readableError = message => String(message || '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 function error(message = '') { $('error').textContent = readableError(message); $('error').hidden = !message; }
+// Overkill's own autonomy levels (internal/agent/auto_mode.go), set per chat with
+// the /safe, /yolo, /auto and /plan commands the agent already handles.
+const chatModes = new Map();
 function controls() {
   evolutionView.controls();
   $('message').disabled = !ready || !current || !!running || loading || evolutionBusy;
   $('send').disabled = $('message').disabled;
+  $('chat-mode').disabled = $('message').disabled;
+  $('chat-mode').value = (current && chatModes.get(current.id)) || '';
+  $('chat-mode').dataset.mode = $('chat-mode').value;
   $('stop').hidden = !running || (pendingSend?.id===running&&!pendingSend.accepted);
   $('emergency-stop').disabled=!ready||stoppingAll;
   $('new-session').disabled = !ready || !!running || loading || evolutionBusy;
@@ -153,6 +159,16 @@ $('composer').addEventListener('submit', async event => {
   } catch (e) {
     if(!request.accepted&&pendingSend===request&&current?.id===request.sessionID){error(e.message);if(running===request.id){running=null;$('activity').textContent='Admission not confirmed. Draft preserved; review the chat before submitting again.';}controls();}
   } finally {if(pendingSend===request)pendingSend=null;}
+});
+$('chat-mode').addEventListener('change', () => {
+  const mode = $('chat-mode').value;
+  if (!mode || !current || running || !ready) { controls(); return; }
+  chatModes.set(current.id, mode);
+  const draft = $('message').value;
+  $('message').value = `/${mode}`;
+  $('composer').requestSubmit();
+  // Keep what the user was typing; the mode command goes out on its own.
+  setTimeout(() => { if (!$('message').value || $('message').value === `/${mode}`) $('message').value = draft; }, 0);
 });
 $('message').addEventListener('keydown', event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); $('composer').requestSubmit(); } });
 api.onEvent(event => {

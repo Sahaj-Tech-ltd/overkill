@@ -165,3 +165,8 @@ dialog h2 { font-size: 18px; font-weight: 600; }
 #settings-cancel, #request-agreement-cancel { background: transparent; border-color: transparent; color: var(--soft); }
 
 @media (forced-colors: active) { #composer, .message.user pre, .peer-message, .contract-card, .check-card, .review-card { border: 1px solid CanvasText; } }
+
+/* Per-chat autonomy mode (safe / yolo / auto / plan) */
+.composer-actions .mode-label { display: inline; margin: 0; font-size: 12px; opacity: .75; }
+#chat-mode { display: inline-block; width: auto; margin: 0; font-size: 12px; padding: 5px 8px; max-width: 260px; }
+#chat-mode[data-mode="yolo"], #chat-mode[data-mode="auto"] { border-color: #c0392b; color: #c0392b; }

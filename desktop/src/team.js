@@ -1873,7 +1873,7 @@
     for (const provider of ['claude', 'codex']) {
       const sel = $(`team-mode-${provider}`), current = p.defaultModes?.[provider] || '';
       sel.replaceChildren(el('option', {value: '', text: 'Ask before tools (default)'}),
-        ...modeChoices[provider].filter(m => !(provider === 'claude' ? m.value === 'default' : m.value === 'auto')).map(m => el('option', {value: m.value, text: m.value === 'bypassPermissions' || m.value === 'full' ? `${m.label} (yolo)` : m.label, title: m.description})));
+        ...modeChoices[provider].filter(m => !(provider === 'claude' ? m.value === 'default' : m.value === 'auto')).map(m => el('option', {value: m.value, text: m.value === 'bypassPermissions' ? `${m.label} (yolo)` : m.value === 'full' ? `${m.label} (no checks at all)` : m.label, title: m.description})));
       sel.value = current;
       sel.dataset.yolo = String(current === 'bypassPermissions' || current === 'full');
       sel.disabled = provider === 'claude' && !!p.machine?.locked?.includes('permissionMode');
@@ -2673,7 +2673,7 @@
       add('This session', 'Find in transcript', () => openFind(s), 'Ctrl+F');
       add('This session', 'Stop the answer', () => attempt(() => hub.interrupt(s.info.id)));
       if (s.info.role === 'main' || (!s.info.role && !s.info.team)) { add('This session', 'Check with Codex', () => runReview(s.info.id, 'check')); add('This session', 'Red-team with Codex', () => runReview(s.info.id, 'redteam')); }
-      for (const m of s.options?.choices?.modes || []) if (m.value !== s.options?.settings?.mode) add('This session', `Permission mode: ${m.label}${m.value === 'bypassPermissions' || m.value === 'full' ? ' (yolo)' : ''}`, () => { s.pickMode.value = m.value; changeSetting(s, 'mode', s.pickMode); }, m.description);
+      for (const m of s.options?.choices?.modes || []) if (m.value !== s.options?.settings?.mode) add('This session', `Permission mode: ${m.label}${m.value === 'bypassPermissions' ? ' (yolo)' : m.value === 'full' ? ' (no checks at all)' : ''}`, () => { s.pickMode.value = m.value; changeSetting(s, 'mode', s.pickMode); }, m.description);
       if (s.info.worktree) add('This session', 'Worktree actions', () => showWorktree(s), s.info.worktree.branch);
     }
     if (live) for (const x of sessions.values()) if (x.info.id !== s.info.id && x.info.status !== 'closed' && x.info.id !== splitWith) add('Side by side', `Show ${x.info.account} beside this session`, () => setSplit(x.info.id), roleLabel(x.info));
@@ -2739,7 +2739,7 @@ ${s.textarea.value}`;
     add('App', `${$('team-auto-review').checked ? 'Turn off' : 'Turn on'} auto-review with Codex`, () => $('team-auto-review').click());
     add('Team', 'Orchestrate a team (one account leads, the others work for it)', () => openOrchestrate(), 'autopilot');
     add('App', 'New Claude Code sessions: full access (yolo)', () => { const sel = $('team-mode-claude'); sel.value = 'bypassPermissions'; sel.dispatchEvent(new Event('change')); }, 'default mode');
-    add('App', 'New Codex sessions: full access (yolo)', () => { const sel = $('team-mode-codex'); sel.value = 'full'; sel.dispatchEvent(new Event('change')); }, 'default mode');
+    add('App', 'New Codex sessions: full access (no checks at all)', () => { const sel = $('team-mode-codex'); sel.value = 'full'; sel.dispatchEvent(new Event('change')); }, 'default mode');
     add('App', 'New sessions: ask before tools', () => attempt(async () => { await hub.setDefaultModes({claude: '', codex: ''}); announce('New sessions ask before tools.'); }), 'default mode');
     if (live) for (const c of s.options?.choices?.commands || []) add('Slash commands', `/${c.name}`, () => { s.textarea.value = `/${c.name} `; s.textarea.focus(); s.textarea.dispatchEvent(new Event('input')); }, c.description || '');
     return out;
