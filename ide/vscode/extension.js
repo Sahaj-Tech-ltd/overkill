@@ -388,6 +388,7 @@ let client = null;
 function activate(context) {
   client = new OverkillClient(context);
   client.start();
+  require('./git-blame.js').registerGitBlame(context);
   return {client};
 }
 
