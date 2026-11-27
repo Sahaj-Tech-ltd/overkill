@@ -85,14 +85,9 @@ func configuredGateways(cfg *config.Config) []string {
 			out = append(out, m.name)
 		}
 	}
-	if g.WhatsApp.Enabled {
-		switch g.WhatsApp.Backend {
-		case "whatsmeow":
-			out = append(out, "whatsapp (whatsmeow)")
-		case "cloud":
-			if g.WhatsApp.Cloud.PhoneNumberID != "" && g.WhatsApp.Cloud.AccessToken != "" {
-				out = append(out, "whatsapp (cloud)")
-			}
+	if g.WhatsApp.Enabled && whatsappGatewayError(cfg) == nil {
+		if r, err := resolveWhatsApp(g.WhatsApp); err == nil {
+			out = append(out, "whatsapp ("+r.Backend+")")
 		}
 	}
 	return out
@@ -116,6 +111,9 @@ func runGateway(cmd *cobra.Command, args []string) error {
 	// Same for Teams / Google Chat / LINE / Feishu / DingTalk.
 	chatErrs := chatGatewayErrors(cfg)
 	moreErrs := moreGatewayErrors(cfg)
+	if err := whatsappGatewayError(cfg); err != nil {
+		moreErrs = append(moreErrs, err)
+	}
 	if gatewayListOnly {
 		if emailErr != nil {
 			fmt.Printf("Email gateway enabled but not startable: %v\n", emailErr)

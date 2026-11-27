@@ -74,12 +74,14 @@ func startGatewaysWithAgent(
 	}
 	var gwWG sync.WaitGroup
 	var ag gateway.AgentSender = relay
+	var ownAgent *agent.Agent
 	if ag == nil {
 		built := buildGatewayAgent(ctx, cfg, &gwWG)
 		if built == nil {
 			return nil
 		}
 		ag = built
+		ownAgent = built
 	}
 
 	// ── Session router ──
@@ -101,6 +103,12 @@ func startGatewaysWithAgent(
 	})
 	if activityFn != nil {
 		disp.OnActivity = activityFn
+	}
+	// /snapshot, /rollback, /snapshots and /fork for Overkill's own agent.
+	// Relay turns run in the desktop app, which owns its own recovery.
+	if ownAgent != nil {
+		workspace, _ := os.Getwd()
+		wireGatewayRecovery(disp, ownAgent, homeDir, workspace, database)
 	}
 
 	// ── Start configured channels ──
@@ -326,10 +334,13 @@ func startGatewaysWithAgent(
 	}
 
 	// ── WhatsApp ──
-	if cfg.Gateways.WhatsApp.Enabled {
-		switch cfg.Gateways.WhatsApp.Backend {
+	wa, waErr := resolveWhatsApp(cfg.Gateways.WhatsApp)
+	if cfg.Gateways.WhatsApp.Enabled && waErr != nil {
+		fmt.Fprintf(os.Stderr, "daemon: %v\n", waErr)
+	} else if cfg.Gateways.WhatsApp.Enabled {
+		switch wa.Backend {
 		case "whatsmeow":
-			storePath := cfg.Gateways.WhatsApp.Whatsmeow.StorePath
+			storePath := wa.StorePath
 			gwWG.Add(1)
 			go func() {
 				defer gwWG.Done()
@@ -346,12 +357,9 @@ func startGatewaysWithAgent(
 				}
 			}()
 		case "cloud":
-			wc := cfg.Gateways.WhatsApp.Cloud
-			if wc.PhoneNumberID != "" && wc.AccessToken != "" {
+			wc := wa.Cloud
+			if err := wa.check(); err == nil {
 				listenAddr := wc.Listen
-				if listenAddr == "" {
-					listenAddr = config.DefaultWhatsAppCloudAddr
-				}
 				gwWG.Add(1)
 				go func() {
 					defer gwWG.Done()
@@ -374,7 +382,7 @@ func startGatewaysWithAgent(
 					}
 				}()
 			} else {
-				fmt.Fprintf(os.Stderr, "daemon: whatsapp cloud enabled but missing phone_number_id or access_token\n")
+				fmt.Fprintf(os.Stderr, "daemon: %v\n", err)
 			}
 		default:
 			fmt.Fprintf(os.Stderr, "daemon: whatsapp enabled but no backend set (whatsmeow|cloud)\n")
