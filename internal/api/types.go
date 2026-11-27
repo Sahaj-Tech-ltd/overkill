@@ -142,6 +142,10 @@ type ConfigGetResult struct {
 	Ouroboros    map[string]interface{} `json:"ouroboros,omitempty"`
 	RedTeam      map[string]interface{} `json:"red_team,omitempty"`
 	Gateways     map[string]interface{} `json:"gateways,omitempty"`
+	// Exclusive switches, filled by addExclusivesConfig.
+	Personality map[string]interface{} `json:"personality,omitempty"`
+	Rewriter    map[string]interface{} `json:"rewriter,omitempty"`
+	Features    map[string]interface{} `json:"features,omitempty"`
 }
 
 type ConfigUpdateParams struct {

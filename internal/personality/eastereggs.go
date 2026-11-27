@@ -372,12 +372,13 @@ func (mq *MovieQuotes) For(category QuoteCategory) (MovieQuote, bool) {
 		return MovieQuote{}, false
 	}
 
-	// Avoid repeating the same quote twice in a row
+	// Avoid the two most recently delivered quotes. used[line] counts the
+	// quotes delivered since that line (0 = the last one); a line never
+	// delivered has no entry.
 	for attempts := 0; attempts < 10; attempts++ {
 		idx := mq.rng.Intn(len(pool))
 		q := pool[idx]
-		lastUsed := mq.used[q.Line]
-		if lastUsed < 2 { // allow after 2 other quotes
+		if since, delivered := mq.used[q.Line]; !delivered || since >= 2 { // allow after 2 other quotes
 			return q, true
 		}
 	}
