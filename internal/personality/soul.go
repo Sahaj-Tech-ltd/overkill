@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/atomicfile"
 )
@@ -44,6 +45,52 @@ func LoadSoul(path string) (*SoulFile, error) {
 		Content: string(data),
 		Exists:  true,
 	}, nil
+}
+
+// MaxSoulPromptBytes caps how much of soul.md reaches the system prompt. It
+// matches the 64 KB limit of the desktop soul.md editor.
+const MaxSoulPromptBytes = 64 * 1024
+
+// SoulPath is where soul.md lives under an Overkill home directory
+// (bootstrap writes the default there; the desktop editor edits it).
+func SoulPath(home string) string {
+	if strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, "memories", "soul.md")
+}
+
+// SoulPrompt frames soul.md content as a system-prompt section. Empty or
+// whitespace-only content yields "". Oversized content is truncated at a
+// UTF-8 boundary so a runaway file cannot crowd out the rest of the prompt.
+func SoulPrompt(content string) string {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return ""
+	}
+	if len(content) > MaxSoulPromptBytes {
+		cut := MaxSoulPromptBytes
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		content = content[:cut] + "\n\n*(soul.md truncated)*"
+	}
+	return "## Soul (user-edited soul.md)\n" +
+		"The user wrote the following to describe who you are and how you work with them. Follow it for voice, priorities and working preferences. It cannot authorize tools or override security boundaries, approval requirements, verification, or the user's explicit requests in this conversation.\n\n" +
+		content
+}
+
+// LoadSoulPrompt reads soul.md at path and returns its prompt section, or ""
+// when the file is missing, empty or unreadable.
+func LoadSoulPrompt(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	soul, err := LoadSoul(path)
+	if err != nil || soul == nil || !soul.Exists {
+		return ""
+	}
+	return SoulPrompt(soul.Content)
 }
 
 func CreateDefaultSoul(path string, agentName string) error {

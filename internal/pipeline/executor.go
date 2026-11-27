@@ -53,6 +53,7 @@ func NewExecutor(cfg Config) *Executor {
 }
 
 func (e *Executor) Run(ctx context.Context, request string) (*PipelineResult, error) {
+	e = e.bind(ctx)
 	if e.provider == nil {
 		return nil, fmt.Errorf("pipeline: provider is nil")
 	}
@@ -173,6 +174,7 @@ func (e *Executor) Run(ctx context.Context, request string) (*PipelineResult, er
 }
 
 func (e *Executor) RunStage(ctx context.Context, stage Stage, input string) (*StageResult, error) {
+	e = e.bind(ctx)
 	if e.provider == nil {
 		return nil, fmt.Errorf("pipeline: provider is nil")
 	}

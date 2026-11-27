@@ -5,7 +5,7 @@
 // (via the command palette) and messaging gateways (Telegram, Discord).
 //
 // Subcommands:
-//   /plan view — opens the rendered plan HTML for the current session.
+//   /plan view — lists rendered plan HTML under <overkill home>/plans.
 //
 // Mode reference:
 //   /safe  — safe mode: every tool call requires human approval
@@ -145,7 +145,10 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 		// Build mode: auto mode + load current plan + start executing.
 		a.setInteractiveAutoMode("auto", false)
 		// Try to find and load a plan.
-		planFiles := FindPlanFiles()
+		a.mu.RLock()
+		workspace := a.mentionWorkspace
+		a.mu.RUnlock()
+		planFiles := FindPlanFiles(workspace)
 		// An explicit path is preferred over discovery and preserves case/spaces.
 		if path := strings.TrimSpace(strings.TrimPrefix(cmd.Raw, strings.Fields(cmd.Raw)[0])); path != "" {
 			planFiles = []string{path}
@@ -206,11 +209,11 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 
 // handlePlanView returns info about the rendered plan HTML files.
 func handlePlanView() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "⚠️ Cannot find home directory: " + err.Error()
+	home := overkillHome()
+	if home == "" {
+		return "⚠️ Cannot find the Overkill home directory (set OVERKILL_HOME)."
 	}
-	plansDir := filepath.Join(home, ".overkill", "plans")
+	plansDir := filepath.Join(home, "plans")
 	entries, err := os.ReadDir(plansDir)
 	if err != nil {
 		return "📂 No rendered plans yet. Plans appear here after running the pipeline with `/plan` or `/goal set`."

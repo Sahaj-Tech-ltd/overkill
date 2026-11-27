@@ -58,7 +58,7 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 		MaxTokens:    80,
 		SystemPrompt: "Output ONLY a 3-7 word title for this conversation. No quotes, no punctuation at the end, no preamble. Just the title.",
 	}
-	if err := checkGoalBudget(ctx); err != nil {
+	if err := checkModelCall(ctx); err != nil {
 		return "", err
 	}
 	resp, err := provider.Complete(ctx, req)

@@ -28,6 +28,8 @@ type Setting =
       type: "enum";
       value: string;
       options: string[];
+      /** Display text per option value; the raw value is shown when absent. */
+      optionLabels?: Record<string, string>;
       onChange: (v: string) => void;
     }
   | {
@@ -43,6 +45,25 @@ type Setting =
       type: "text";
       value: string;
     };
+
+// security.autonomy_level values accepted by internal/config/validate.go,
+// with what each one does. Applies to sessions started after the change.
+export const AUTONOMY_LEVELS = [
+  "supervised",
+  "safe",
+  "yolo",
+  "auto",
+  "readonly",
+  "full",
+];
+export const AUTONOMY_LABELS: Record<string, string> = {
+  supervised: "Default — runs tools without asking",
+  safe: "Safe — asks before every tool",
+  yolo: "Yolo — asks only for dangerous commands",
+  auto: "Auto — never asks, reviews its own answers",
+  readonly: "Read-only — blocks every write",
+  full: "Full — runs tools without asking",
+};
 
 interface ConfigTabProps {
   backend: BackendClient;
@@ -405,12 +426,13 @@ export function ConfigTab({
         id: "security.autonomy_level",
         label: "Autonomy level",
         type: "enum" as const,
-        value: security.autonomy_level ?? "default",
-        options: ["plan", "default", "acceptEdits"],
+        value: security.autonomy_level ?? "supervised",
+        options: AUTONOMY_LEVELS,
+        optionLabels: AUTONOMY_LABELS,
         onChange: persistString(
           ["security", "autonomy_level"],
           "Autonomy level",
-          security.autonomy_level ?? "default",
+          security.autonomy_level ?? "supervised",
         ),
       },
       {
@@ -727,7 +749,7 @@ export function ConfigTab({
         return (
           <Box>
             <Text dimColor>{"◂ "}</Text>
-            <Text>{setting.value}</Text>
+            <Text>{setting.optionLabels?.[setting.value] ?? setting.value}</Text>
             <Text dimColor>{" ▸"}</Text>
           </Box>
         );

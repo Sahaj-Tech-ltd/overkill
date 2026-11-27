@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -24,6 +25,7 @@ type BudgetReport struct {
 type BudgetEstimator struct {
 	estimator               *tokenizer.Estimator
 	maxTokens               int
+	thresholdMu             sync.RWMutex // guards soft/hard against live config updates
 	softThreshold           float64
 	hardThreshold           float64
 	estimatedResponseTokens int
@@ -56,6 +58,25 @@ func NewBudgetEstimatorWithThresholds(est *tokenizer.Estimator, maxTokens int, s
 		softThreshold:           s,
 		hardThreshold:           h,
 		estimatedResponseTokens: 1024,
+	}
+}
+
+func (be *BudgetEstimator) thresholds() (soft, hard float64) {
+	be.thresholdMu.RLock()
+	defer be.thresholdMu.RUnlock()
+	return be.softThreshold, be.hardThreshold
+}
+
+// SetTriggerPercents updates the soft (compact) and hard (critical) context
+// triggers. Values outside 1-100 keep the current threshold.
+func (be *BudgetEstimator) SetTriggerPercents(softPct, hardPct int) {
+	be.thresholdMu.Lock()
+	defer be.thresholdMu.Unlock()
+	if softPct > 0 && softPct <= 100 {
+		be.softThreshold = float64(softPct) / 100.0
+	}
+	if hardPct > 0 && hardPct <= 100 {
+		be.hardThreshold = float64(hardPct) / 100.0
 	}
 }
 
@@ -98,6 +119,7 @@ func (be *BudgetEstimator) EstimateWithIncoming(history []providers.Message, sys
 		utilization = float64(total) / float64(be.maxTokens)
 	}
 
+	soft, hard := be.thresholds()
 	return &BudgetReport{
 		SystemPromptTokens:    systemTokens,
 		HistoryTokens:         historyTokens,
@@ -107,15 +129,16 @@ func (be *BudgetEstimator) EstimateWithIncoming(history []providers.Message, sys
 		TotalEstimate:         total,
 		MaxTokens:             be.maxTokens,
 		Utilization:           utilization,
-		ShouldCompact:         utilization >= be.softThreshold,
+		ShouldCompact:         utilization >= soft,
 		ShouldWarn:            utilization >= 0.8,
-		HardExceeded:          utilization >= be.hardThreshold,
+		HardExceeded:          utilization >= hard,
 	}
 }
 
 func (be *BudgetEstimator) CheckAndWarn(report *BudgetReport) string {
-	if report.Utilization >= be.hardThreshold {
-		return fmt.Sprintf("CRITICAL: context utilization %.1f%% exceeds hard threshold %.1f%%. Compaction is required before proceeding.", report.Utilization*100, be.hardThreshold*100)
+	_, hard := be.thresholds()
+	if report.Utilization >= hard {
+		return fmt.Sprintf("CRITICAL: context utilization %.1f%% exceeds hard threshold %.1f%%. Compaction is required before proceeding.", report.Utilization*100, hard*100)
 	}
 	if report.ShouldWarn {
 		return fmt.Sprintf("WARNING: context utilization %.1f%% is high. Consider compacting conversation history.", report.Utilization*100)
