@@ -216,8 +216,10 @@ api.onEvent(event => {
   }
 });
 function initialize(state) {
-  // Do not pull someone out of the AI accounts view just because no API key is set.
-  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting && $('team-view').hidden) await showSettings(); });
+  // Do not pull someone out of the AI accounts view just because no API key is set,
+  // and do not flash the provider form while a saved provider is still connecting.
+  // It opens when nothing is saved yet, or when connecting failed.
+  initialization = initialization.catch(() => {}).then(async () => { applyState(state); if (ready) await refresh(); else if (!state.starting && $('team-view').hidden && (!state.settings || state.error || state.stopped)) await showSettings(); });
   return initialization;
 }
 api.state().then(initialize).catch(e => error(e.message));
