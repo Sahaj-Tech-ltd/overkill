@@ -31,9 +31,42 @@ function validateBehaviour(input) {
   if (!SAFETY_PROFILES.includes(out.safetyProfile)) throw new Error('Choose a safety profile.');
   return {...out, fallbackModels: [...new Set(out.fallbackModels)]};
 }
+// Exclusives panel switches: backend config keys (dotted TOML paths such as
+// "personality.cooking") set to true or false. They are written into the
+// backend's config.toml on every start, next to the behaviour settings.
+const EXCLUSIVE_KEY = /^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$/;
+// Tables configTOML owns outright, or that are arrays of tables in it.
+const EXCLUSIVE_FORBIDDEN = new Set(['providers', 'session', 'version']);
+// Keys that already have a desktop setting: a switch changes that setting, so
+// the Settings dialog and the Exclusives panel never disagree.
+// personality.level and compaction.strategy are not booleans: the switch maps
+// to a level (off, or the saved level / subtle) and a strategy (seahorse / auto).
+const EXCLUSIVE_MANAGED = Object.freeze({'rewriter.enabled': ['behaviour', 'rewriter'], 'auto_memory.enabled': ['behaviour', 'autoMemory'], 'agent.instructions.enabled': ['settings', 'workspaceInstructions'], 'personality.level': ['behaviour', 'personality'], 'compaction.strategy': ['behaviour', 'compaction']});
+const SWITCH_VALUE = Object.freeze({
+  personality: (on, current) => (on ? (current && current !== 'off' ? current : 'subtle') : 'off'),
+  compaction: (on, current) => (on ? 'seahorse' : current && current !== 'seahorse' ? current : 'auto'),
+});
+const SWITCH_READ = Object.freeze({personality: value => value !== 'off', compaction: value => value === 'seahorse'});
+// features.<flag> lives in the backend's features.toml (config.update), not in config.toml.
+const isFeatureKey = key => typeof key === 'string' && key.startsWith('features.');
+function validExclusiveKey(key) {
+  return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && !['security.sandbox_enabled', 'security.autonomy_level'].includes(key);
+}
+function validateExclusives(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Exclusive switches must be an object.');
+  const entries = Object.entries(input);
+  if (entries.length > 64) throw new Error('Too many exclusive switches.');
+  const out = {};
+  for (const [key, value] of entries) {
+    if (!validExclusiveKey(key)) throw new Error('Invalid exclusive switch name.');
+    if (typeof value !== 'boolean') throw new Error('Exclusive switches must be on or off.');
+    if (!Object.hasOwn(EXCLUSIVE_MANAGED, key) && !isFeatureKey(key)) out[key] = value;
+  }
+  return out;
+}
 function validateSettings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Settings must be an object.');
-  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode', 'autonomy', 'behaviour'].includes(key)) throw new Error('Unknown setting.');
+  for (const key of Object.keys(input)) if (!['provider', 'model', 'baseURL', 'apiKey', 'workspaceInstructions', 'autoMode', 'autonomy', 'behaviour', 'exclusives'].includes(key)) throw new Error('Unknown setting.');
   if (!types.has(input.provider)) throw new Error('Choose a supported provider.');
   if (typeof input.model !== 'string' || !/^[\w./:@+-]{1,200}$/.test(input.model)) throw new Error('Enter a valid model ID.');
   const baseURL = input.baseURL || '';
@@ -51,6 +84,7 @@ function validateSettings(input) {
   // autonomy (supervised, safe, yolo, auto) is newer than autoMode; when set it wins.
   if (input.autonomy) { out.autonomy = input.autonomy; out.autoMode = input.autonomy === 'auto'; }
   if (input.behaviour !== undefined) out.behaviour = validateBehaviour(input.behaviour);
+  if (input.exclusives !== undefined) out.exclusives = validateExclusives(input.exclusives);
   return out;
 }
 
@@ -106,6 +140,11 @@ class SettingsStore {
   save(input) { return this.serial(() => this.persist(input)); }
   async persist(input) {
     const settings = validateSettings(input);
+    // The provider dialog does not send the Exclusives switches; keep them.
+    if (input.exclusives === undefined) {
+      const saved = (await this.document())?.settings?.exclusives;
+      if (saved) settings.exclusives = validateExclusives(saved);
+    }
     const previous = input.apiKey ? null : await this.load();
     const apiKey = input.apiKey || (previous?.provider === settings.provider && previous.baseURL === settings.baseURL ? previous.apiKey : '');
     if (!apiKey) throw new Error('Enter a provider API key.');
@@ -113,6 +152,28 @@ class SettingsStore {
     const credential = (await this.keychain('encryptStringAsync', apiKey)).toString('base64');
     await atomicWrite(this.file, JSON.stringify({version: 1, settings, credential}));
     return settings;
+  }
+  // One Exclusives switch. Saved without touching the encrypted credential.
+  setExclusive(key, value) {
+    return this.serial(async () => {
+      if (!validExclusiveKey(key)) throw new Error('Invalid exclusive switch name.');
+      if (typeof value !== 'boolean') throw new Error('Exclusive switches must be on or off.');
+      const doc = await this.document();
+      if (!doc) throw new Error('Connect a provider first. Exclusive switches are saved with your provider settings.');
+      const settings = {...doc.settings};
+      if (isFeatureKey(key)) throw new Error('Feature flags are saved by the backend, not in the desktop settings.');
+      const managed = EXCLUSIVE_MANAGED[key];
+      let stored = value;
+      if (managed?.[0] === 'behaviour') {
+        const field = managed[1], current = settings.behaviour?.[field];
+        stored = SWITCH_VALUE[field] ? SWITCH_VALUE[field](value, current) : value;
+        settings.behaviour = validateBehaviour({...(settings.behaviour || {}), [field]: stored});
+      } else if (managed) settings[managed[1]] = value;
+      else settings.exclusives = validateExclusives({...(settings.exclusives || {}), [key]: value});
+      doc.settings = validateSettings(settings);
+      await atomicWrite(this.file, JSON.stringify(doc));
+      return {key, value: stored};
+    });
   }
   async publicSettings() { const doc = await this.document(); return doc && {...validateSettings(doc.settings), hasKey: !!doc.credential}; }
 }
@@ -131,11 +192,47 @@ function configTOML(settings, backendHome) {
     text += `[rewriter]\nenabled = ${behaviour.rewriter}\nstrip_sycophancy = ${behaviour.rewriter}\nanti_pattern_guard = ${behaviour.rewriter}\nllm_rewrite = false\n`;
     text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\n`;
   }
-  return text;
+  return mergeExclusives(text, settings.exclusives);
+}
+// Writes each Exclusives switch into its table: after the table's header when
+// configTOML already wrote it (replacing a key it already set, since TOML
+// rejects duplicates), otherwise in a new table at the end.
+function mergeExclusives(text, exclusives) {
+  if (!exclusives) return text;
+  const groups = new Map();
+  for (const [key, value] of Object.entries(validateExclusives(exclusives))) {
+    const parts = key.split('.'), name = parts.pop(), table = parts.join('.');
+    if (!groups.has(table)) groups.set(table, []);
+    groups.get(table).push([name, value]);
+  }
+  const lines = text.replace(/\n$/, '').split('\n');
+  for (const [table, pairs] of groups) {
+    const header = lines.indexOf(`[${table}]`);
+    if (header < 0) { lines.push(`[${table}]`, ...pairs.map(([name, value]) => `${name} = ${value}`)); continue; }
+    let end = lines.findIndex((line, index) => index > header && line.startsWith('['));
+    if (end < 0) end = lines.length;
+    for (const [name, value] of pairs) {
+      const existing = lines.slice(header + 1, end).findIndex(line => line.startsWith(`${name} = `));
+      if (existing >= 0) lines[header + 1 + existing] = `${name} = ${value}`;
+      else { lines.splice(header + 1, 0, `${name} = ${value}`); end++; }
+    }
+  }
+  return lines.join('\n') + '\n';
 }
 // The backend reads the safety profile from <OVERKILL_HOME>/user.yaml.
 function userYAML(settings) {
   if (!settings?.behaviour) return null;
   return `schema_version: 1\nprofile: ${validateBehaviour(settings.behaviour).safetyProfile}\n`;
 }
-module.exports = {SettingsStore, validateSettings, validateBehaviour, atomicWrite, configTOML, userYAML, THINKING, PERSONALITY, COMPACTION, SAFETY_PROFILES, BEHAVIOUR_DEFAULTS};
+// What each Exclusives switch is set to in these settings, as on/off.
+function exclusiveSwitches(settings) {
+  if (!settings) return {};
+  const out = {...(settings.exclusives || {})};
+  for (const [key, [where, field]] of Object.entries(EXCLUSIVE_MANAGED)) {
+    const value = where === 'settings' ? settings[field] : settings.behaviour?.[field];
+    if (value === undefined) continue;
+    out[key] = SWITCH_READ[field] ? SWITCH_READ[field](value) : value === true;
+  }
+  return out;
+}
+module.exports = {exclusiveSwitches, isFeatureKey, SettingsStore, validateSettings, validateBehaviour, validateExclusives, validExclusiveKey, EXCLUSIVE_MANAGED, atomicWrite, configTOML, userYAML, THINKING, PERSONALITY, COMPACTION, SAFETY_PROFILES, BEHAVIOUR_DEFAULTS};

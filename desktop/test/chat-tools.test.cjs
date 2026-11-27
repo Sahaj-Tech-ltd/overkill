@@ -16,7 +16,10 @@ test('slash hints, goal commands and palette filtering', () => {
   assert.deepEqual(tools.slashMatches('hello /safe'), []);
   assert.match(tools.goalMessage('/goal set Ship the parser').message, /create_goal.*Objective: Ship the parser/);
   assert.match(tools.goalMessage('/goal complete').message, /update_goal.*complete/);
-  assert.match(tools.goalMessage('/goal pause').error, /not available/);
+  assert.deepEqual(tools.goalMessage('/goal pause'), {control: 'pause'});
+  assert.deepEqual(tools.goalMessage('/goal clear'), {control: 'clear'});
+  assert.match(tools.goalMessage('/goal wat').error, /goal resume/);
+  assert.deepEqual(tools.slashMatches('/do').map(item => item.command), ['/doom']);
   assert.match(tools.goalMessage('/goal set').error, /objective/);
   assert.equal(tools.goalMessage('/goals are great'), null);
   assert.equal(tools.goalMessage('please /goal set x'), null);

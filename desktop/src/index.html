@@ -15,21 +15,78 @@
   <script src="flows.js" defer></script>
   <script src="evolution.js" defer></script>
   <script src="chat-tools.js" defer></script>
+  <script src="harness-core.js" defer></script><script src="harness.js" defer></script>
   <script src="renderer.js" defer></script>
   <script src="markdown.js" defer></script>
   <script src="team.js" defer></script>
 </head>
 <body>
   <aside>
-    <div class="brand"><span class="brand-mark">O</span><div>OVERKILL <span>Build together.</span></div></div>
-    <button id="workspace">Choose workspace</button>
+    <div class="brand"><span class="brand-glyph" aria-hidden="true">🐘</span><span class="brand-word">overkill</span><span class="brand-tag">harness</span></div>
+    <button id="workspace" type="button" class="workspace-chip" title="Choose the folder the agent works in"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span>Choose workspace</span></button>
     <p id="workspace-path" class="muted">Select a folder for your agent.</p>
-    <button id="new-session" disabled>+ New chat</button>
-    <div class="section-label">Workspace chats</div>
+    <button id="new-session" type="button" class="aside-item new-chat" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+    <div class="section-label">Chats</div>
     <nav id="sessions" aria-label="Chats"></nav>
-    <button id="team-button" class="team-button" type="button" aria-pressed="false" aria-controls="team-view">AI accounts &amp; team</button>
-    <button id="settings-button" class="settings-button">Provider settings</button>
+    <div class="aside-group" role="group" aria-label="Harness">
+      <button id="exclusives-button" type="button" class="aside-item" aria-controls="exclusives-view" aria-current="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.6L20 10l-4.6 3.6L17 20l-5-3.3L7 20l1.6-6.4L4 10l5.8-1.4z"/></svg><span>Exclusives</span><span id="exclusives-count" class="aside-count">32</span></button>
+      <button id="fun-button" type="button" class="aside-item" aria-controls="fun-view" aria-current="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v2.5a2.5 2.5 0 0 1-4.6 1.4L15 14H9l-1.4 1.9A2.5 2.5 0 0 1 3 14.5V12a4 4 0 0 1 4-4zM8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/></svg><span>Fun</span></button>
+      <button id="team-button" class="team-button aside-item" type="button" aria-pressed="false" aria-controls="team-view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19a5.5 5.5 0 0 1 11 0M16 11a2.5 2.5 0 1 0 0-5M17 14.2a4.5 4.5 0 0 1 3.5 4.8"/></svg><span>AI accounts &amp; team</span></button>
+    </div>
+    <button id="settings-button" type="button" class="settings-button aside-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4L10.7 6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.3 2.5h4l.3-2.5c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4z"/></svg><span>Settings</span></button>
   </aside>
+  <section id="exclusives-view" class="harness-page" aria-labelledby="exclusives-heading" hidden>
+    <div class="page-bar"><button id="exclusives-back" type="button" class="page-back" title="Back to the chat (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Chat</span></button><span class="page-path">overkill / exclusives</span><button id="exclusives-refresh" type="button" class="page-action">Refresh</button></div>
+    <div class="page-scroll">
+      <header class="page-head">
+        <h1 id="exclusives-heading" tabindex="-1">32 things nobody else has.</h1>
+        <p class="page-lede">Features no other harness ships, re-checked against 13 of them in November 2026. Here is what each one is doing in your backend right now. The ones with a switch can be turned on or off.</p>
+        <p id="exclusives-status" class="page-status" role="status"></p>
+        <div id="exclusives-filters" class="filters" role="group" aria-label="Show" hidden></div>
+      </header>
+      <div id="exclusives-list" class="ex-list"></div>
+    </div>
+  </section>
+  <section id="fun-view" class="harness-page" aria-labelledby="fun-heading" hidden>
+    <div class="page-bar"><button id="fun-back" type="button" class="page-back" title="Back to the chat (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Chat</span></button><span class="page-path">overkill / fun</span><span id="fun-level" class="page-path"></span></div>
+    <div class="page-scroll">
+      <header class="page-head">
+        <h1 id="fun-heading" tabindex="-1">Fun</h1>
+        <p class="page-lede">The unserious corner. Shipped on purpose.</p>
+      </header>
+      <div class="fun-grid">
+        <section id="fun-doom-card" class="fun-card fun-doom" aria-labelledby="fun-doom-title" data-available="false">
+          <div class="doom-screen" aria-hidden="true"><span>DOOM</span></div>
+          <div class="fun-card-body">
+            <h2 id="fun-doom-title">DOOM <span class="fun-year">1993 · shareware</span></h2>
+            <p class="fun-meta">Shareware DOOM in js-dos, in its own sandboxed window. Type <kbd>/doom</kbd> in any chat to launch it from there.</p>
+            <p class="doom-keys"><kbd>WASD</kbd> move <kbd>←→</kbd> turn <kbd>Space</kbd> fire <kbd>E</kbd> use <kbd>1–7</kbd> weapons <kbd>Shift</kbd> run <kbd>Esc</kbd> menu</p>
+            <div class="fun-actions"><button id="fun-doom-play" type="button" class="primary" disabled>Play DOOM</button><span id="fun-doom-status" class="fun-meta" role="status"></span></div>
+          </div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-fact-title">
+          <div class="fun-card-head"><h2 id="fun-fact-title">Fun fact</h2><button id="fun-fact-next" type="button" class="link">Another</button></div>
+          <div id="fun-fact" class="fun-card-body" aria-live="polite"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-quote-title">
+          <div class="fun-card-head"><h2 id="fun-quote-title">Movie quote</h2><button id="fun-quote-next" type="button" class="link">Another</button></div>
+          <div id="fun-quote" class="fun-card-body" aria-live="polite"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-kitchen-title">
+          <div class="fun-card-head"><h2 id="fun-kitchen-title">Kitchen</h2></div>
+          <div id="fun-kitchen" class="fun-card-body"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-memo-title">
+          <div class="fun-card-head"><h2 id="fun-memo-title">What Memo knows</h2></div>
+          <div id="fun-memo" class="fun-card-body"></div>
+        </section>
+        <section class="fun-card fun-wide" aria-labelledby="fun-milestones-title">
+          <div class="fun-card-head"><h2 id="fun-milestones-title">Milestones</h2></div>
+          <div id="fun-milestones" class="fun-card-body"></div>
+        </section>
+      </div>
+    </div>
+  </section>
   <section id="team-view" class="team-view" aria-labelledby="team-heading" hidden>
     <p id="team-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div class="team-side">
@@ -863,18 +920,19 @@
     <div class="dialog-actions"><button type="button" id="team-info-close" class="primary">Close</button></div>
   </dialog>
   <main>
-    <header><div><h1 id="chat-title">Your next idea starts here.</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled>Stop all agents</button></div></header>
+    <header><div class="title-block"><h1 id="chat-title">overkill</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled title="Stop every agent this app runs (/estop)">Stop all agents</button></div></header>
     <div id="error" role="alert" hidden></div>
     <p id="emergency-stop-status" role="status" hidden></p>
     <section id="flow-status" class="muted" aria-live="polite" hidden></section>
     <details id="project-skills"><summary>Project skills</summary><p class="muted">Completed turns are recorded with secrets redacted. Generate proposals using this chat’s provider and budget. Review their contents before applying; only applied skills guide this workspace. You can roll them back.</p><button id="skill-refresh" type="button">Refresh proposals</button><button id="skill-generate" type="button">Generate drafts</button><p id="skill-status" role="status"></p><div id="skill-drafts"></div></details>
-    <section id="transcript" aria-label="Conversation" aria-live="polite"><div class="empty">Choose a workspace, then start a chat.<br><span class="muted">Your conversations stay on this computer.</span></div></section>
+    <section id="transcript" aria-label="Conversation" aria-live="polite"></section>
     <section id="canvas-panel" class="canvas-panel" aria-label="Canvas" hidden><div class="canvas-toolbar"><label for="canvas-surface">Surface</label><select id="canvas-surface"></select><button id="canvas-refresh" type="button">Refresh canvas</button><button id="canvas-save" type="button" disabled>Save PNG</button><span id="canvas-status" class="canvas-status" role="status"></span></div><p id="canvas-error" class="canvas-error" role="alert" hidden></p><p id="canvas-export-status" class="canvas-status" role="status" hidden></p><div id="canvas-content"></div></section>
     <div id="advisories" class="advisories" aria-live="polite" hidden></div>
-    <div id="goal-bar" class="goal-bar" hidden><span class="goal-label">Goal</span><span id="goal-text" class="goal-text">No goal set</span><span id="goal-progress" class="muted"></span><button type="button" id="goal-set">Set goal</button><button type="button" id="goal-complete" hidden>Mark done</button><button type="button" id="goal-blocked" hidden>Mark blocked</button>
+    <div id="goal-bar" class="goal-bar" hidden><span class="goal-label">Goal</span><span id="goal-text" class="goal-text">No goal set</span><span id="goal-progress" class="goal-progress"></span><span id="goal-budget" class="goal-budget"></span><button type="button" id="goal-set">Set goal</button><button type="button" id="goal-pause" hidden>Pause</button><button type="button" id="goal-resume" hidden>Resume</button><button type="button" id="goal-complete" hidden>Mark done</button><button type="button" id="goal-blocked" hidden>Mark blocked</button><button type="button" id="goal-clear" class="goal-clear" hidden>Clear</button>
       <form id="goal-form" class="goal-form" hidden><label for="goal-input" class="sr-only">Goal objective</label><input id="goal-input" maxlength="2000" placeholder="What should this chat achieve?" autocomplete="off"><button type="submit">Set</button><button type="button" id="goal-cancel">Cancel</button></form></div>
     <div id="steer-row" class="steer-row" hidden><label for="steer-input" class="sr-only">Steer the running answer</label><input id="steer-input" maxlength="8000" placeholder="Steer the running answer without stopping it" autocomplete="off"><button type="button" id="steer-send">Steer</button></div>
-    <form id="composer"><label for="message" class="sr-only">Message</label><textarea id="message" placeholder="What would you like to build?   Type / for commands · Ctrl+K for actions" maxlength="64000" rows="3" disabled></textarea><div id="slash-hint" class="slash-hint" role="listbox" aria-label="Slash commands" hidden></div><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><label for="chat-mode" class="mode-label">Mode</label><select id="chat-mode" title="How much this chat asks before using tools" disabled><option value="">Settings default</option><option value="safe">Safe: asks before every tool</option><option value="yolo">Yolo: asks only for dangerous commands</option><option value="auto">Auto: never asks, checks its own work</option><option value="plan">Plan: read-only, writes a plan</option><option value="build">Build: run a plan file…</option></select><span id="mode-chip" class="mode-chip" title="This chat's current mode">Default</span><label for="thinking-level" class="mode-label">Thinking</label><select id="thinking-level" title="Extended thinking level (applies to all chats)" disabled><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="x-high">Extra high</option></select><label for="chat-model" class="sr-only">Model</label><select id="chat-model" title="Model" disabled></select><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send</button></div><div class="composer-meta"><span id="usage-line" class="muted"></span><span class="context-meter"><meter id="context-meter" min="0" max="100" low="60" high="85" optimum="10" value="0" hidden></meter><span id="context-label" class="muted"></span></span><button type="button" id="compact-now" disabled>Compact now</button><button type="button" id="checkpoints-open" disabled>Checkpoints</button></div></form>
+    <div id="memo-line" class="memo-line" aria-live="off" hidden><span class="memo-glyph" aria-hidden="true">🐘</span><span id="memo-text" class="memo-text"></span><span class="memo-dots" aria-hidden="true"></span><span id="memo-meta" class="memo-meta"></span></div>
+    <form id="composer"><label for="message" class="sr-only">Message</label><span class="prompt-glyph" aria-hidden="true">❯</span><textarea id="message" placeholder="Talk to Overkill. / for commands, Ctrl+K for everything else" maxlength="64000" rows="3" disabled></textarea><div id="slash-hint" class="slash-hint" role="listbox" aria-label="Slash commands" hidden></div><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><label for="chat-mode" class="mode-label">Mode</label><select id="chat-mode" title="How much this chat asks before using tools" disabled><option value="">Settings default</option><option value="safe">Safe: asks before every tool</option><option value="yolo">Yolo: asks only for dangerous commands</option><option value="auto">Auto: never asks, checks its own work</option><option value="plan">Plan: read-only, writes a plan</option><option value="build">Build: run a plan file…</option></select><span id="mode-chip" class="mode-chip" title="This chat's current mode">Default</span><label for="thinking-level" class="mode-label">Thinking</label><select id="thinking-level" title="Extended thinking level (applies to all chats)" disabled><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="x-high">Extra high</option></select><label for="chat-model" class="sr-only">Model for this chat</label><select id="chat-model" title="Model for this chat" disabled></select><button type="button" id="model-default" class="chip-button" hidden title="Use this chat’s model for new chats too">Make default</button><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send</button></div><div class="composer-meta"><span id="usage-line" class="muted"></span><span class="context-meter"><meter id="context-meter" min="0" max="100" low="60" high="85" optimum="10" value="0" hidden></meter><span id="context-label" class="muted"></span></span><button type="button" id="compact-now" disabled>Compact now</button><button type="button" id="checkpoints-open" disabled>Checkpoints</button></div></form>
   </main>
   <section id="agents-panel" aria-label="Agents">
     <div class="agents-heading"><div><div class="section-label">WORKSPACE TEAM</div><h2>Agents</h2></div><button id="agents-refresh" type="button">Refresh</button></div>
