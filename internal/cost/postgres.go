@@ -229,59 +229,12 @@ func (t *PostgresTracker) CheckBudget(ctx context.Context, sessionID string) (Bu
 		return BudgetStatus{}, fmt.Errorf("cost: %w", err)
 	}
 
-	windowHrs := t.cfg.RollingWindowHrs
-	if windowHrs == 0 {
-		windowHrs = 5
-	}
-	window := time.Duration(windowHrs) * time.Hour
-
-	rolling, err := t.RollingCost(ctx, window)
+	rolling, err := t.RollingCost(ctx, RollingWindow(t.cfg))
 	if err != nil {
 		return BudgetStatus{}, fmt.Errorf("cost: %w", err)
 	}
 
-	warnPct := t.cfg.WarnAtPercent
-	if warnPct == 0 {
-		warnPct = 80
-	}
-
-	status := BudgetStatus{
-		DailyUsed:   daily.TotalUSD,
-		DailyLimit:  t.cfg.DailyLimitUSD,
-		TaskUsed:    session.TotalUSD,
-		TaskLimit:   t.cfg.PerTaskLimitUSD,
-		RollingUsed: rolling.TotalUSD,
-		Window:      window,
-	}
-
-	if t.cfg.DailyLimitUSD > 0 {
-		status.DailyPercent = (daily.TotalUSD / t.cfg.DailyLimitUSD) * 100
-		if daily.TotalUSD >= t.cfg.DailyLimitUSD {
-			status.ShouldAbort = true
-		} else if status.DailyPercent >= float64(warnPct) {
-			status.ShouldWarn = true
-		}
-	}
-
-	if t.cfg.PerTaskLimitUSD > 0 {
-		status.TaskPercent = (session.TotalUSD / t.cfg.PerTaskLimitUSD) * 100
-		if session.TotalUSD >= t.cfg.PerTaskLimitUSD {
-			status.ShouldAbort = true
-		} else if status.TaskPercent >= float64(warnPct) && !status.ShouldWarn {
-			status.ShouldWarn = true
-		}
-	}
-
-	if t.cfg.RollingLimitUSD > 0 {
-		pct := (rolling.TotalUSD / t.cfg.RollingLimitUSD) * 100
-		if rolling.TotalUSD >= t.cfg.RollingLimitUSD {
-			status.ShouldAbort = true
-		} else if pct >= float64(warnPct) && !status.ShouldWarn {
-			status.ShouldWarn = true
-		}
-	}
-
-	return status, nil
+	return EvaluateBudget(t.cfg, daily, session, rolling), nil
 }
 
 func (t *PostgresTracker) Usage(ctx context.Context, opts UsageOptions) (*UsageReport, error) {

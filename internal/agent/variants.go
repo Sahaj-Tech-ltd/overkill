@@ -121,7 +121,7 @@ func runOneVariant(
 	msgs = append(msgs, providers.Message{Role: "user", Content: prompt})
 
 	start := time.Now()
-	if err := checkGoalBudget(ctx); err != nil {
+	if err := checkModelCall(ctx); err != nil {
 		return VariantResult{Model: model, Err: err.Error()}
 	}
 	resp, err := prov.Complete(ctx, providers.Request{

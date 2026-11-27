@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // AutonomyLevel maps config strings to behavior.
@@ -480,31 +482,54 @@ func (am *AutoMode) BuildAutoPrompt() string {
 	return sb.String()
 }
 
-// FindPlanFiles discovers plan files in common locations.
-func FindPlanFiles() []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
+// FindPlanFiles discovers plan files (*plan*.md, *master*.md, case-insensitive)
+// in the given workspace directories first, then <overkill home>/plans, the
+// Overkill home itself (OVERKILL_HOME when set) and the process directory.
+func FindPlanFiles(workspaces ...string) []string {
+	var dirs []string
+	for _, w := range workspaces {
+		if strings.TrimSpace(w) != "" {
+			dirs = append(dirs, w)
+		}
 	}
-	dirs := []string{
-		filepath.Join(home, ".overkill", "plans"),
-		filepath.Join(home, ".overkill"),
-		".",
+	if home := overkillHome(); home != "" {
+		dirs = append(dirs, filepath.Join(home, "plans"), home)
 	}
+	dirs = append(dirs, ".")
+	seen := make(map[string]bool, len(dirs))
 	var plans []string
 	for _, dir := range dirs {
+		key := dir
+		if abs, err := filepath.Abs(dir); err == nil {
+			key = abs
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if !e.IsDir() && (strings.Contains(e.Name(), "plan") || strings.Contains(e.Name(), "master")) &&
-				strings.HasSuffix(e.Name(), ".md") {
+			name := strings.ToLower(e.Name())
+			if !e.IsDir() && (strings.Contains(name, "plan") || strings.Contains(name, "master")) &&
+				strings.HasSuffix(name, ".md") {
 				plans = append(plans, filepath.Join(dir, e.Name()))
 			}
 		}
 	}
 	return plans
+}
+
+// overkillHome is the configured Overkill home (OVERKILL_HOME, else the
+// platform default), or "" when it cannot be resolved.
+func overkillHome() string {
+	home, err := config.ConfigDir()
+	if err != nil {
+		return ""
+	}
+	return home
 }
 
 // PhasePrompt builds the prompt for a specific phase execution.

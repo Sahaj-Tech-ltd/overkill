@@ -275,6 +275,14 @@ func (s *GoalAccountingState) releaseLocked() {
 }
 
 func (a *Agent) beginGoalTurn(ctx context.Context) (context.Context, *GoalAccountingState, error) {
+	// The dollar ledger binds once per outermost turn; a turn that starts
+	// with the limit already exhausted fails before any model call.
+	var attached bool
+	if ctx, attached = a.attachSpendLedger(ctx); attached {
+		if err := checkSpend(ctx); err != nil {
+			return ctx, nil, err
+		}
+	}
 	if existing, _ := ctx.Value(goalAccountingKey{}).(*GoalAccountingState); existing != nil {
 		return ctx, nil, nil
 	}
@@ -328,6 +336,7 @@ func mergeGoalStreamUsage(previous providers.Usage, next providers.Usage) (provi
 }
 
 func recordProviderUsage(ctx context.Context, model string, usage providers.Usage, reported bool) error {
+	recordSpend(ctx, model, usage)
 	return recordGoalUsage(modelusage.WithSample(ctx, model, reported), usage)
 }
 

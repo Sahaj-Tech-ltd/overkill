@@ -20,6 +20,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -291,6 +292,22 @@ type Agent struct {
 	// recovered; empty return means "no personality directive this turn".
 	personalityProviderFn func() string
 
+	// soulPath, if set, names the user-edited soul.md re-read every turn so
+	// edits apply without restarting the session. See SetSoulFile.
+	soulPath string
+
+	// spendLedger, if set, gates every model call on configured dollar
+	// limits and records each call's usage. See SetSpendLedger.
+	spendLedger atomic.Pointer[spendLedgerBox]
+
+	// modeLevel is the autonomy level last selected by configuration or an
+	// interactive mode change, reported by ModeState when no AutoMode
+	// controller is installed (supervised, full, readonly).
+	modeLevel string
+	// configuredLevel is the trusted configuration level; leaving plan mode
+	// with "build" restores it.
+	configuredLevel string
+
 	// diagEscalator climbs the 10-tier diagnostic ladder (§4.13) on each
 	// agent step error. Lazily constructed by emitRecovery; per-session
 	// state.
@@ -505,6 +522,7 @@ func (a *Agent) SetAutoMemory(e *automemory.Extractor) {
 	defer a.mu.Unlock()
 	if e != nil {
 		e.SetUsageObserver(func(ctx context.Context, model string, usage providers.Usage) error {
+			recordSpend(ctx, model, usage)
 			err := recordGoalUsage(ctx, usage)
 			if obs := a.usageObserver.Load(); obs != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
 				func() { defer func() { _ = recover() }(); obs.fn(model, usage) }()
@@ -621,6 +639,8 @@ func (a *Agent) SetAutoMode(level string) {
 	defer a.mu.Unlock()
 	a.configuredReadonly.Store(level == "readonly")
 	a.planReadonly.Store(false)
+	a.configuredLevel = level
+	a.mode = ""
 	a.setAutoModeLocked(level)
 }
 
@@ -629,10 +649,16 @@ func (a *Agent) setInteractiveAutoMode(level string, planning bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.planReadonly.Store(planning)
+	if planning {
+		a.mode = "plan"
+	} else {
+		a.mode = "build"
+	}
 	a.setAutoModeLocked(level)
 }
 
 func (a *Agent) setAutoModeLocked(level string) {
+	a.modeLevel = level
 	switch level {
 	case "safe", "yolo", "auto":
 		a.autoMode = NewAutoMode(level)
@@ -662,9 +688,13 @@ func (a *Agent) ThinkingLevel() string {
 }
 
 // Mode returns the current plan/build mode. Defaults to "build" if unset.
+// Plan read-only mode (from /plan or ApplyMode("plan")) always reports "plan".
 func (a *Agent) Mode() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.planReadonly.Load() {
+		return "plan"
+	}
 	if a.mode == "" {
 		return "build"
 	}
@@ -1915,6 +1945,10 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 	// Personality directive (§4.16): long-lived character/tone block. Comes
 	// AFTER skills so skills can't be drowned by tone instructions, and BEFORE
 	// per-turn context so factual data wins when it conflicts with vibes.
+	// The user's soul.md comes first so dynamic directives can refine it.
+	if soul := a.soulSection(); soul != "" {
+		prompt = prompt + "\n\n" + soul
+	}
 	if persona := a.personalitySection(); persona != "" {
 		prompt = prompt + "\n\n" + persona
 	}
@@ -2170,6 +2204,9 @@ func (a *Agent) BudgetReport() *BudgetReport {
 	}(); memBlock != "" {
 		systemPrompt = systemPrompt + "\n\n" + memBlock
 	}
+	if soul := a.soulSection(); soul != "" {
+		systemPrompt = systemPrompt + "\n\n" + soul
+	}
 	if persona := a.personalitySection(); persona != "" {
 		systemPrompt = systemPrompt + "\n\n" + persona
 	}
@@ -2352,7 +2389,7 @@ func (a *Agent) Compact(ctx context.Context) (compactResult *CompactResult, comp
 			SystemPrompt: "You produce dense factual summaries of prior conversation.",
 		}
 
-		if err := checkGoalBudget(ctx); err != nil {
+		if err := checkModelCall(ctx); err != nil {
 			return nil, err
 		}
 		resp, err := a.provider.Complete(ctx, req)
@@ -2459,6 +2496,33 @@ func (a *Agent) SetPersonalityProvider(fn func() string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.personalityProviderFn = fn
+}
+
+// SetSoulFile names the soul.md whose content is added to the system prompt
+// every turn (re-read each time, so edits apply mid-session). Pass "" to
+// disable. Missing or empty files contribute nothing.
+func (a *Agent) SetSoulFile(path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.soulPath = path
+}
+
+// SetCompactionTriggers applies compaction.soft_trigger_percent and
+// hard_trigger_percent to this agent's context budget. Zero or out-of-range
+// values keep the current threshold. Automatic compaction still waits for the
+// 80% budget warning, so a soft trigger below 80 compacts at 80.
+func (a *Agent) SetCompactionTriggers(softPct, hardPct int) {
+	if a.budgetEstimator != nil {
+		a.budgetEstimator.SetTriggerPercents(softPct, hardPct)
+	}
+}
+
+// soulSection returns the framed soul.md block, or "" when none is set.
+func (a *Agent) soulSection() string {
+	a.mu.RLock()
+	path := a.soulPath
+	a.mu.RUnlock()
+	return personality.LoadSoulPrompt(path)
 }
 
 // personalitySection returns the directive block from the installed provider,

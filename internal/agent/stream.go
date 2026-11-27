@@ -300,7 +300,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 			}
 			req := a.buildRequest(ctx)
 
-			if err := checkGoalBudget(ctx); err != nil {
+			if err := checkModelCall(ctx); err != nil {
 				sendStreamEvent(ctx, out, StreamEvent{Type: EventError, Error: err})
 				return
 			}
@@ -332,6 +332,10 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 					return nil
 				}
 				accounted = true
+				recordSpend(ctx, req.Model, usage)
+				if obs := a.usageObserver.Load(); obs != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
+					func() { defer func() { _ = recover() }(); obs.fn(req.Model, usage) }()
+				}
 				return modelusage.RecordAccounting(modelusage.WithSample(ctx, req.Model, usageReported && usageComplete), usage)
 			}
 			// Also publish the last known cumulative usage on cancellation or

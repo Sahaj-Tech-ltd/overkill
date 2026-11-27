@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/pipeline"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 )
@@ -40,7 +41,7 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 	req := a.buildRequest(ctx)
 
 	resp, err := providers.WithRetryCtx(ctx, func() (*providers.Response, error) {
-		if err := checkGoalBudget(ctx); err != nil {
+		if err := checkModelCall(ctx); err != nil {
 			return nil, err
 		}
 		r, e := prov.Complete(ctx, req)
@@ -421,6 +422,9 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 		return nil, fmt.Errorf("tool %q not found", name)
 	}
 
+	// Tools assembled before the session provider exists (pipeline_run)
+	// run their model calls on this agent's provider and current model.
+	ctx = pipeline.WithProvider(ctx, a.provider, a.Model())
 	output, err := t.Execute(ctx, input)
 	if err != nil {
 		return nil, fmt.Errorf("tool %q execution failed: %w", name, err)
