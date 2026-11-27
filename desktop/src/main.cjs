@@ -56,7 +56,7 @@ let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','chat-tools.js'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -856,6 +856,21 @@ else {
       })();return stopOperation;
     });
     register('desktop:stop', id => backend.call('agent.abort', {session_id: sessionID(id)}));
+    // Chat window controls (mode, thinking, model, steer/undo/fork, usage, goal,
+    // checkpoints) on RPCs the chat backend already serves.
+    const {createChatCalls} = require('./chat-controls.cjs');
+    const chatCalls = createChatCalls({backend, runOverkill, sessionID, admit: requireWorkAdmission});
+    for (const [name, fn] of Object.entries(chatCalls)) register(`desktop:chat:${name}`, fn);
+    // Build mode: choose the plan file to send as `/build <path>`.
+    register('desktop:chat:pickPlan', async () => {
+      const selection = await dialog.showOpenDialog(window, {title: 'Choose a plan file', defaultPath: workspace || undefined, properties: ['openFile'], filters: [{name: 'Markdown plan', extensions: ['md', 'markdown']}, {name: 'All files', extensions: ['*']}]});
+      if (selection.canceled || !selection.filePaths[0]) return '';
+      const file = await fs.realpath(selection.filePaths[0]);
+      if (/[\r\n\0]/.test(file) || file.length > 4096) throw new Error('Choose a plan file with a simpler path.');
+      return file;
+    });
+    // Raise the window (the IDE bridge's "Ask Overkill" calls this).
+    register('desktop:focusWindow', () => { if (!window || window.isDestroyed()) return {focused: false}; if (window.isMinimized()) window.restore(); window.show(); window.focus(); return {focused: true}; });
     Menu.setApplicationMenu(Menu.buildFromTemplate([{label: 'Overkill', submenu: [{role: 'about'}, {type: 'separator'}, {role: 'quit'}]}, {label: 'Edit', submenu: [{role: 'undo'}, {role: 'redo'}, {type: 'separator'}, {role: 'cut'}, {role: 'copy'}, {role: 'paste'}, {role: 'selectAll'}]}, {label: 'Window', submenu: [{role: 'minimize'}, {role: 'zoom'}]}]));
     makeWindow();
     busy = true;

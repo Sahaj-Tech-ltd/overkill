@@ -73,3 +73,25 @@ test('workspace guidance and review are explicit opt-ins in saved settings and b
   for(const field of ['workspaceInstructions','autoMode'])for(const value of ['true',1,null])assert.throws(()=>validateSettings({provider:'openai',model:'test',[field]:value}));
   assert.match(configTOML(legacy,home),/autonomy_level = "supervised"/);assert.match(configTOML(legacy,home),/enabled = false/);
 });
+
+test('agent behaviour settings validate and reach the backend config and user.yaml', () => {
+  const {validateBehaviour, userYAML} = require('../src/settings.cjs');
+  const legacy = validateSettings({provider: 'openai', model: 'main'});
+  assert.equal(legacy.behaviour, undefined); assert.equal(userYAML(legacy), null);
+  assert.doesNotMatch(configTOML(legacy, '/home'), /\[thinking\]|fallback_models/);
+  const saved = validateSettings({provider: 'openai', model: 'main', behaviour: {thinking: 'high', personality: 'witty', language: 'pt-BR', rewriter: true, autoMemory: true, compaction: 'lcm', compactSoft: 40, compactHard: 90, fallbackModels: ['backup', 'main', 'backup'], safetyProfile: 'paranoid'}});
+  assert.deepEqual(saved.behaviour.fallbackModels, ['backup', 'main']);
+  const toml = configTOML(saved, '/home');
+  assert.match(toml, /max_turns = 40\nfallback_models = \["desktop\/backup"\]\n\[agent.instructions\]/);
+  assert.match(toml, /\[\[providers.models\]\]\nid = "backup"/);
+  assert.match(toml, /\[thinking\]\nlevel = "high"/);
+  assert.match(toml, /\[personality\]\nlevel = "witty"\nlanguage = "pt-BR"/);
+  assert.match(toml, /\[rewriter\]\nenabled = true\nstrip_sycophancy = true\nanti_pattern_guard = true/);
+  assert.match(toml, /\[auto_memory\]\nenabled = true/);
+  assert.match(toml, /\[compaction\]\nstrategy = "lcm"\nsoft_trigger_percent = 40\nhard_trigger_percent = 90/);
+  assert.equal((toml.match(/^\[agent\]$/gm) || []).length, 1, 'one [agent] table');
+  assert.equal(userYAML(saved), 'schema_version: 1\nprofile: paranoid\n');
+  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'});
+  for (const bad of [{thinking: 'on'}, {personality: 'loud'}, {language: 'en"\n[x]'}, {rewriter: 'yes'}, {compaction: 'zip'}, {compactSoft: 95, compactHard: 50}, {compactHard: 101}, {fallbackModels: ['a"b']}, {fallbackModels: ['a', 'b', 'c', 'd', 'e', 'f']}, {safetyProfile: 'off'}, {extra: true}, []])
+    assert.throws(() => validateSettings({provider: 'openai', model: 'main', behaviour: bad}), undefined, JSON.stringify(bad));
+});

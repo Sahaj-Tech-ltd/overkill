@@ -1,7 +1,7 @@
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {atomicWrite, configTOML} = require('./settings.cjs');
+const {atomicWrite, configTOML, userYAML} = require('./settings.cjs');
 
 function validateReady(value) {
   if (value?.type !== 'ready' || value.protocol !== 1 || typeof value.token !== 'string' || !/^[a-zA-Z0-9_-]{32,256}$/.test(value.token)) throw new Error('Backend returned invalid startup credentials.');
@@ -50,6 +50,9 @@ async function* parseSSE(body) {
   if (buffer.trim() || data.length) throw new Error('Backend stream ended during an event.');
 }
 
+// SSE event types the chat renders. Advisory events (red team, reflexion,
+// speculation, self-evaluation) pass through if the backend ever streams them.
+const STREAM_EVENTS = ['text', 'tool_call', 'status', 'reasoning', 'error', 'done', 'red_team_recommended', 'reflexion', 'speculation_ready', 'self_evaluation', 'advisory'];
 class Backend {
   constructor({executable, postgresBin, home, onExit = () => {}, spawnProcess = spawn, writeConfig = atomicWrite}) {
     Object.assign(this, {executable, postgresBin, home, onExit, spawnProcess, writeConfig});
@@ -60,6 +63,9 @@ class Backend {
     if (this.child) throw new Error('Backend is already running.');
     const epoch = ++this.epoch;
     await this.writeConfig(path.join(this.home, 'config.toml'), configTOML(settings, this.home));
+    // The safety profile lives in the backend home's user.yaml (internal/config).
+    const profile = userYAML(settings);
+    if (profile) await this.writeConfig(path.join(this.home, 'user.yaml'), profile);
     if (epoch !== this.epoch) throw new Error('Backend startup was cancelled.');
     this.stopping = false;
     this.secret = settings.apiKey;
@@ -122,6 +128,14 @@ class Backend {
     if (result.error) throw new Error(this.publicValue(result.error.message || 'Backend operation failed.'));
     return this.publicValue(result.result);
   }
+  // Authenticated GET for the backend's read-only JSON routes (for example /api/goal).
+  async get(route, query = {}) {
+    if (!['/api/goal', '/api/plan'].includes(route)) throw new Error('Unknown backend route.');
+    const headers = this.headers();
+    const url = new URL(route, this.credentials.address);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+    return this.publicValue(await boundedJSON(await fetch(url, {headers, signal: AbortSignal.timeout(15000)}), 256 * 1024));
+  }
   startStream(id, sessionID, message, emit, onAdmission = () => {}) {
     if (this.streams.size) throw new Error('A response is already running.');
     if (!this.credentials) throw new Error('Backend is not ready.');
@@ -146,7 +160,7 @@ class Backend {
         // Headers admit a turn; they do not attest persistence or completion.
         onAdmission(); admitted = true; accept({id, accepted: true});
         for await (const event of parseSSE(response.body)) {
-          if (!['text', 'tool_call', 'status', 'reasoning', 'error', 'done'].includes(event.type)) continue;
+          if (!STREAM_EVENTS.includes(event.type)) continue;
           if (terminal) throw new Error('Backend sent data after completion.');
           if (['done', 'error'].includes(event.type)) terminal = true;
           emit(this.publicValue({id, ...event}));
@@ -187,4 +201,4 @@ class Backend {
     this.secret = '';
   }
 }
-module.exports = {Backend, validateReady, boundedJSON, parseSSE};
+module.exports = {Backend, validateReady, boundedJSON, parseSSE, STREAM_EVENTS};
