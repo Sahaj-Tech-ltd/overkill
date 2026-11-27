@@ -8,9 +8,15 @@ const MODEL_ID = /^[\w./:@+-]{1,200}$/;
 const CHECKPOINT_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$/;
 const missingMethod = error => /unknown method|method not found|not wired|unavailable|HTTP 501/i.test(String(error?.message || error));
 
-// `overkill checkpoint list` prints a table (ID, CREATED, REASON) or
-// "No checkpoints found."; there is no JSON output.
+// `overkill checkpoint list --json` gives [{id, session_id, reason, created_at, files…}];
+// older builds print a table (ID, CREATED, REASON) or "No checkpoints found.".
 function parseCheckpointList(text) {
+  const raw = String(text || '').trim();
+  if (raw.startsWith('[')) {
+    try {
+      return JSON.parse(raw).filter(c => c && CHECKPOINT_ID.test(String(c.id || ''))).map(c => ({id: String(c.id), created: String(c.created_at || '').replace('T', ' ').slice(0, 19), reason: String(c.reason || ''), files: Number(c.files) || 0}));
+    } catch {}
+  }
   const items = [];
   for (const line of String(text || '').split(/\r?\n/)) {
     const match = /^(\S+)\s{2,}(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s{2,}(.*)$/.exec(line.trimEnd());
@@ -30,7 +36,8 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}}) {
   const object = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
   const checkpointOptions = () => ({cwd: backend.home, timeoutMs: 60000, env: {OVERKILL_HOME: backend.home}});
   const listCheckpoints = async id => {
-    const result = await runOverkill(backend.executable, ['checkpoint', 'list', '--session', id], checkpointOptions());
+    let result = await runOverkill(backend.executable, ['checkpoint', 'list', '--session', id, '--json'], checkpointOptions());
+    if (!result.ok && /unknown flag|flag provided but not defined/i.test(result.stderr || '')) result = await runOverkill(backend.executable, ['checkpoint', 'list', '--session', id], checkpointOptions());
     if (!result.ok) throw new Error((result.stderr || result.stdout).trim().split('\n').pop() || 'Could not list checkpoints.');
     return parseCheckpointList(result.stdout);
   };

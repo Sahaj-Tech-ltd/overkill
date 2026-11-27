@@ -82,12 +82,14 @@ test('checkpoints run the CLI with the backend home and only restore this chatâ€
   const calls = createChatCalls({backend, runOverkill, sessionID});
   const {checkpoints} = await calls.checkpoints('chat-1');
   assert.deepEqual(checkpoints, [{id: '20261126-101010-000001-abcd1234', created: '2026-11-26 10:10:10', reason: 'fs_write a.txt'}, {id: '20261126-101011-000002-abcd1235', created: '2026-11-26 10:10:11', reason: ''}]);
-  assert.deepEqual(runs[0], {executable: backend.executable, args: ['checkpoint', 'list', '--session', 'chat-1'], options: {cwd: backend.home, timeoutMs: 60000, env: {OVERKILL_HOME: backend.home}}});
+  assert.deepEqual(runs[0], {executable: backend.executable, args: ['checkpoint', 'list', '--session', 'chat-1', '--json'], options: {cwd: backend.home, timeoutMs: 60000, env: {OVERKILL_HOME: backend.home}}});
   assert.deepEqual(await calls.restoreCheckpoint({sessionID: 'chat-1', id: '20261126-101010-000001-abcd1234'}), {restored: true, id: '20261126-101010-000001-abcd1234', skipped: ['/work/big.bin']});
   assert.deepEqual(runs.at(-1).args, ['checkpoint', 'restore', '20261126-101010-000001-abcd1234']);
   await assert.rejects(calls.restoreCheckpoint({sessionID: 'chat-1', id: '20991126-101010-000001-ffffffff'}), /does not belong/);
   await assert.rejects(calls.restoreCheckpoint({sessionID: 'chat-1', id: '../../etc'}), /Invalid checkpoint/);
   assert.deepEqual(parseCheckpointList('No checkpoints found.\n'), []);
+  // The JSON shape `overkill checkpoint list --json` prints.
+  assert.deepEqual(parseCheckpointList(JSON.stringify([{id: '20261126-101010-000001-abcd1234', session_id: 'chat-1', reason: 'fs_write a.txt', created_at: '2026-11-26T10:10:10Z', files: 2}, {id: '../bad'}])), [{id: '20261126-101010-000001-abcd1234', created: '2026-11-26 10:10:10', reason: 'fs_write a.txt', files: 2}]);
 });
 
 test('backend GET is limited to its read-only routes and advisory SSE types pass through', async t => {

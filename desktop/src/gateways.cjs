@@ -131,7 +131,7 @@ const CHANNELS = {
     {key: 'phone_number_id', toml: 'cloud', label: 'Phone number ID (Cloud API)', requiredIf: {backend: 'cloud'}, help: 'Meta app → WhatsApp → API setup'},
     {key: 'access_token', toml: 'cloud', label: 'Access token (Cloud API)', secret: true, requiredIf: {backend: 'cloud'}},
     {key: 'verify_token', toml: 'cloud', label: 'Webhook verify token (Cloud API)', secret: true, requiredIf: {backend: 'cloud'}, help: 'Any string; enter the same one in the Meta webhook settings'},
-    {key: 'app_secret', toml: 'cloud', label: 'App secret (Cloud API, checks webhook signatures)', secret: true},
+    {key: 'app_secret', toml: 'cloud', label: 'App secret (Cloud API, checks webhook signatures)', secret: true, requiredIf: {backend: 'cloud'}},
     {key: 'listen', toml: 'cloud', label: 'Local webhook address (Cloud API)', help: '127.0.0.1:7798'},
     {key: 'allowed_from', label: 'Only answer these numbers', type: 'list', required: true, help: 'Comma-separated, country code first, no +: 15551234567, 447700900123'},
     {key: 'notify_jid', label: 'Chat for notifications', help: '15551234567@s.whatsapp.net'},
