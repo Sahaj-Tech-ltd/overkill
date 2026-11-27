@@ -31,6 +31,8 @@ Hunt for: boundary values (empty, zero, max), error paths that are swallowed, ra
 Where cheap, prove a problem by running a command or a small test instead of speculating.
 Report only real, specific problems, most severe first, each with file:line, a concrete failing scenario and a suggested fix. If you find nothing real, say so plainly. Do not modify files.`;
 
+// The newest entry of a run map (insertion order), preferring one still active.
+function latestRun(map) { const all = [...(map?.values() || [])]; return all.filter(x => x.active).pop() || all.pop() || null; }
 function homeDir() { return os.homedir(); }
 function defaultStoreRoot(env = process.env) {
   return env.OVERKILL_AGENT_ACCOUNTS_DIR ? path.resolve(env.OVERKILL_AGENT_ACCOUNTS_DIR) : path.join(homeDir(), '.overkill', 'agent-accounts');
@@ -1333,7 +1335,8 @@ class AgentHub extends EventEmitter {
       else await reviewer.send(text);
       result.reviewer = {session: reviewer.id, account: reviewer.account.name};
     }
-    this.emit('event', {type: 'security_scan', result: {...result, findings: result.findings.length}});
+    this.lastSecurityScan = {...result, workspace, at: Date.now()};
+    this.emit('event', {type: 'security_scan', result: {...result, findings: result.findings.length, workspace}});
     return result;
   }
 
@@ -1776,6 +1779,7 @@ class AgentHub extends EventEmitter {
   decide(input) { this.session(input?.session).decide(String(input?.requestId || ''), input?.allow === true, input?.always === true); return {decided: true}; }
   answer(input) { this.session(input?.session).answer(String(input?.requestId || ''), input?.dismiss === true ? null : input?.answers); return {answered: true}; }
   reviewPlan(input) { this.session(input?.session).reviewPlan(String(input?.requestId || ''), input?.approve === true, typeof input?.feedback === 'string' ? input.feedback : '', typeof input?.mode === 'string' ? input.mode : ''); return {reviewed: true}; }
+  // Keyed by session id; a reopened panel or a reloaded window asks for it.
   loopState(id) { const loop = this.loops?.get(id); return loop ? this.loopView(loop) : null; }
   removeRule(input) { this.session(input?.session).removeRule(String(input?.key || '')); return {removed: true}; }
   // ----------------------------------------------------------- runtimes --
@@ -1964,7 +1968,12 @@ class AgentHub extends EventEmitter {
   }
   fanOutView(f) { return {id: f.id, prompt: f.prompt, worktree: f.worktree, concurrency: f.concurrency, active: f.active, items: f.items.map(i => ({...i}))}; }
   emitFanOut(f) { this.event({type: 'fanout', fanout: this.fanOutView(f)}); }
-  fanOutState(id) { const f = this.fanOuts?.get(id); if (!f) throw new Error('That run has ended.'); return this.fanOutView(f); }
+  // Without an id: the newest run (active ones first), or null, so the dialog
+  // can pick up where it was after the window reloads.
+  fanOutState(id) {
+    if (id === undefined || id === null || id === '') { const f = latestRun(this.fanOuts); return f ? this.fanOutView(f) : null; }
+    const f = this.fanOuts?.get(id); if (!f) throw new Error('That run has ended.'); return this.fanOutView(f);
+  }
   pumpFanOut(f) {
     if (!f.active) return;
     while (f.items.filter(i => i.status === 'starting' || i.status === 'running').length < f.concurrency) {
@@ -2489,7 +2498,10 @@ class AgentHub extends EventEmitter {
   }
   bestOfView(g) { return {id: g.id, prompt: g.prompt, active: g.active, picked: g.picked, entries: g.entries.map(e => ({...e}))}; }
   emitBestOf(g) { this.event({type: 'bestof', bestof: this.bestOfView(g)}); }
-  bestOfState(id) { const g = this.bestOf?.get(id); if (!g) throw new Error('That comparison has ended.'); return this.bestOfView(g); }
+  bestOfState(id) {
+    if (id === undefined || id === null || id === '') { const g = latestRun(this.bestOf); return g ? this.bestOfView(g) : null; }
+    const g = this.bestOf?.get(id); if (!g) throw new Error('That comparison has ended.'); return this.bestOfView(g);
+  }
   async onBestOfEvent(session, event) {
     if (!session.bestOf || event.kind !== 'turn_end') return;
     const g = this.bestOf?.get(session.bestOf), e = g?.entries.find(x => x.session === session.id);

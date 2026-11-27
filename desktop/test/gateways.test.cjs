@@ -132,3 +132,46 @@ test('the email gateway saves ports as numbers and security as a fixed choice', 
   assert.match(toml, /\[gateways\.email\]\nenabled = true\nusername = "a@x\.org"\npassword = "pw"\nimap_host = "imap\.x\.org"\nimap_port = 993\nsmtp_host = "smtp\.x\.org"\nsmtp_port = 465\nsmtp_tls = "tls"\nallowed_senders = "me@x\.org, @x\.org"\nrequire_auth = true/);
   assert.doesNotMatch(toml, /poll_seconds/);
 });
+
+test('WhatsApp: Cloud API fields go under [gateways.whatsapp.cloud], the allowlist is an array, whatsmeow gets a store in the gateway home', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-gw-wa-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const gw = new Gateways({dir, hub: null, executable: process.execPath});
+  const wa = gw.channels().find(c => c.name === 'whatsapp');
+  assert.equal(wa.pair, 'whatsmeow');
+  await assert.rejects(gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', allowed_from: '15551234567'}}}}), /phone number id/i);
+  await assert.rejects(gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'whatsmeow'}}}}), /only answer these numbers/i);
+  const st = await gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', phone_number_id: '1098', access_token: 'EAAG-secret', verify_token: 'v-tok', allowed_from: ' 15551234567 ,447700900123,'}}}});
+  assert.equal(st.channels.whatsapp.ready, true);
+  assert.equal(st.channels.whatsapp.values.access_token, '••••••••');
+  assert.equal(st.channels.whatsapp.values.allowed_from, '15551234567, 447700900123');
+  const toml = toToml(gw.config.channels, {home: path.join(dir, 'gateway-home')});
+  assert.match(toml, /\[gateways\.whatsapp\]\nenabled = true\nbackend = "cloud"\nallowed_from = \["15551234567", "447700900123"\]\n\n\[gateways\.whatsapp\.cloud\]\nphone_number_id = "1098"\naccess_token = "EAAG-secret"\nverify_token = "v-tok"\n\n\[gateways\.whatsapp\.whatsmeow\]\nstore_path = ".*whatsapp\.db"/);
+  const ready = await gw.save({channels: {whatsapp: {values: {backend: 'whatsmeow'}}}});
+  assert.equal(ready.channels.whatsapp.ready, true, 'whatsmeow needs no Cloud API fields');
+  assert.doesNotMatch(toToml({telegram: {enabled: true, values: {bot_token: 'x'}}}, {home: dir}), /whatsmeow/);
+});
+
+test('WhatsApp pairing runs `overkill whatsapp pair` in the gateway home and streams the QR text', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-gw-pair-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const spawned = [];
+  const spawnImpl = (exe, args, options) => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => c.emit('close', 0); spawned.push({args, options, c}); return c; };
+  const gw = new Gateways({dir, hub: null, executable: process.execPath, spawnImpl});
+  await assert.rejects(gw.pairWhatsApp(), /Personal number/);
+  await gw.save({channels: {whatsapp: {values: {backend: 'whatsmeow', allowed_from: '15551234567'}}}});
+  const events = []; gw.on('event', e => { if (e.kind === 'whatsapp_pair') events.push(e); });
+  await gw.pairWhatsApp();
+  await gw.pairWhatsApp();
+  assert.equal(spawned.length, 1, 'one pairing at a time');
+  assert.deepEqual(spawned[0].args, ['whatsapp', 'pair']);
+  assert.equal(spawned[0].options.env.OVERKILL_HOME, path.join(dir, 'gateway-home'));
+  assert.match(fs.readFileSync(path.join(dir, 'gateway-home', 'config.toml'), 'utf8'), /backend = "whatsmeow"[\s\S]*store_path = /);
+  spawned[0].c.stdout.emit('data', 'open WhatsApp → Settings → Linked Devices → Link a Device → scan this:\n\n▀▄ old\n');
+  spawned[0].c.stdout.emit('data', 'open WhatsApp → Settings → Linked Devices → Link a Device → scan this:\n\n▄▀ new\n');
+  assert.doesNotMatch(events.at(-1).text, /old/, 'only the newest QR code is kept');
+  assert.match(events.at(-1).text, /new/);
+  spawned[0].c.emit('close', 0);
+  assert.equal(events.at(-1).done, true);
+  assert.equal(events.at(-1).ok, true);
+});

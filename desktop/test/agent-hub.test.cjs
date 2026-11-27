@@ -1201,3 +1201,29 @@ test('machine policy: providers, workspaces, locked settings and caps are enforc
   assert.match(hub.overSessionLimit(session), /budget of \$1\.00/, 'the machine session cap applies with no limit of your own');
   assert.equal((await hub.accountCaps('lead')).dailyUsd, 2);
 });
+
+test('state getters without an id return the newest run so dialogs can restore after a reload', async t => {
+  const {hub} = setup(t);
+  assert.equal(hub.fanOutState(), null);
+  assert.equal(hub.bestOfState(), null);
+  assert.equal(hub.loopState('nope'), null);
+  hub.fanOuts = new Map([['fo-1', {id: 'fo-1', prompt: 'a', worktree: false, concurrency: 1, active: true, items: []}], ['fo-2', {id: 'fo-2', prompt: 'b', worktree: false, concurrency: 1, active: false, items: []}]]);
+  assert.equal(hub.fanOutState().id, 'fo-1', 'an active run wins over a newer finished one');
+  hub.fanOuts.get('fo-1').active = false;
+  assert.equal(hub.fanOutState('').id, 'fo-2', 'otherwise the newest');
+  assert.throws(() => hub.fanOutState('fo-9'), /ended/);
+  hub.bestOf = new Map([['bo-1', {id: 'bo-1', prompt: 'p', active: true, picked: '', entries: []}]]);
+  assert.equal(hub.bestOfState(null).id, 'bo-1');
+  assert.equal(hub.bestOfState('bo-1').active, true);
+});
+
+test('a security scan is remembered with its workspace and announced', async t => {
+  const {hub, workspace, events} = setup(t);
+  hub.scanner = async () => ({tools: [{name: 'gitleaks', ran: true, count: 1}], findings: [{severity: 'high', tool: 'gitleaks', rule: 'key', file: 'a.js', line: 1, message: 'secret'}], truncated: false});
+  await hub.securityScan({workspace});
+  assert.equal(hub.lastSecurityScan.findings.length, 1);
+  assert.equal(hub.lastSecurityScan.workspace, workspace);
+  const e = events.find(x => x.type === 'security_scan');
+  assert.equal(e.result.findings, 1);
+  assert.equal(e.result.workspace, workspace);
+});

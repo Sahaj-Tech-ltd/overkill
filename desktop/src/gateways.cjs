@@ -123,23 +123,46 @@ const CHANNELS = {
     {key: 'listen', label: 'Local address', help: '127.0.0.1:8792'},
     {key: 'notify_number', label: 'Number for notification texts'},
   ]},
+  // [gateways.whatsapp] with [gateways.whatsapp.cloud] / [gateways.whatsapp.whatsmeow]
+  // (internal/config WhatsAppConfig). The whatsmeow device store lives in the
+  // gateway home; "Pair a phone" runs `overkill whatsapp pair` to fill it.
+  whatsapp: {label: 'WhatsApp', pair: 'whatsmeow', help: 'Cloud API (official, needs a Meta business app): point an HTTPS tunnel at http://127.0.0.1:7798 and set it as the app webhook, with the verify token below. Personal number (whatsmeow, unofficial): choose it, save, then Pair a phone and scan the QR code in WhatsApp → Linked devices.', fields: [
+    {key: 'backend', label: 'Connection', type: 'select', options: ['cloud', 'whatsmeow'], labels: {cloud: 'Cloud API (official)', whatsmeow: 'Personal number (whatsmeow, QR pairing)'}, value: 'cloud'},
+    {key: 'phone_number_id', toml: 'cloud', label: 'Phone number ID (Cloud API)', requiredIf: {backend: 'cloud'}, help: 'Meta app → WhatsApp → API setup'},
+    {key: 'access_token', toml: 'cloud', label: 'Access token (Cloud API)', secret: true, requiredIf: {backend: 'cloud'}},
+    {key: 'verify_token', toml: 'cloud', label: 'Webhook verify token (Cloud API)', secret: true, requiredIf: {backend: 'cloud'}, help: 'Any string; enter the same one in the Meta webhook settings'},
+    {key: 'app_secret', toml: 'cloud', label: 'App secret (Cloud API, checks webhook signatures)', secret: true},
+    {key: 'listen', toml: 'cloud', label: 'Local webhook address (Cloud API)', help: '127.0.0.1:7798'},
+    {key: 'allowed_from', label: 'Only answer these numbers', type: 'list', required: true, help: 'Comma-separated, country code first, no +: 15551234567, 447700900123'},
+    {key: 'notify_jid', label: 'Chat for notifications', help: '15551234567@s.whatsapp.net'},
+  ]},
   mattermost: {label: 'Mattermost', fields: [{key: 'server_url', label: 'Server URL', required: true}, {key: 'bot_token', label: 'Bot token', secret: true, required: true}, {key: 'team_name', label: 'Team name', required: true}]},
 };
 
 const tomlString = v => JSON.stringify(String(v));
 
-function toToml(channels) {
+const listItems = v => (Array.isArray(v) ? v : String(v).split(',')).map(x => String(x).trim()).filter(Boolean);
+const tomlValue = (f, v) => (f.type === 'bool' ? String(!!v) : f.type === 'number' ? String(Math.trunc(Number(v))) : f.type === 'list' ? `[${listItems(v).map(tomlString).join(', ')}]` : tomlString(v));
+// A field is required always (required) or only for one choice of another field (requiredIf).
+const isRequired = (f, values = {}, spec = null) => f.required === true || (!!f.requiredIf && Object.entries(f.requiredIf).every(([k, want]) => (values[k] ?? spec?.fields.find(x => x.key === k)?.value) === want));
+
+// home: the gateway relay's OVERKILL_HOME, where the WhatsApp device store lives.
+function toToml(channels, {home = ''} = {}) {
   const lines = ['# Written by the Overkill desktop app for its gateway relay. Do not edit.', ''];
   for (const [name, spec] of Object.entries(CHANNELS)) {
     const c = channels[name];
     if (!c?.enabled) continue;
     lines.push(`[gateways.${name}]`, 'enabled = true');
+    const sub = new Map();
     for (const f of spec.fields) {
       const v = c.values?.[f.key];
-      if (v === undefined || v === '') continue;
-      lines.push(`${f.key} = ${f.type === 'bool' ? String(!!v) : f.type === 'number' ? String(Math.trunc(Number(v))) : tomlString(v)}`);
+      if (v === undefined || v === '' || (f.type === 'list' && !listItems(v).length)) continue;
+      if (f.toml) { if (!sub.has(f.toml)) sub.set(f.toml, []); sub.get(f.toml).push(`${f.key} = ${tomlValue(f, v)}`); continue; }
+      lines.push(`${f.key} = ${tomlValue(f, v)}`);
     }
+    if (name === 'whatsapp' && home) { if (!sub.has('whatsmeow')) sub.set('whatsmeow', []); sub.get('whatsmeow').push(`store_path = ${tomlString(path.join(home, 'whatsapp.db'))}`); }
     lines.push('');
+    for (const [table, entries] of sub) lines.push(`[gateways.${name}.${table}]`, ...entries, '');
   }
   return lines.join('\n');
 }
@@ -154,7 +177,7 @@ class Gateways extends EventEmitter {
     this.child = null; this.log = ''; this.traffic = []; this.chats = new Map(); this.relay = null; this.token = '';
     this.loaded = this.load();
   }
-  channels() { return Object.entries(CHANNELS).map(([name, spec]) => ({name, label: spec.label, help: spec.help || '', fields: spec.fields})); }
+  channels() { return Object.entries(CHANNELS).map(([name, spec]) => ({name, label: spec.label, help: spec.help || '', pair: spec.pair || '', fields: spec.fields})); }
   async load() {
     try {
       const doc = JSON.parse(await fsp.readFile(this.file, 'utf8'));
@@ -191,7 +214,7 @@ class Gateways extends EventEmitter {
       const c = this.config.channels[name] || {enabled: false, values: {}};
       const values = {};
       for (const f of spec.fields) values[f.key] = f.secret ? (c.values?.[f.key] ? '••••••••' : '') : (c.values?.[f.key] ?? (f.type === 'bool' ? f.value : ''));
-      channels[name] = {enabled: !!c.enabled, values, ready: spec.fields.every(f => !f.required || c.values?.[f.key])};
+      channels[name] = {enabled: !!c.enabled, values, ready: spec.fields.every(f => !isRequired(f, c.values, spec) || !!(f.type === 'list' ? listItems(c.values?.[f.key] || '').length : c.values?.[f.key]))};
     }
     return {running: !!this.child, account: this.config.account, workspace: this.config.workspace, channels, log: this.log.slice(-6000), traffic: this.traffic.slice(-50), chats: this.chats.size};
   }
@@ -216,6 +239,9 @@ class Gateways extends EventEmitter {
         } else if (f.type === 'select') {
           v = String(v ?? '');
           if (!f.options.includes(v)) throw new Error(`${spec.label}: choose a ${f.label.toLowerCase()}.`);
+        } else if (f.type === 'list') {
+          v = listItems(v ?? '').join(', ');
+          if (v.length > 4000) throw new Error(`${spec.label}: ${f.label} is too long.`);
         } else { v = String(v ?? '').trim(); if (v.length > 4000) throw new Error(`${spec.label}: ${f.label} is too long.`); }
         if (f.secret && v === '') continue;
         if (f.secret && v === '••••••••') continue;
@@ -223,7 +249,7 @@ class Gateways extends EventEmitter {
       }
       if (patch.clear) for (const f of spec.fields) if (f.secret) delete values[f.key];
       const enabled = patch.enabled === undefined ? current.enabled : !!patch.enabled;
-      if (enabled) for (const f of spec.fields) if (f.required && !values[f.key]) throw new Error(`${spec.label}: enter the ${f.label.toLowerCase()} first.`);
+      if (enabled) for (const f of spec.fields) if (isRequired(f, values, spec) && !values[f.key]) throw new Error(`${spec.label}: enter the ${f.label.toLowerCase()} first.`);
       this.config.channels[name] = {enabled, values};
     }
     await this.persist();
@@ -324,7 +350,7 @@ class Gateways extends EventEmitter {
     if (!this.executable || !fs.existsSync(this.executable)) throw new Error('The Overkill backend binary is missing from this build.');
     await this.startRelay();
     await fsp.mkdir(this.home, {recursive: true});
-    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml(this.config.channels), {mode: 0o600});
+    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml(this.config.channels, {home: this.home}), {mode: 0o600});
     this.log = '';
     const child = this.spawnImpl(this.executable, ['gateway', '--relay', this.relayUrl], {
       cwd: this.config.workspace, windowsHide: true,
@@ -353,7 +379,44 @@ class Gateways extends EventEmitter {
     });
     return this.state();
   }
-  async close() { await this.stop().catch(() => {}); if (this.relay) { this.relay.close(); this.relay = null; } }
+  async close() { this.stopPairing(); await this.stop().catch(() => {}); if (this.relay) { this.relay.close(); this.relay = null; } }
+
+  // ----------------------------------------------------- WhatsApp pairing --
+  // `overkill whatsapp pair` prints a QR code (Unicode half blocks) that the
+  // renderer shows in a <pre>; it refreshes every ~20 s until the phone scans it.
+  async pairWhatsApp() {
+    await this.loaded;
+    if (this.pairChild) return {pairing: true};
+    const wa = this.config.channels.whatsapp;
+    if ((wa?.values?.backend || 'cloud') !== 'whatsmeow') throw new Error('Choose "Personal number (whatsmeow)" for WhatsApp and save first. The Cloud API needs no pairing.');
+    if (this.child) throw new Error('Stop the gateways before pairing a phone.');
+    if (!this.executable || !fs.existsSync(this.executable)) throw new Error('The Overkill backend binary is missing from this build.');
+    await fsp.mkdir(this.home, {recursive: true});
+    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml({...this.config.channels, whatsapp: {...wa, enabled: true}}, {home: this.home}), {mode: 0o600});
+    const child = this.spawnImpl(this.executable, ['whatsapp', 'pair'], {cwd: this.home, windowsHide: true, env: {...process.env, OVERKILL_HOME: this.home, OVERKILL_NO_UPDATE_CHECK: '1', NO_COLOR: '1'}});
+    this.pairChild = child; this.pairText = '';
+    const send = (extra = {}) => this.emit('event', {type: 'gateway', kind: 'whatsapp_pair', text: this.pairText.slice(-12000), ...extra});
+    const note = d => {
+      this.pairText += String(d).replace(/\x1b\[[0-9;]*m/g, '');
+      // Keep only the newest QR code: each refresh follows the instruction line.
+      const at = this.pairText.lastIndexOf('scan this:'); if (at > 0) this.pairText = this.pairText.slice(this.pairText.lastIndexOf('\n', at) + 1);
+      send();
+    };
+    child.stdout?.on('data', note); child.stderr?.on('data', note);
+    child.on('error', error => note(`\nCould not start: ${error.message}\n`));
+    child.on('close', code => {
+      if (this.pairChild === child) this.pairChild = null;
+      const unknown = /unknown command/i.test(this.pairText);
+      send({done: true, ok: code === 0 && !unknown, error: unknown ? 'This Overkill build has no `whatsapp pair` command yet.' : code ? `Pairing stopped (exit ${code}).` : ''});
+    });
+    return {pairing: true};
+  }
+  stopPairing() {
+    const child = this.pairChild; if (!child) return {pairing: false};
+    this.pairChild = null;
+    if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill('SIGTERM');
+    return {pairing: false};
+  }
 
   // ------------------------------------------------------------ pairing --
   cli(args) {
@@ -381,4 +444,4 @@ class Gateways extends EventEmitter {
   }
 }
 
-module.exports = {Gateways, CHANNELS, toToml};
+module.exports = {Gateways, CHANNELS, toToml, isRequired};

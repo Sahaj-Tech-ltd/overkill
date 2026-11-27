@@ -87,3 +87,9 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
     return () => ipcRenderer.removeListener('desktop:event', listener);
   },
 }));
+
+// Team view extras (team-extras.cjs in the main process): routines, procedures,
+// alerts, worktrees, auto-memory, config-home switch, ACP server, doctor
+// backup/restore, share links. A separate global keeps window.overkill unchanged.
+contextBridge.exposeInMainWorld('overkillTeam', Object.freeze(Object.fromEntries(['homes', 'features', 'setFeature', 'soulRead', 'soulWrite', 'configShow', 'configSet', 'routines', 'routineAdd', 'routineToggle', 'routineRemove', 'procedures', 'procedureCreate', 'procedureAction', 'alerts', 'alertAck', 'worktrees', 'worktreePrune', 'openFolder', 'autoMemory', 'securityLast', 'acpStatus', 'acpStart', 'acpStop', 'acpToken', 'doctorBackup', 'doctorRestore', 'share', 'focusWindow', 'whatsappPair', 'whatsappPairStop']
+  .map(name => [name, input => ipcRenderer.invoke(`desktop:teamx:${name}`, input)]))));

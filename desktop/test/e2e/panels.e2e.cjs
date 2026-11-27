@@ -34,7 +34,9 @@ test('backend settings: feature flags write features.toml and config set applies
   await page.locator('#flag-speculation').check();
   await page.waitForFunction(() => true);
   await new Promise(r => setTimeout(r, 1000));
-  assert.equal(fs.readFileSync(path.join(dirs.home, 'features.toml'), 'utf8'), '[speculation]\ndefault = true\n');
+  // Feature flags default to the chat agent's own home (<userData>/backend).
+  assert.equal(fs.readFileSync(path.join(dirs.data, 'backend', 'features.toml'), 'utf8'), '[speculation]\ndefault = true\n');
+  assert.ok(!fs.existsSync(path.join(dirs.home, 'features.toml')), 'the CLI home is untouched');
   await page.getByLabel('Setting', {exact: true}).fill('cost.daily_limit_usd');
   await page.getByLabel('Value', {exact: true}).fill('7.5');
   await page.getByRole('button', {name: 'Set', exact: true}).click();
@@ -428,5 +430,25 @@ test('roles are optional, default modes (yolo) persist, and the orchestrate dial
   await page.locator('#team-orch-cancel').click();
   await page.locator('#team-palette-open').click();
   await page.getByRole('option', {name: /Orchestrate a team/}).first().waitFor({timeout: 10000});
+  assert.deepEqual(errors, []);
+});
+
+test('sidebar: every panel is listed in folding groups that remember their state; alerts and worktrees open', {timeout: 180000}, async t => {
+  const {page, errors} = await launch(t, {prefix: 'ok-e2e-side'});
+  for (const id of ['team-debate-open', 'team-bestof-open', 'team-fanout-open', 'team-workflows-open', 'team-remoteruns-open', 'team-prwatch-open', 'team-security-open', 'team-devcheck-open', 'team-telemetry-open', 'team-deskext-open', 'team-ccplugins-open', 'team-usage-open', 'team-worktrees-open', 'team-alerts-open'])
+    assert.equal(await page.locator(`#${id}`).count(), 1, id);
+  await page.locator('#side-head-connect').click();
+  assert.equal(await page.locator('#side-grp-connect').isHidden(), true);
+  await page.reload();
+  await page.waitForSelector('#team-view:not([hidden])', {timeout: 30000});
+  assert.equal(await page.locator('#side-head-connect').getAttribute('aria-expanded'), 'false', 'the folded group stays folded and the team view reopens');
+  await page.locator('#side-head-connect').click();
+  await page.locator('#team-alerts-open').click();
+  await page.locator('#team-alerts[open]').waitFor();
+  await page.waitForFunction(() => !/Loading/.test(document.getElementById('team-alerts-status').textContent), null, {timeout: 60000});
+  await page.locator('#team-alerts-close').click();
+  await page.locator('#team-worktrees-open').click();
+  await page.locator('#team-worktrees[open]').waitFor();
+  await page.locator('#team-worktrees-close').click();
   assert.deepEqual(errors, []);
 });

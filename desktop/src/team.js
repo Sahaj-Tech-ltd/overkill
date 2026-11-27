@@ -62,12 +62,16 @@
     document.querySelector('main').hidden = true; $('agents-panel').hidden = true;
     $('team-button').setAttribute('aria-pressed', 'true');
     $('team-heading').focus();
+    rememberView('team');
     refreshAll();
   }
+  // The last view (chats or this one) opens again at the next launch.
+  function rememberView(view) { try { localStorage.setItem('overkill.view', view); } catch {} }
   function closeView() {
     $('team-view').hidden = true; document.body.classList.remove('team-open');
     document.querySelector('main').hidden = false; $('agents-panel').hidden = $('agents-toggle').getAttribute('aria-expanded') === 'false';
     $('team-button').setAttribute('aria-pressed', 'false');
+    rememberView('chat');
     (previousView && previousView.isConnected ? previousView : $('team-button')).focus();
   }
 
@@ -90,6 +94,8 @@
       await reloadAccounts();
       for (const info of await hub.sessions()) ensureSession(info);
       renderTabs();
+      // Team strips come back after a window reload; events alone would miss them.
+      for (const team of await hub.teams().catch(() => [])) paintTeamStrip(team);
     });
     refreshHistory();
   }
@@ -548,6 +554,7 @@
       $('team-panels').append(s.panel);
       sessions.set(info.id, s);
       hub.options(info.id).then(options => renderOptions(s, options)).catch(() => {});
+      hub.loopState(info.id).then(loop => { if (loop?.active) renderLoop(s, loop); }).catch(() => {});
     }
     s.info = info;
     updatePanel(s);
@@ -1765,8 +1772,9 @@
         e.answer ? el('p', {class: 'bestof-answer', text: e.answer}) : null, actions);
     }));
   }
-  function openBestOf() {
+  async function openBestOf() {
     if (!folder) { showError('Choose a workspace folder first.'); return; }
+    if (!bestof) { const g = await hub.bestOfState().catch(() => null); if (g?.active) bestof = g; } // a comparison started before a window reload
     const builders = accounts.filter(a => a.role !== 'reviewer');
     if (builders.length < 2) { showError('Add at least two accounts first.'); return; }
     bestofBack = document.activeElement;
@@ -2010,7 +2018,7 @@
       const code = a.text ? `\n\`\`\`\n${String(a.text).slice(0, 60000)}\n\`\`\`` : '';
       s.textarea.value = `${a.kind === 'file' ? `About ${where}` : `@selection ${where}${code}`}${a.question ? `\n\n${a.question}` : '\n\n'}`;
       s.textarea.dispatchEvent(new Event('input'));
-      if (window.overkill.focusWindow) window.overkill.focusWindow();
+      window.overkillTeam?.focusWindow?.().catch?.(() => {});
       s.textarea.focus();
     }
   });
@@ -2034,7 +2042,7 @@
     ].filter(Boolean))) : [el('li', {class: 'plugin-empty', text: st.blocked ? 'Extensions are turned off by the machine policy.' : 'No extensions yet. Put one in the extensions folder, then Reload.'})]));
     const cmds = await deskExtApi.commands();
     $('team-extensions-commands').replaceChildren(...(cmds.length ? cmds.map(c => pluginRow({name: c.title, marketplace: c.extension, description: c.needsSession ? 'Sends a prompt to the selected session' : 'Runs in the extension'}, [btn('Run', () => deskExtAct(async () => {
-      const r = await deskExtApi.run({id: c.id, session: current || undefined});
+      const r = await deskExtApi.run({id: c.id, session: selected || undefined});
       announce(r.sent ? `Sent to the session: ${r.text.slice(0, 80)}` : `Done${r.result !== undefined && r.result !== null ? `: ${JSON.stringify(r.result).slice(0, 120)}` : '.'}`);
     }))])) : [el('li', {class: 'plugin-empty', text: 'No commands.'})]));
     const panels = await deskExtApi.panels();
@@ -2182,9 +2190,19 @@
   // ------------------------------------------------------- security scan --
   let securityBack = null, lastScan = null;
   const securityError = m => { $('team-security-error').textContent = m ? clean(m) : ''; $('team-security-error').hidden = !m; };
-  function openSecurity() {
+  function paintSecurity(r) {
+    $('team-security-tools').replaceChildren(...r.tools.map(t => el('li', {text: `${t.name}: ${t.ran ? `${t.count} finding${t.count === 1 ? '' : 's'}` : t.note}`})));
+    $('team-security-findings').replaceChildren(...r.findings.map(f => el('li', {text: `[${f.severity}] ${f.file}${f.line ? `:${f.line}` : ''} · ${f.tool} ${f.rule} · ${f.message}`})));
+    $('team-security-status').textContent = `${r.at ? `Last scan ${new Date(r.at).toLocaleTimeString()}: ` : ''}${r.findings.length} finding${r.findings.length === 1 ? '' : 's'}${r.truncated ? ' (cut off)' : ''}.${r.reviewer ? ` ${r.reviewer.account} is red-teaming the workspace for security.` : ''}`;
+    $('team-security-send').hidden = !r.findings.length || !selected;
+  }
+  async function openSecurity() {
     if (!folder) { showError('Choose a workspace folder first.'); return; }
     securityBack = document.activeElement; securityError('');
+    clearSecurityBadge();
+    // A scan started from somewhere else (a workflow, an extension) shows here too.
+    if (!lastScan) { const last = await window.overkillTeam.securityLast().catch(() => null); if (last && (!last.workspace || last.workspace === folder)) lastScan = last; }
+    if (lastScan) paintSecurity(lastScan);
     $('team-security').showModal(); $('team-security-form').querySelector('button[type=submit]').focus();
   }
   const closeSecurity = () => { $('team-security').close(); (securityBack?.isConnected ? securityBack : $('team-panels')).focus(); };
@@ -2195,17 +2213,26 @@
     securityError(''); $('team-security-status').textContent = 'Scanning…'; $('team-security-send').hidden = true;
     $('team-security-tools').replaceChildren(); $('team-security-findings').replaceChildren();
     try {
+      ownScan = true;
       const r = lastScan = await hub.securityScan({audits: $('team-security-audits').checked, review: $('team-security-review').checked});
-      $('team-security-tools').replaceChildren(...r.tools.map(t => el('li', {text: `${t.name}: ${t.ran ? `${t.count} finding${t.count === 1 ? '' : 's'}` : t.note}`})));
-      $('team-security-findings').replaceChildren(...r.findings.map(f => el('li', {text: `[${f.severity}] ${f.file}${f.line ? `:${f.line}` : ''} · ${f.tool} ${f.rule} · ${f.message}`})));
-      $('team-security-status').textContent = `${r.findings.length} finding${r.findings.length === 1 ? '' : 's'}${r.truncated ? ' (cut off)' : ''}.${r.reviewer ? ` ${r.reviewer.account} is red-teaming the workspace for security.` : ''}`;
-      $('team-security-send').hidden = !r.findings.length || !current;
+      paintSecurity(r); clearSecurityBadge();
     } catch (error) { $('team-security-status').textContent = ''; securityError(error); }
+    finally { ownScan = false; }
+  });
+  // The hub announces every scan, including ones this dialog did not start.
+  let ownScan = false;
+  function clearSecurityBadge() { $('team-security-count').hidden = true; $('team-security-count').textContent = ''; }
+  hub.onEvent(event => {
+    if (event.type !== 'security_scan' || ownScan) return;
+    const r = event.result || {}, n = Number(r.findings) || 0;
+    window.overkillTeam.securityLast().then(last => { if (last) { lastScan = last; if ($('team-security').open) paintSecurity(last); } }).catch(() => {});
+    if (!$('team-security').open && n) { $('team-security-count').hidden = false; $('team-security-count').textContent = String(n); $('team-security-open').setAttribute('aria-label', `Security scan, ${n} new finding${n === 1 ? '' : 's'}`); }
+    toast(`Security scan finished: ${n} finding${n === 1 ? '' : 's'}${r.reviewer ? `; ${r.reviewer.account} is red-teaming` : ''}.`, n ? {label: 'Show', run: () => openSecurity()} : null);
   });
   $('team-security-send').addEventListener('click', () => attempt(async () => {
-    if (!current || !lastScan) return;
+    if (!selected || !lastScan) return;
     const lines = lastScan.findings.map(f => `- [${f.severity}] ${f.tool} ${f.rule}: ${f.file}${f.line ? `:${f.line}` : ''} — ${f.message}`).join('\n');
-    await hub.send({session: current, text: `A security scan of this workspace found these issues. Check each one; fix the real ones (rotate nothing yourself, tell me which secrets need rotating) and explain any false positives:\n\n${lines}`});
+    await hub.send({session: selected, text: `A security scan of this workspace found these issues. Check each one; fix the real ones (rotate nothing yourself, tell me which secrets need rotating) and explain any false positives:\n\n${lines}`});
     closeSecurity(); announce('Sent the findings to the current session.');
   }));
 
@@ -2363,8 +2390,9 @@
       el('td', {}, f.worktree && sessions.has(i.session) ? button(FAN_STATE[i.status] || i.status, 'subtle', () => { closeFanOut(); select(i.session, true); }, {title: 'Open this session'}) : document.createTextNode(FAN_STATE[i.status] || i.status)),
       el('td', {}, el('div', {text: i.answer || ''})))));
   }
-  function openFanOut() {
+  async function openFanOut() {
     if (!folder) { showError('Choose a workspace folder first.'); return; }
+    if (!fanout) { const f = await hub.fanOutState().catch(() => null); if (f?.active) fanout = f; } // a run started before a window reload
     if (!accounts.length) { showError('Add an account first.'); return; }
     fanoutBack = document.activeElement;
     if (!fanout) $('team-fanout-accounts').replaceChildren(...accounts.map((a, i) => { const id = `fo-acc-${a.name}`; const box = el('input', {type: 'checkbox', id, value: a.name}); box.checked = i === 0; return el('label', {class: 'gw-bool', for: id}, box, el('span', {text: `${a.name} · ${PROVIDER[a.provider]}${a.role === 'reviewer' ? ' (reviewer)' : ''}`})); }));
@@ -2654,6 +2682,21 @@
   });
   loadPrompts();
 
+  function insertRepoMap() {
+    return attempt(async () => {
+      const s = sessions.get(selected);
+      if (!s) { showError('Select a session first.'); return; }
+      announce('Building the repo map…');
+      const map = String(await window.overkill.cli.repomap()).trim();
+      if (!map) { showError('No supported source files found for a repo map.'); return; }
+      s.textarea.value = `Repository map (most-referenced files first):
+
+${map}
+
+${s.textarea.value}`;
+      s.textarea.dispatchEvent(new Event('input')); s.textarea.focus();
+    });
+  }
   // ------------------------------------------------------ command palette --
   // Ctrl+K (or Ctrl+Shift+P): every app action and session in one list.
   function paletteCommands() {
@@ -2710,23 +2753,29 @@
     add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
     add('Panels', 'Workflows and webhook triggers', () => openFlows());
     add('This session', 'Insert the selection from VS Code', () => insertIdeSelection());
-    add('This session', 'Insert a ranked map of this repository', () => attempt(async () => {
-      const s = sessions.get(selected);
-      if (!s) { showError('Select a session first.'); return; }
-      announce('Building the repo map…');
-      const map = String(await window.overkill.cli.repomap()).trim();
-      if (!map) { showError('No supported source files found for a repo map.'); return; }
-      s.textarea.value = `Repository map (most-referenced files first):
-
-${map}
-
-${s.textarea.value}`;
-      s.textarea.dispatchEvent(new Event('input')); s.textarea.focus();
-    }));
+    add('This session', 'Insert a ranked map of this repository', () => insertRepoMap());
     add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
+    add('Panels', 'Alerts: behaviour monitor, probes, drift, finished tasks, safety verdicts', () => openAlerts(), unreadAlerts ? `${unreadAlerts} new` : '');
+    add('Panels', 'Worktrees: sub-agent and session worktrees, prune', () => openWorktrees());
+    add('Panels', 'Routines: run a command when an agent event fires', () => openAuto('routines'));
+    add('Panels', 'Procedures (SOPs): create, approve, pause, resume', () => openAuto('sops'));
+    add('Panels', 'Alarms and scheduled jobs (cron)', () => openAuto('alarms'));
+    add('Panels', 'Webhook triggers', () => openFlows().then(() => { const d = $('team-triggers'); if (d && 'open' in d) d.open = true; }));
+    add('Panels', 'Journal: replay, diary and behaviour scan', () => openMemoryTab('journal'));
+    add('Panels', 'Auto-memory: facts the agent saved', () => openMemoryTab('automemory'));
+    add('Panels', 'Health check (doctor)', () => openExtTab('health'));
+    add('Panels', 'Feature flags and backend config', () => openExtTab('settings'));
+    add('Panels', 'Database backup and restore, ACP server, share links', () => openExtTab('services'));
+    add('Panels', 'Agent tools: what Claude Code and Codex get from Overkill', () => openExtTab('tools'));
+    add('Panels', 'Export conversations for training…', () => openExport());
+    if (ideConnected) add('App', 'Close Overkill’s review tabs in the editor', () => attempt(async () => { await window.overkill.ide.closeDiffs(); announce('Closed the review tabs in your editor.'); }));
+    if (live) for (const c of extSlash) add('Extension commands', `Edit /${c.name} before sending`, () => attempt(async () => {
+      const r = await window.overkill.extensions.expandSlash({name: c.name, session: s.info.id, input: ''});
+      s.textarea.value = r.text; s.textarea.dispatchEvent(new Event('input')); s.textarea.focus();
+    }), c.extension);
     if (live) add('This session', 'Loop until done…', () => openLoop(s), '/loop');
     if (live) add('This session', 'Work toward a goal (a judge checks each answer)…', () => openLoop(s, 'judge'), '/goal');
     if (live) add('This session', 'Limits for this session (budget, tool calls)…', () => openLimits(s), '/limits');
@@ -3141,10 +3190,13 @@ ${s.textarea.value}`;
   }
   const MEMORY_TABS = [
     {id: 'soul', label: 'Soul', async render(box) {
-      const soul = await otools.readSoul();
-      const area = el('textarea', {class: 'mem-soul', rows: '16', 'aria-label': 'soul.md', maxlength: '65536'}); area.value = soul.text;
-      const save = button('Save soul.md', 'accent', () => attempt(async () => { await otools.writeSoul(area.value); announce('soul.md saved.'); }));
-      box.replaceChildren(el('p', {class: 'dialog-help', text: `Who the agent is: identity, tone and values. Saved at ${soul.path}.`}), area, el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), save));
+      const teamApi = window.overkillTeam;
+      const area = el('textarea', {class: 'mem-soul', rows: '16', 'aria-label': 'soul.md', maxlength: '65536'});
+      const where = el('p', {class: 'dialog-help'});
+      const picker = await homePicker('soul', async home => { const soul = await teamApi.soulRead({home}); area.value = soul.text; where.textContent = `Who the agent is: identity, tone and values. Saved at ${soul.path}.`; });
+      const save = button('Save soul.md', 'accent', () => attempt(async () => { await teamApi.soulWrite({home: picker.value(), text: area.value}); announce('soul.md saved.'); }));
+      box.replaceChildren(picker.row, where, area, el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), save));
+      await picker.load();
     }},
     {id: 'orders', label: 'Standing orders', async render(box) {
       const text = el('input', {type: 'text', maxlength: '2000', placeholder: 'e.g. Always run the tests before saying a change is done.', 'aria-label': 'New standing order', class: 'mem-search'});
@@ -3202,6 +3254,17 @@ ${s.textarea.value}`;
         : el('p', {class: 'side-empty', text: 'No sessions recorded yet. Every session from now on is recorded here.'});
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'The flight recorder: every input, tool call, reply and error, from Claude Code, Codex and Overkill sessions.'}),
         el('div', {class: 'mem-bar'}, busyButton('Scan today for risky behaviour', () => show('Scanning today', () => cliApi.monitorScan('')))), sessionsView, out, form, holder);
+    }},
+    {id: 'automemory', label: 'Auto-memory', async render(box) {
+      // internal/automemory: facts the agent extracted from your messages, per workspace and per Overkill home.
+      const r = await window.overkillTeam.autoMemory();
+      const section = (title, m) => el('section', {class: 'ext-group'}, el('h3', {text: `${title} · ${m.facts.length} fact${m.facts.length === 1 ? '' : 's'}`}),
+        m.error ? el('p', {class: 'dialog-help warn', text: m.error}) : '',
+        m.facts.length ? el('ul', {class: 'mem-list'}, ...m.facts.slice().reverse().map(f => el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: f.content}), el('p', {class: 'mem-meta', text: `${f.category}${f.savedAt ? ` · ${new Date(f.savedAt * (f.savedAt < 1e12 ? 1000 : 1)).toLocaleString()}` : ''}`})))))
+          : el('p', {class: 'side-empty', text: m.exists ? 'No facts saved.' : 'Nothing saved for this workspace yet.'}),
+        el('p', {class: 'mem-meta', text: m.dir}));
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Durable facts the agent picked up from what you said (never from tool output), kept per workspace and recalled as reference data. Automatic memory is off unless [auto_memory] enabled = true is set in that home’s config.toml.'}),
+        section('Chat agent', r.chat), section('CLI and daemon', r.team));
     }},
     {id: 'failed', label: 'Failed ideas', async render(box) {
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'Approaches that were tried and did not work, so agents don’t repeat them.'}), listView(await memCall('failhypo_search', {limit: 100, model_id: '*'}), 'None recorded yet.'));
@@ -3306,8 +3369,63 @@ ${s.textarea.value}`;
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'Shell commands that run on a schedule (five cron fields, UTC). The daemon runs them; while it is stopped they wait.'}), needsDaemon() || '', form, holder, runs);
       await load();
     }},
+    {id: 'routines', label: 'Routines', async render(box) {
+      // Event → action rules with a cooldown (overkill routine). The daemon loads them at start.
+      const teamApi = window.overkillTeam;
+      const trigger = el('input', {type: 'text', maxlength: '120', placeholder: 'Event, e.g. tool_call_blocked or recovery', 'aria-label': 'Trigger event', class: 'mem-search'});
+      const action = el('input', {type: 'text', maxlength: '2000', placeholder: 'Command to run, e.g. notify-send "Agent blocked"', 'aria-label': 'Action command', class: 'mem-search'});
+      const cooldown = el('input', {type: 'text', maxlength: '12', placeholder: '5m', 'aria-label': 'Cooldown', class: 'mem-search auto-short'});
+      const name = el('input', {type: 'text', maxlength: '80', placeholder: 'Name (optional)', 'aria-label': 'Routine name', class: 'mem-search'});
+      const form = el('form', {class: 'mem-bar'}, trigger, action, cooldown, name, el('button', {type: 'submit', text: 'Add routine'}));
+      const holder = el('div'), note = el('p', {class: 'dialog-help', role: 'status'});
+      const load = async () => {
+        const list = await teamApi.routines();
+        holder.replaceChildren(list.length ? el('ul', {class: 'mem-list'}, ...list.map(r => el('li', {'data-enabled': String(r.enabled)},
+          el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: `${r.name || r.id} · ${r.trigger} → ${r.action}`}),
+            el('p', {class: 'mem-meta', text: `${r.enabled ? 'On' : 'Off'}${r.cooldown ? ` · cooldown ${r.cooldown}` : ''} · fired ${r.fireCount} time${r.fireCount === 1 ? '' : 's'}${r.lastFired ? ` · last ${new Date(r.lastFired).toLocaleString()}` : ''} · ${r.id}`})),
+          el('div', {class: 'mem-actions'},
+            button(r.enabled ? 'Turn off' : 'Turn on', 'subtle', () => attemptAuto(async () => { await teamApi.routineToggle({id: r.id, enabled: !r.enabled}); note.textContent = 'Restart the daemon (Setup tab) so it picks up the change.'; load(); }), {'aria-label': `${r.enabled ? 'Turn off' : 'Turn on'} ${r.name || r.id}`}),
+            button('Remove', 'subtle', () => attemptAuto(async () => { if (!(await confirmDialog({title: `Remove ${r.name || r.id}?`, body: 'The routine is deleted.', ok: 'Remove'}))) return; await teamApi.routineRemove(r.id); load(); }), {'aria-label': `Remove ${r.name || r.id}`})))))
+          : el('p', {class: 'side-empty', text: 'No routines yet.'}));
+      };
+      form.addEventListener('submit', event => { event.preventDefault(); if (!trigger.value.trim() || !action.value.trim()) return; attemptAuto(async () => { await teamApi.routineAdd({trigger: trigger.value, action: action.value, cooldown: cooldown.value, name: name.value}); action.value = ''; name.value = ''; note.textContent = 'Routine added. Restart the daemon (Setup tab) so it picks it up.'; announce('Routine added.'); load(); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'When an agent event fires (for example tool_call_blocked or recovery), run a command, at most once per cooldown. Stored in Overkill’s database; the daemon runs them.'}), needsDaemon() || '', form, note, holder);
+      await load();
+    }},
     {id: 'sops', label: 'Procedures', async render(box) {
-      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Standard operating procedures: multi-step runs that can wait for your approval.'}), listView(await autoCall('automation_list'), 'No procedures.'));
+      // Standard operating procedures (internal/automation): create, approve a waiting step, pause, resume, cancel.
+      const teamApi = window.overkillTeam;
+      const name = el('input', {type: 'text', maxlength: '120', placeholder: 'Name, e.g. Weekly release', 'aria-label': 'Procedure name', class: 'mem-search'});
+      const mode = el('select', {'aria-label': 'How it runs', class: 'mem-search auto-short'}, ...[['supervised', 'Ask before each step'], ['step_by_step', 'One step at a time'], ['auto', 'Run on its own'], ['priority', 'By priority'], ['deterministic', 'Fixed order, no model']].map(([v, t]) => el('option', {value: v, text: t})));
+      const description = el('input', {type: 'text', maxlength: '1000', placeholder: 'What it is for (optional)', 'aria-label': 'Description', class: 'mem-search'});
+      const steps = el('textarea', {rows: '4', maxlength: '20000', placeholder: 'One step per line, e.g.\nRun the test suite\nBump the version\nTag the release', 'aria-label': 'Steps, one per line', class: 'mem-steps'});
+      const form = el('form', {class: 'auto-create'}, el('div', {class: 'mem-bar'}, name, mode), description, steps, el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), el('button', {type: 'submit', class: 'accent', text: 'Create procedure'})));
+      const create = el('details', {class: 'auto-details'}, el('summary', {text: 'New procedure'}), form);
+      const holder = el('div'), note = el('p', {class: 'dialog-help', role: 'status'});
+      const ENDED = ['completed', 'failed', 'cancelled'];
+      const act = (p, action, label) => button(label, action === 'approve' ? 'accent' : 'subtle', () => attemptAuto(async () => {
+        if (action === 'cancel' && !(await confirmDialog({title: `Cancel ${p.name}?`, body: 'It stops and cannot be resumed.', ok: 'Cancel procedure'}))) return;
+        await teamApi.procedureAction({id: p.id, action}); announce(`${p.name}: ${label.toLowerCase()}.`); load();
+      }), {'aria-label': `${label} ${p.name}`});
+      const actions = p => [
+        p.waiting ? act(p, 'approve', 'Approve step') : '',
+        p.status === 'running' || p.status === 'active' ? act(p, 'pause', 'Pause') : '',
+        p.status === 'paused' ? act(p, 'resume', 'Resume') : '',
+        ENDED.includes(p.status) ? '' : act(p, 'cancel', 'Cancel'),
+      ];
+      const load = async () => {
+        const r = await teamApi.procedures();
+        note.textContent = r.source === 'tool' ? `${r.note} Showing the list only.` : '';
+        const canAct = r.source !== 'tool';
+        holder.replaceChildren(r.items.length ? el('ul', {class: 'mem-list'}, ...r.items.map(p => el('li', {'data-status': p.status},
+          el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: `${p.name}${p.waiting ? ' · waiting for your approval' : ''}`}),
+            el('p', {class: 'mem-meta', text: [p.status || 'unknown', p.mode, p.stepCount ? `step ${Math.min(p.currentStep + 1, p.stepCount)} of ${p.stepCount}` : '', p.description, p.error].filter(Boolean).join(' · ')})),
+          canAct ? el('div', {class: 'mem-actions'}, ...actions(p)) : '')))
+          : el('p', {class: 'side-empty', text: 'No procedures.'}));
+      };
+      form.addEventListener('submit', event => { event.preventDefault(); attemptAuto(async () => { await teamApi.procedureCreate({name: name.value, mode: mode.value, description: description.value, steps: steps.value}); name.value = ''; description.value = ''; steps.value = ''; create.open = false; announce('Procedure created.'); load(); }); });
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Standard operating procedures: multi-step runs that can wait for your approval at a step.'}), needsDaemon() || '', create, note, holder);
+      await load();
     }},
   ];
   async function showAutoTab(id) {
@@ -3336,13 +3454,15 @@ ${s.textarea.value}`;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     tabs[next].focus(); showAutoTab(tabs[next].dataset.tab);
   });
-  $('team-auto-open').addEventListener('click', () => {
+  function openAuto(tab) {
     if (!folder) { showError('Choose a workspace first.'); $('team-pick-workspace').focus(); return; }
+    if (tab && AUTO_TABS.some(t => t.id === tab)) autoTab = tab;
     autoBack = document.activeElement;
     $('team-auto').showModal();
     showAutoTab(autoTab);
     $(`auto-tab-${autoTab}`).focus();
-  });
+  }
+  $('team-auto-open').addEventListener('click', () => openAuto());
   const closeAuto = () => { $('team-auto').close(); (autoBack?.isConnected ? autoBack : $('team-auto-open')).focus(); };
   $('team-auto-close').addEventListener('click', closeAuto);
   $('team-auto').addEventListener('cancel', event => { event.preventDefault(); closeAuto(); });
@@ -3413,25 +3533,86 @@ ${s.textarea.value}`;
         el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), busyButton('Run again', () => EXT_TABS.find(t => t.id === 'health').render(box))));
     }},
     {id: 'settings', label: 'Backend settings', async render(box) {
-      const flags = await cli.features();
-      const list = el('ul', {class: 'mem-list'}, ...flags.map(f => {
-        const id = `flag-${f.name}`, box2 = el('input', {type: 'checkbox', id}); box2.checked = f.on;
-        box2.addEventListener('change', () => attempt(async () => { await cli.setFeature({name: f.name, on: box2.checked}); announce(`${f.name} ${box2.checked ? 'on' : 'off'}.`); }));
-        return el('li', {}, box2, el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: f.name.replace(/_/g, ' ')}), el('p', {class: 'mem-meta', text: f.description || 'Custom flag'})));
-      }));
+      const teamApi = window.overkillTeam;
+      const list = el('ul', {class: 'mem-list'});
+      const flagPicker = await homePicker('flags', async home => {
+        const flags = await teamApi.features({home});
+        list.replaceChildren(...flags.map(f => {
+          const id = `flag-${f.name}`, box2 = el('input', {type: 'checkbox', id}); box2.checked = f.on;
+          box2.addEventListener('change', () => attempt(async () => { await teamApi.setFeature({home, name: f.name, on: box2.checked}); announce(`${f.name} ${box2.checked ? 'on' : 'off'}.`); }));
+          return el('li', {}, box2, el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: f.name.replace(/_/g, ' ')}), el('p', {class: 'mem-meta', text: f.description || 'Custom flag'})));
+        }));
+      });
       const shown = el('pre', {class: 'mem-raw', 'aria-label': 'Overkill configuration, secrets hidden'});
       const syncOut = el('pre', {class: 'mem-raw', 'aria-live': 'polite'});
-      const refresh = async () => { shown.textContent = await cli.configShow(); };
+      const configNote = el('p', {class: 'dialog-help warn', hidden: true, text: 'The chat agent’s config.toml is rewritten from Provider settings each time it starts, so values set here for it last only until the next restart.'});
+      const configPicker = await homePicker('config', async home => { configNote.hidden = home !== 'chat'; shown.textContent = await teamApi.configShow({home}); });
+      const refresh = () => configPicker.load();
+      const cli = {configSet: input => teamApi.configSet({...input, home: configPicker.value()}), syncStatus: window.overkill.cli.syncStatus, syncPush: window.overkill.cli.syncPush, syncPull: window.overkill.cli.syncPull};
+      // Sync setup is an interactive wizard in the CLI; these are the same settings.
+      const syncKind = el('select', {'aria-label': 'Sync backend', class: 'mem-search auto-short'}, ...[['file', 'A folder'], ['git', 'A Git remote'], ['s3', 'S3 bucket']].map(([v, t]) => el('option', {value: v, text: t})));
+      const syncWhere = el('input', {type: 'text', class: 'mem-search', maxlength: '1000', placeholder: 'Folder path, e.g. D:\\Sync\\overkill', 'aria-label': 'Sync location'});
+      syncKind.addEventListener('change', () => { syncWhere.placeholder = {file: 'Folder path, e.g. D:\\Sync\\overkill', git: 'Remote URL, e.g. git@github.com:you/overkill-sync.git', s3: 'Bucket name'}[syncKind.value]; });
+      const syncForm = el('form', {class: 'mem-bar'}, syncKind, syncWhere, el('button', {type: 'submit', text: 'Save sync settings'}));
+      syncForm.addEventListener('submit', event => { event.preventDefault(); if (!syncWhere.value.trim()) return; attempt(async () => {
+        const key = {file: 'sync.file.path', git: 'sync.git.remote_url', s3: 'sync.s3.bucket'}[syncKind.value];
+        await teamApi.configSet({home: 'team', key: 'sync.backend', value: syncKind.value}); await teamApi.configSet({home: 'team', key, value: syncWhere.value.trim()});
+        syncOut.textContent = `Saved: sync.backend = ${syncKind.value}, ${key}. ${syncKind.value === 's3' ? 'Set sync.s3.endpoint, region and keys in Configuration below.' : ''}`; await refresh();
+      }); });
       const key = el('input', {type: 'text', class: 'mem-search', maxlength: '120', placeholder: 'setting, e.g. agent.fallback_models', 'aria-label': 'Setting'});
       const value = el('input', {type: 'text', class: 'mem-search', maxlength: '4000', placeholder: 'value, e.g. ["anthropic/claude-haiku-5-5"]', 'aria-label': 'Value'});
       const form = el('form', {class: 'mem-bar'}, key, value, el('button', {type: 'submit', text: 'Set'}));
       form.addEventListener('submit', event => { event.preventDefault(); if (!key.value.trim()) return; attempt(async () => { announce(await cli.configSet({key: key.value.trim(), value: value.value})); value.value = ''; await refresh(); }); });
       box.replaceChildren(
-        el('section', {class: 'ext-group'}, el('h3', {text: 'Feature flags'}), el('p', {class: 'dialog-help', text: 'Optional behaviours of Overkill’s backend. Changes apply to new sessions and the next daemon start.'}), list),
-        el('section', {class: 'ext-group'}, el('h3', {text: 'Sync'}), el('p', {class: 'dialog-help', text: 'Copy Overkill’s sessions and memory between computers. Set sync.backend (file, git or s3) and its settings below first.'}),
-          el('div', {class: 'mem-bar'}, busyButton('Sync status', async () => { syncOut.textContent = await cli.syncStatus(); }), busyButton('Push', async () => { syncOut.textContent = await cli.syncPush(); }), busyButton('Pull', async () => { syncOut.textContent = await cli.syncPull(); })), syncOut),
-        el('section', {class: 'ext-group'}, el('h3', {text: 'Configuration'}), el('p', {class: 'dialog-help', text: 'Overkill’s config.toml with secrets hidden. Set any value by its dotted name, such as agent.fallback_models or cost.daily_limit_usd.'}), form, shown));
-      await refresh();
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Feature flags'}), el('p', {class: 'dialog-help', text: 'Optional behaviours of Overkill’s backend. Changes apply to new sessions and the next daemon or chat-backend start.'}), flagPicker.row, list),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Sync'}), el('p', {class: 'dialog-help', text: 'Copy Overkill’s sessions and memory between computers (CLI and daemon home). The CLI wizard is overkill sync setup; this form sets the same keys.'}),
+          syncForm, el('div', {class: 'mem-bar'}, busyButton('Sync status', async () => { syncOut.textContent = await cli.syncStatus(); }), busyButton('Push', async () => { syncOut.textContent = await cli.syncPush(); }), busyButton('Pull', async () => { syncOut.textContent = await cli.syncPull(); })), syncOut),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Configuration'}), el('p', {class: 'dialog-help', text: 'Overkill’s config.toml with secrets hidden. Set any value by its dotted name, such as agent.fallback_models or cost.daily_limit_usd.'}), configPicker.row, configNote, form, shown));
+      await Promise.all([flagPicker.load(), refresh()]);
+    }},
+    {id: 'services', label: 'Backup & services', async render(box) {
+      const teamApi = window.overkillTeam;
+      const out = el('pre', {class: 'mem-raw', 'aria-live': 'polite', hidden: true});
+      const show = text => { out.hidden = false; out.textContent = String(text || '').trim() || 'Done.'; };
+      // ACP server: other agents reach this computer's Overkill over the Agent Communication Protocol.
+      const acpState = el('p', {class: 'dialog-help', role: 'status'});
+      const acpToggle = el('button', {type: 'button'});
+      const paintAcp = st => { acpState.textContent = st.running ? `Running${st.addr ? ` on ${st.addr}` : ''}.` : 'Stopped.'; acpToggle.textContent = st.running ? 'Stop ACP server' : 'Start ACP server'; acpToggle.dataset.running = String(st.running); if (st.log) show(st.log); };
+      acpToggle.addEventListener('click', () => attempt(async () => { paintAcp(await (acpToggle.dataset.running === 'true' ? teamApi.acpStop() : teamApi.acpStart())); setTimeout(() => teamApi.acpStatus().then(paintAcp).catch(() => {}), 1500); }));
+      const acpToken = busyButton('Copy access token', async () => { const r = await teamApi.acpToken(); announce(`Token copied (${r.length} characters). Keep it private.`); show('The bearer token is on the clipboard. It is not shown here.'); });
+      // Share: renders an Overkill session as HTML and uploads it (share.backend: gist or transfer-sh).
+      const shareId = el('input', {type: 'text', class: 'mem-search', maxlength: '128', placeholder: 'Overkill session ID', 'aria-label': 'Session ID to share'});
+      const shareForm = el('form', {class: 'mem-bar'}, shareId, el('button', {type: 'submit', text: 'Create link'}));
+      shareForm.addEventListener('submit', event => { event.preventDefault(); if (!shareId.value.trim()) return; attempt(async () => {
+        if (!(await confirmDialog({title: 'Upload this session?', body: 'The whole conversation is rendered as a web page and uploaded to the share service in your config (a GitHub gist or transfer.sh). Anyone with the link can read it.', ok: 'Upload and copy link'}))) return;
+        const r = await teamApi.share(shareId.value.trim()); await window.overkill.copyText(r.url); show(`Link copied: ${r.url}`); announce('Share link copied.');
+      }); });
+      box.replaceChildren(
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Database backup'}), el('p', {class: 'dialog-help', text: 'Dump Overkill’s database (the one Automation uses) to ~/.overkill/backups, or restore one. Restoring replaces what is there now.'}),
+          el('div', {class: 'mem-bar'}, busyButton('Back up now', async () => show(await teamApi.doctorBackup())), busyButton('Restore from a backup…', async () => {
+            if (!(await confirmDialog({title: 'Restore the database?', body: 'The backup you pick replaces the current contents of Overkill’s database: sessions, memory, jobs. Take a backup first if you are unsure.', ok: 'Choose a backup'}))) return;
+            const r = await teamApi.doctorRestore(); if (r.restored) show(r.text || 'Restored.');
+          }))),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'ACP server'}), el('p', {class: 'dialog-help', text: 'Lets other agents call this computer’s Overkill over the Agent Communication Protocol, on the address in acp.listen (127.0.0.1:7777 by default). Clients need the access token.'}), acpState, el('div', {class: 'mem-bar'}, acpToggle, acpToken)),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'Share a session as a link'}), el('p', {class: 'dialog-help', text: 'For Overkill’s own sessions stored in its database (not Claude Code or Codex sessions).'}), shareForm),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'CLI only'}), el('ul', {class: 'cli-only'}, ...[
+          ['overkill sync setup', 'interactive sync wizard (the Backend settings tab sets the same keys)'],
+          ['overkill agent-peers configure', 'credentials for coordination peers'],
+          ['overkill bridge', 'HTTP bridge for SMS and iMessage sidecars'],
+          ['overkill checkpoint restore <id>', 'undo an Overkill agent’s file changes'],
+        ].map(([cmd, what]) => el('li', {}, el('code', {text: cmd}), el('span', {text: ` ${what}`}))))),
+        out);
+      paintAcp(await teamApi.acpStatus());
+    }},
+    {id: 'tools', label: 'Agent tools', async render(box) {
+      // overkillTools.list: every tool the tools-mcp server gives Claude Code and Codex sessions.
+      const list = await window.overkill.overkillTools.list();
+      const q = el('input', {type: 'search', class: 'mem-search', placeholder: `Filter ${list.length} tools`, 'aria-label': 'Filter tools'});
+      const ul = el('ul', {class: 'mem-list'});
+      const paint = () => { const term = q.value.trim().toLowerCase(); ul.replaceChildren(...list.filter(t => !term || `${t.name} ${t.description}`.toLowerCase().includes(term)).map(t => el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: t.name}), el('p', {class: 'mem-meta', text: String(t.description || '').slice(0, 300)}))))); };
+      q.addEventListener('input', paint);
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Overkill tools every Claude Code and Codex session gets through the overkill-tools MCP server, for this workspace.'}), el('div', {class: 'mem-bar'}, q), ul);
+      paint();
     }},
     {id: 'updates', label: 'Updates', async render(box) {
       const out = el('div');
@@ -3585,6 +3766,8 @@ ${s.textarea.value}`;
       if (st && st.available === false) voiceError(st.lastError || 'Voice input is not available on this computer.');
     } catch (error) { voiceError(error); }
   }));
+  // Hands-free survives a window reload: read the helper's state once.
+  voiceApi.state().then(st => { if (st?.listening && st.mode === 'wake') { handsFree = true; paintVoice(); } }).catch(() => {});
   const closeVoice = () => { $('team-voice').close(); (voiceBack?.isConnected ? voiceBack : $('team-voice-open')).focus(); };
   $('team-voice-close').addEventListener('click', closeVoice);
   $('team-voice').addEventListener('cancel', event => { event.preventDefault(); closeVoice(); });
@@ -3799,7 +3982,7 @@ ${s.textarea.value}`;
           return el('label', {class: 'gw-bool', for: id(f.key)}, box, el('span', {text: f.label}));
         }
         if (f.type === 'select') {
-          const select = el('select', {id: id(f.key), 'data-channel': c.name, 'data-key': f.key}, ...f.options.map(o => el('option', {value: o, text: o === 'tls' ? 'TLS' : o === 'starttls' ? 'STARTTLS' : o})));
+          const select = el('select', {id: id(f.key), 'data-channel': c.name, 'data-key': f.key}, ...f.options.map(o => el('option', {value: o, text: f.labels?.[o] || (o === 'tls' ? 'TLS' : o === 'starttls' ? 'STARTTLS' : o)})));
           select.value = st.values[f.key] || f.value;
           return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label}), select);
         }
@@ -3807,8 +3990,13 @@ ${s.textarea.value}`;
           ? el('input', {type: 'number', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, min: String(f.min ?? 0), max: String(f.max ?? 1e9), step: '1', placeholder: String(f.value ?? '')})
           : el('input', {type: f.secret ? 'password' : 'text', id: id(f.key), 'data-channel': c.name, 'data-key': f.key, autocomplete: 'off', maxlength: '4000', placeholder: f.secret && st.values[f.key] ? 'Saved — type to replace' : (f.help || '')});
         if (!f.secret) input.value = st.values[f.key] ?? '';
-        return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label + (f.required ? '' : ' (optional)')}), input);
+        return el('div', {class: 'gw-field'}, el('label', {for: id(f.key), text: f.label + (f.required || f.requiredIf ? '' : ' (optional)')}), input);
       });
+      // WhatsApp's personal-number backend pairs once by scanning a QR code.
+      if (c.pair) rows.push(el('div', {class: 'gw-pair'}, el('div', {class: 'mem-bar'},
+        button('Pair a phone', '', () => pairPhone(c), {id: `gw-${c.name}-pair`, title: 'Runs overkill whatsapp pair and shows its QR code here'}),
+        button('Stop pairing', 'subtle', () => attempt(() => window.overkillTeam.whatsappPairStop()), {id: `gw-${c.name}-pair-stop`, hidden: true}),
+        el('span', {class: 'dialog-help', id: `gw-${c.name}-pair-state`, role: 'status'})), el('pre', {class: 'gw-qr', id: `gw-${c.name}-qr`, hidden: true, 'aria-label': 'WhatsApp pairing QR code'})));
       return el('fieldset', {class: 'gw-channel', 'data-enabled': String(st.enabled)},
         el('legend', {}, on, el('label', {for: id('enabled'), text: ` ${c.label}`}), el('span', {class: 'gw-ready', text: st.ready ? '' : ' · needs setup'})),
         c.help ? el('p', {class: 'dialog-help', text: c.help}) : '', el('div', {class: 'gw-fields'}, ...rows));
@@ -3873,9 +4061,26 @@ ${s.textarea.value}`;
     } catch (error) { gwError(clean(error)); }
     finally { btn.disabled = false; }
   });
+  async function pairPhone(c) {
+    try {
+      gwError('');
+      const state = await gateways.save(gatewayInput()); renderGatewayForm(state); paintGatewayStatus(state);
+      await window.overkillTeam.whatsappPair();
+      $(`gw-${c.name}-pair-state`).textContent = 'Starting… open WhatsApp → Settings → Linked devices → Link a device.';
+      $(`gw-${c.name}-pair-stop`).hidden = false;
+    } catch (error) { gwError(clean(error)); }
+  }
   let gwTimer = null;
   hub.onEvent(event => {
     if (event.type !== 'gateway') return;
+    if (event.kind === 'whatsapp_pair') {
+      const qr = $('gw-whatsapp-qr'), state = $('gw-whatsapp-pair-state'), stop = $('gw-whatsapp-pair-stop');
+      if (!qr) return;
+      qr.hidden = !event.text; qr.textContent = event.text || '';
+      if (event.done) { stop.hidden = true; state.textContent = event.ok ? 'Paired. Start the gateways to use WhatsApp.' : event.error || 'Pairing stopped.'; if (event.ok) announce('WhatsApp paired.'); }
+      else state.textContent = 'Scan the code with WhatsApp. It refreshes every 20 seconds.';
+      return;
+    }
     clearTimeout(gwTimer);
     gwTimer = setTimeout(() => gateways.state().then(paintGatewayStatus).catch(() => {}), 150);
   });
@@ -4086,7 +4291,13 @@ ${s.textarea.value}`;
     if (event.key === '`' && event.ctrlKey && !$('team-view').hidden && !dialogOpenNow()) { event.preventDefault(); setTerminalOpen(termPane.hidden); }
   });
   const dialogOpenNow = () => !!document.querySelector('dialog[open]');
-  term.list().then(list => { for (const run of list) runs.set(run.id, {...run, output: ''}); renderTerminalTabs(); }).catch(() => {});
+  // After a window reload, bring back each command's output, not just its tab.
+  term.list().then(async list => {
+    for (const run of list) runs.set(run.id, {...run, output: ''});
+    renderTerminalTabs();
+    for (const run of list) { const known = runs.get(run.id); if (known) known.output = String(await term.output(run.id).catch(() => '') || '').slice(-262144); }
+    if (list.length) { selectRun(termSelected && runs.has(termSelected) ? termSelected : list[list.length - 1].id); }
+  }).catch(() => {});
 
   // ------------------------------------------------------------- browser --
   // The page itself is a native view drawn by the main process over the
@@ -4126,9 +4337,10 @@ ${s.textarea.value}`;
     pane.dataset.loading = String(!!state.loading);
     syncBounds();
   }
-  let lastAnnounced = '';
+  let lastAnnounced = '', restoringBrowser = true;
   browser.onEvent(event => {
     if (event.type === 'state') {
+      if (restoringBrowser) { restoringBrowser = false; if (event.open && pane.hidden && !$('team-view').hidden) setBrowserOpen(true); }
       renderBrowser(event);
       if (event.open && !event.loading && event.url && event.url !== lastAnnounced) { lastAnnounced = event.url; $('team-browser-status').textContent = `Loaded ${event.title || event.url}`; }
     } else if (event.type === 'error') showError(event.message);
@@ -4159,8 +4371,243 @@ ${s.textarea.value}`;
     s.textarea.focus(); s.textarea.setSelectionRange(s.textarea.value.length, s.textarea.value.length);
     announce(`Screenshot of ${shot.title || shot.url} attached to ${s.info.account}. Describe the changes and send.`);
   }));
+  // A page left open before a window reload: ask for its state (answered as a state event).
+  browser.state().catch(() => { restoringBrowser = false; });
   new ResizeObserver(syncBounds).observe(viewport);
   window.addEventListener('resize', syncBounds);
   document.addEventListener('visibilitychange', syncBounds);
   new MutationObserver(syncBounds).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open', 'hidden']});
+
+  // --------------------------------------------------------------- toast --
+  // A short visible note at the bottom of the view, for things that happen
+  // while you look elsewhere (a scan finished, new alerts).
+  let toastTimer = 0;
+  function toast(text, action = null) {
+    const box = $('team-toast');
+    $('team-toast-text').textContent = text;
+    const act = $('team-toast-action');
+    act.hidden = !action; act.textContent = action?.label || ''; act.onclick = action ? () => { box.hidden = true; action.run(); } : null;
+    box.hidden = false; announce(text);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { box.hidden = true; }, 9000);
+  }
+  $('team-toast-close').addEventListener('click', () => { $('team-toast').hidden = true; });
+
+  // ------------------------------------------------- sidebar groups --
+  // Every panel has a place in the sidebar; groups fold and remember it.
+  const SIDE_KEY = 'overkill.sideGroups';
+  const collapsedGroups = (() => { try { return new Set(JSON.parse(localStorage.getItem(SIDE_KEY) || '[]')); } catch { return new Set(); } })();
+  function setGroup(key, open) {
+    const head = $(`side-head-${key}`), body = $(`side-grp-${key}`);
+    if (!head || !body) return;
+    head.setAttribute('aria-expanded', String(open)); body.hidden = !open;
+    head.closest('.side-group').dataset.open = String(open);
+    if (open) collapsedGroups.delete(key); else collapsedGroups.add(key);
+    try { localStorage.setItem(SIDE_KEY, JSON.stringify([...collapsedGroups])); } catch {}
+    paintGroupCounts();
+  }
+  // A folded group still shows that something inside needs a look.
+  function paintGroupCounts() {
+    for (const group of document.querySelectorAll('#team-view .side-group')) {
+      const key = group.dataset.group, open = !collapsedGroups.has(key);
+      const live = [...group.querySelectorAll('.side-group-body .side-count')].filter(c => !c.hidden).length;
+      const badge = group.querySelector('.side-group-count');
+      badge.hidden = open || !live; badge.textContent = live ? '•' : '';
+      badge.title = live ? 'Something here is running or needs a look' : '';
+    }
+  }
+  for (const group of document.querySelectorAll('#team-view .side-group')) {
+    const key = group.dataset.group;
+    $(`side-head-${key}`).addEventListener('click', () => setGroup(key, collapsedGroups.has(key)));
+    setGroup(key, !collapsedGroups.has(key));
+  }
+  new MutationObserver(paintGroupCounts).observe($('team-view').querySelector('.team-side'), {subtree: true, attributes: true, attributeFilter: ['hidden']});
+
+  // Panels that used to be reachable only from Ctrl+K.
+  const selectedSession = () => sessions.get(selected);
+  const SIDE_ACTIONS = {
+    'team-debate-open': () => openDebate(), 'team-bestof-open': () => openBestOf(), 'team-fanout-open': () => openFanOut(), 'team-room-open': () => openRoom(),
+    'team-loop-open': () => openLoop(selectedSession()), 'team-goal-open': () => openLoop(selectedSession(), 'judge'),
+    'team-limits-open': () => { const s = selectedSession(); if (!s || s.info.status === 'closed') { showError('Start or select a session first.'); return; } return openLimits(s); },
+    'team-workflows-open': () => openFlows(), 'team-remoteruns-open': () => openRemoteRuns(), 'team-worktrees-open': () => openWorktrees(),
+    'team-prwatch-open': () => openPrWatch(), 'team-security-open': () => openSecurity(), 'team-devcheck-open': () => openDevCheck(), 'team-usage-open': () => openUsage(),
+    'team-telemetry-open': () => openTelemetry(), 'team-deskext-open': () => openDeskExt(), 'team-ccplugins-open': () => openPlugins(),
+    'team-import-open': () => openImport(), 'team-repomap-open': () => insertRepoMap(), 'team-export-open': () => openExport(), 'team-keys-open': () => openKeys(),
+    'team-alerts-open': () => openAlerts(),
+  };
+  for (const [id, run] of Object.entries(SIDE_ACTIONS)) $(id).addEventListener('click', () => Promise.resolve().then(run).catch(showError));
+  function openMemoryTab(tab) { memTab = tab; $('team-memory-open').click(); }
+  function openExtTab(tab) { extTab = tab; $('team-ext-open').click(); }
+  // Running workflows and remote runs show a quiet marker on their items.
+  const workflowRuns = new Map();
+  let remoteActive = 0;
+  hub.onEvent(event => {
+    if (event.type === 'workflow_run' && event.run?.id) { workflowRuns.set(event.run.id, event.run.status); paintRunDots(); }
+    else if (event.type === 'remoteruns') { remoteActive = (event.runs || []).filter(r => ['starting', 'running'].includes(r.status)).length; paintRunDots(); }
+  });
+  function paintRunDots() {
+    const flows = [...workflowRuns.values()].filter(s => s === 'running').length;
+    $('team-workflows-dot').hidden = !flows;
+    $('team-remoteruns-dot').hidden = !remoteActive; $('team-remoteruns-dot').textContent = remoteActive ? `${remoteActive} running` : '';
+  }
+  window.overkill.workflows.runs().then(list => { for (const r of list || []) workflowRuns.set(r.id, r.status); paintRunDots(); }).catch(() => {});
+  window.overkill.remoteRuns.list().then(list => { remoteActive = (list || []).filter(r => ['starting', 'running'].includes(r.status)).length; paintRunDots(); }).catch(() => {});
+
+  // ----------------------------------------------------- training export --
+  let exportBack = null;
+  function openExport() { exportBack = document.activeElement; $('team-export').showModal(); $('team-export-openai').focus(); }
+  const closeExport = () => { $('team-export').close(); (exportBack?.isConnected ? exportBack : $('team-export-open')).focus(); };
+  $('team-export-cancel').addEventListener('click', closeExport);
+  $('team-export').addEventListener('cancel', event => { event.preventDefault(); closeExport(); });
+  for (const format of ['openai', 'sharegpt']) $(`team-export-${format}`).addEventListener('click', () => { closeExport(); attempt(async () => {
+    const r = await hub.exportTrajectories({format});
+    if (r.saved) announce(`Exported ${r.count} conversation${r.count === 1 ? '' : 's'} to ${r.path}${r.errors?.length ? ` (${r.errors.length} skipped)` : ''}. Secrets that look like keys were replaced with [REDACTED].`);
+  }); });
+
+  // --------------------------------------------------------------- alerts --
+  // Overkill's alert store (overkill alerts list/ack). Polled while the app
+  // runs; a backend without the command shows why instead of an empty list.
+  const teamApi = window.overkillTeam;
+  let unreadAlerts = 0, alertsBack = null, alertsMissing = '', alertsSeen = new Set(), alertsTimer = 0;
+  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem'};
+  const alertsError = m => { $('team-alerts-error').textContent = m ? clean(m) : ''; $('team-alerts-error').hidden = !m; };
+  function paintAlertBadge() {
+    $('team-alerts-count').hidden = !unreadAlerts; $('team-alerts-count').textContent = unreadAlerts > 99 ? '99+' : String(unreadAlerts);
+    $('team-alerts-open').setAttribute('aria-label', unreadAlerts ? `Alerts, ${unreadAlerts} new` : 'Alerts');
+  }
+  async function pollAlerts({quiet = true} = {}) {
+    if (alertsMissing) return null;
+    try {
+      const list = await teamApi.alerts();
+      const pending = list.filter(a => !a.acknowledged);
+      const fresh = pending.filter(a => !alertsSeen.has(a.id));
+      const first = !alertsSeen.size && !alertsTimer;
+      for (const a of pending) alertsSeen.add(a.id);
+      unreadAlerts = pending.length; paintAlertBadge();
+      if (quiet && fresh.length && !first && !$('team-alerts').open) toast(`${fresh.length} new alert${fresh.length === 1 ? '' : 's'}: ${fresh[0].message.slice(0, 120)}`, {label: 'Show', run: () => openAlerts()});
+      return list;
+    } catch (error) {
+      if (error && /CLI_MISSING|not in this Overkill build yet/.test(`${error.code} ${clean(error)}`)) alertsMissing = clean(error);
+      return null;
+    }
+  }
+  async function paintAlerts() {
+    alertsError('');
+    const all = $('team-alerts-all').checked;
+    let list;
+    try { list = all ? await teamApi.alerts({all: true}) : await pollAlerts({quiet: false}); }
+    catch (error) { alertsError(error); list = null; }
+    if (!list) {
+      $('team-alerts-list').replaceChildren();
+      $('team-alerts-status').textContent = alertsMissing ? `${alertsMissing} Alerts still reach chat gateways and the daemon log.` : '';
+      $('team-alerts-ackall').disabled = true;
+      return;
+    }
+    const shown = all ? list : list.filter(a => !a.acknowledged);
+    $('team-alerts-ackall').disabled = !shown.some(a => !a.acknowledged);
+    $('team-alerts-status').textContent = shown.length ? `${shown.filter(a => !a.acknowledged).length} to look at.` : 'Nothing new.';
+    $('team-alerts-list').replaceChildren(...shown.slice(0, 200).map(a => el('li', {'data-ack': String(a.acknowledged), 'data-type': a.type},
+      el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: a.message || a.type}),
+        el('p', {class: 'mem-meta', text: [ALERT_LABEL[a.type] || a.type.replace(/_/g, ' '), a.at ? new Date(a.at).toLocaleString() : '', a.session ? `session ${a.session}` : '', a.acknowledged ? 'acknowledged' : ''].filter(Boolean).join(' · ')})),
+      a.acknowledged ? '' : el('div', {class: 'mem-actions'}, button('Acknowledge', 'subtle', () => attempt(async () => { await teamApi.alertAck(a.id); await paintAlerts(); }), {'aria-label': `Acknowledge: ${a.message.slice(0, 60)}`})))));
+  }
+  async function openAlerts() {
+    alertsBack = document.activeElement;
+    $('team-alerts').showModal(); $('team-alerts-close').focus();
+    $('team-alerts-status').textContent = 'Loading…';
+    await paintAlerts();
+  }
+  const closeAlerts = () => { $('team-alerts').close(); (alertsBack?.isConnected ? alertsBack : $('team-alerts-open')).focus(); };
+  $('team-alerts-close').addEventListener('click', closeAlerts);
+  $('team-alerts').addEventListener('cancel', event => { event.preventDefault(); closeAlerts(); });
+  $('team-alerts-refresh').addEventListener('click', () => paintAlerts());
+  $('team-alerts-all').addEventListener('change', () => paintAlerts());
+  $('team-alerts-ackall').addEventListener('click', () => attempt(async () => {
+    const list = (await teamApi.alerts()).filter(a => !a.acknowledged).slice(0, 200);
+    for (const a of list) await teamApi.alertAck(a.id);
+    announce(`Acknowledged ${list.length} alert${list.length === 1 ? '' : 's'}.`); await paintAlerts();
+  }));
+  pollAlerts().finally(() => { alertsTimer = setInterval(() => { if (!document.hidden) pollAlerts(); }, 120000); });
+
+  // ------------------------------------------------------------ worktrees --
+  let worktreesBack = null;
+  const wtError = m => { $('team-worktrees-error').textContent = m ? clean(m) : ''; $('team-worktrees-error').hidden = !m; };
+  async function paintWorktrees() {
+    wtError('');
+    const r = await teamApi.worktrees();
+    $('team-worktrees-agents').replaceChildren(r.agentsError ? el('p', {class: 'dialog-help', text: r.agentsError})
+      : r.agents.length ? el('ul', {class: 'mem-list'}, ...r.agents.map(w => el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: `${w.taskId} · ${w.branch || 'no branch'}`}), el('p', {class: 'mem-meta', text: [w.path, w.created ? new Date(w.created).toLocaleString() : 'left over from an earlier run'].join(' · ')})))))
+        : el('p', {class: 'side-empty', text: 'No sub-agent worktrees in this workspace.'}));
+    $('team-worktrees-prune').disabled = !!r.agentsError || !r.agents.length;
+    const live = r.desktop.map(w => el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: `${w.account} · ${w.branch}`}), el('p', {class: 'mem-meta', text: `${STATUS[w.status] || w.status} · ${w.path}`})),
+      el('div', {class: 'mem-actions'}, button('Open', 'subtle', () => { const s = sessions.get(w.session); if (s) { closeWorktrees(); showWorktree(s); } }, {'aria-label': `Worktree actions for ${w.account}`}))));
+    const left = r.leftover.map(w => el('li', {}, el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: w.name}), el('p', {class: 'mem-meta', text: `No live session · ${w.path}`})),
+      el('div', {class: 'mem-actions'}, button('Show folder', 'subtle', () => attempt(() => teamApi.openFolder(w.path)), {'aria-label': `Show the folder ${w.name}`}))));
+    $('team-worktrees-desktop').replaceChildren(live.length || left.length ? el('ul', {class: 'mem-list'}, ...live, ...left) : el('p', {class: 'side-empty', text: 'No session worktrees. Start one from an account’s ⋯ menu or with /worktree.'}),
+      left.length ? el('p', {class: 'dialog-help', text: 'Folders without a live session are kept so no work is lost. Resume the session from History, or remove the folder with git worktree remove once you are sure.'}) : '');
+  }
+  async function openWorktrees() {
+    worktreesBack = document.activeElement; $('team-worktrees-out').hidden = true;
+    $('team-worktrees').showModal(); $('team-worktrees-close').focus();
+    try { await paintWorktrees(); } catch (error) { wtError(error); }
+  }
+  const closeWorktrees = () => { $('team-worktrees').close(); (worktreesBack?.isConnected ? worktreesBack : $('team-worktrees-open')).focus(); };
+  $('team-worktrees-close').addEventListener('click', closeWorktrees);
+  $('team-worktrees').addEventListener('cancel', event => { event.preventDefault(); closeWorktrees(); });
+  $('team-worktrees-refresh').addEventListener('click', () => paintWorktrees().catch(wtError));
+  $('team-worktrees-prune').addEventListener('click', async () => {
+    const force = $('team-worktrees-force').checked;
+    $('team-worktrees').close();
+    const ok = await confirmDialog({title: 'Prune sub-agent worktrees?', body: `Every sub-agent worktree in this workspace is released${force ? ', including uncommitted changes in them' : '; ones with uncommitted changes are skipped'}. Branches are kept.`, ok: 'Prune'});
+    $('team-worktrees').showModal();
+    if (!ok) return;
+    try { const r = await teamApi.worktreePrune({force}); $('team-worktrees-out').hidden = false; $('team-worktrees-out').textContent = r.text; await paintWorktrees(); }
+    catch (error) { wtError(error); }
+  });
+
+  // ------------------------------------------------- config home picker --
+  // The chat view's agent runs with its own Overkill home (<userData>/backend);
+  // the CLI, daemon and tools use the default one. Agent-facing settings
+  // (feature flags, soul.md) default to the chat agent; config to the CLI.
+  let homesCache = null;
+  async function homePicker(kind, onChange) {
+    homesCache ||= await teamApi.homes();
+    let current = (() => { try { const v = localStorage.getItem(`overkill.home.${kind}`); return v === 'chat' || v === 'team' ? v : ''; } catch { return ''; } })() || (kind === 'config' ? 'team' : 'chat');
+    const id = `home-${kind}-${Math.random().toString(36).slice(2, 7)}`;
+    const select = el('select', {id, class: 'home-pick'}, el('option', {value: 'chat', text: `Chat agent (${homesCache.chat})`}), el('option', {value: 'team', text: `CLI, daemon and Overkill tools (${homesCache.team})`}));
+    select.value = current;
+    select.addEventListener('change', () => { current = select.value; try { localStorage.setItem(`overkill.home.${kind}`, current); } catch {} attempt(() => onChange(current)); });
+    return {row: el('div', {class: 'home-row'}, el('label', {for: id, text: 'Applies to'}), select), value: () => current, load: () => onChange(current)};
+  }
+
+  // ------------------------------------------- IDE review tabs, restores --
+  // When the last live session ends, close the diff tabs its reviews opened.
+  hub.onEvent(event => {
+    if (event.type !== 'session_event' || event.event?.kind !== 'status' || event.event.status !== 'closed' || !ideConnected) return;
+    if ([...sessions.values()].some(x => x.info.id !== event.event.session && x.info.status !== 'closed')) return;
+    window.overkill.ide.closeDiffs().catch(() => {});
+  });
+  // Fan-out and best-of runs keep going across a window reload; pick up their
+  // state so later events update the dialogs again.
+  hub.fanOutState().then(f => { if (f?.active && !fanout) fanout = f; }).catch(() => {});
+  hub.bestOfState().then(g => { if (g?.active && !bestof) bestof = g; }).catch(() => {});
+
+  // ------------------------------------------------------ start-up view --
+  // Open the view used last, and this one when no provider API key is set
+  // (the chat view cannot do anything without one; AI accounts can).
+  (() => {
+    let last = '', noKey = false; try { last = localStorage.getItem('overkill.view') || ''; noKey = localStorage.getItem('overkill.hasKey') === '0'; } catch {}
+    // Opening before the first state arrives keeps the provider prompt from flashing up.
+    if ((last === 'team' || noKey) && $('team-view').hidden) openView();
+    window.overkill.state().then(st => {
+      try { localStorage.setItem('overkill.hasKey', st?.settings?.hasKey ? '1' : '0'); } catch {}
+      if (st?.settings?.hasKey || st?.stopped) return;
+      if ($('team-view').hidden) {
+        // Only the automatic first-run prompt is replaced; a dialog the person opened stays.
+        if ($('settings').open && !$('settings').dataset.userOpened) $('settings').close();
+        openView();
+      }
+    }).catch(() => {});
+  })();
+  $('settings-button').addEventListener('click', () => { $('settings').dataset.userOpened = '1'; }, {capture: true});
+  $('settings').addEventListener('close', () => { delete $('settings').dataset.userOpened; });
 })();

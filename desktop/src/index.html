@@ -39,22 +39,69 @@
       </div>
       <button id="team-pick-workspace" type="button" class="side-item folder-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
       <button id="team-palette-open" type="button" class="side-item" aria-haspopup="dialog" title="Every tool and panel (Ctrl+K)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20"/></svg><span>All tools</span><kbd class="side-kbd">Ctrl K</kbd></button>
-      <button id="team-orch-open" type="button" class="side-item orch-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 8v4M12 12l-6 4M12 12l6 4"/></svg><span>Orchestrate a team</span><span id="team-orch-dot" class="side-count gw-live" hidden>on</span></button>
-      <button id="team-browser-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 12h17M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg><span>Browser</span></button>
-      <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
-      <button id="team-compare-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg><span>Ask and compare</span></button>
-      <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
-      <button id="team-memory-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 4 3 3 0 0 0 5 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 4 3 3 0 0 1-5 1"/></svg><span>Memory</span></button>
-      <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
-      <button id="team-phone-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"/></svg><span>Phone &amp; push</span><span id="team-phone-dot" class="side-count gw-live" hidden>on</span></button>
-      <button id="team-voice-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span><span id="team-voice-dot" class="side-count gw-live" hidden>listening</span></button>
-      <button id="team-auto-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg><span>Automation</span><span id="team-auto-dot" class="side-count gw-live" hidden></span></button>
-      <button id="team-runtimes-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></svg><span>Runtimes</span></button>
-      <button id="team-bots-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span>Bots</span></button>
-      <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
-      <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
-      <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Prompts</span></button>
-      <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
+      <button id="team-alerts-open" type="button" class="side-item" aria-haspopup="dialog" title="Behaviour monitor, probes, drift, finished tasks and safety-hook verdicts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span>Alerts</span><span id="team-alerts-count" class="side-count side-alert" hidden></span></button>
+      <section class="side-group" data-group="build">
+        <h2 class="side-group-title"><button id="side-head-build" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-build"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Build together</span><span class="side-group-count" data-count-for="build" hidden></span></button></h2>
+        <div id="side-grp-build" class="side-group-body" role="group" aria-labelledby="side-head-build">
+          <button id="team-orch-open" type="button" class="side-item orch-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 8v4M12 12l-6 4M12 12l6 4"/></svg><span>Orchestrate a team</span><span id="team-orch-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-compare-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg><span>Ask and compare</span></button>
+          <button id="team-debate-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h10v7H8l-4 3zM10 15h6l4 3v-8h-3"/></svg><span>Debate</span></button>
+          <button id="team-bestof-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v4a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 3M16 6h3a3 3 0 0 1-3 3M12 12v4M9 20h6M10 16h4"/></svg><span>Best of N</span></button>
+          <button id="team-fanout-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h5M9 12l5-6h5M9 12l5 6h5M9 12h10"/></svg><span>Fan out</span></button>
+          <button id="team-room-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12v8H8l-4 3zM18 9h2v8l-3-2h-5"/></svg><span>Group chat</span></button>
+          <button id="team-bots-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span>Bots</span></button>
+          <button id="team-loop-open" type="button" class="side-item" aria-haspopup="dialog" title="Keep the selected session working over several turns"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M20 12a8 8 0 0 1-14 5.3M6 21v-4h4"/></svg><span>Loop until done</span><kbd class="side-kbd">/loop</kbd></button>
+          <button id="team-goal-open" type="button" class="side-item" aria-haspopup="dialog" title="A judge checks each answer of the selected session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11.5h.01"/></svg><span>Work toward a goal</span><kbd class="side-kbd">/goal</kbd></button>
+          <button id="team-limits-open" type="button" class="side-item" aria-haspopup="dialog" title="Budget and tool-call limit for the selected session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a8 8 0 1 1 16 0M12 16l4-5M8 20h8"/></svg><span>Session limits</span><kbd class="side-kbd">/limits</kbd></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="run">
+        <h2 class="side-group-title"><button id="side-head-run" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-run"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Run & automate</span><span class="side-group-count" data-count-for="run" hidden></span></button></h2>
+        <div id="side-grp-run" class="side-group-body" role="group" aria-labelledby="side-head-run">
+          <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
+          <button id="team-browser-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 12h17M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg><span>Browser</span></button>
+          <button id="team-auto-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg><span>Automation</span><span id="team-auto-dot" class="side-count gw-live" hidden></span></button>
+          <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
+          <button id="team-workflows-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v5H5zM14 15h5v5h-5zM7.5 9v3.5a2 2 0 0 0 2 2H14"/></svg><span>Workflows &amp; triggers</span><span id="team-workflows-dot" class="side-count gw-live" hidden>running</span></button>
+          <button id="team-remoteruns-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18z"/></svg><span>Remote runs</span><span id="team-remoteruns-dot" class="side-count gw-live" hidden></span></button>
+          <button id="team-runtimes-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></svg><span>Runtimes</span></button>
+          <button id="team-worktrees-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v10M7 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 10c0 4-10 2-10 6"/></svg><span>Worktrees</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="review">
+        <h2 class="side-group-title"><button id="side-head-review" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-review"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Review & safety</span><span class="side-group-count" data-count-for="review" hidden></span></button></h2>
+        <div id="side-grp-review" class="side-group-body" role="group" aria-labelledby="side-head-review">
+          <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
+          <button id="team-prwatch-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v10M17 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 15V9a3 3 0 0 0-3-3h-3M13 4l-2 2 2 2"/></svg><span>PR agent</span></button>
+          <button id="team-security-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span>Security scan</span><span id="team-security-count" class="side-count" hidden></span></button>
+          <button id="team-devcheck-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM8 20h8M9 10.5l2 2 4-4"/></svg><span>Dev server check</span></button>
+          <button id="team-usage-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-8M10 19V5M15 19v-6M20 19V9"/></svg><span>Usage and cost</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="connect">
+        <h2 class="side-group-title"><button id="side-head-connect" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-connect"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Connect</span><span class="side-group-count" data-count-for="connect" hidden></span></button></h2>
+        <div id="side-grp-connect" class="side-group-body" role="group" aria-labelledby="side-head-connect">
+          <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-phone-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"/></svg><span>Phone &amp; push</span><span id="team-phone-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-voice-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span><span id="team-voice-dot" class="side-count gw-live" hidden>listening</span></button>
+          <button id="team-telemetry-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>Telemetry</span></button>
+          <button id="team-deskext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 9h16M12 12v5M9.5 14.5h5"/></svg><span>Desktop extensions</span></button>
+          <button id="team-ccplugins-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></svg><span>Claude Code plugins</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="settings">
+        <h2 class="side-group-title"><button id="side-head-settings" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-settings"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Knowledge & settings</span><span class="side-group-count" data-count-for="settings" hidden></span></button></h2>
+        <div id="side-grp-settings" class="side-group-body" role="group" aria-labelledby="side-head-settings">
+          <button id="team-memory-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 4 3 3 0 0 0 5 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 4 3 3 0 0 1-5 1"/></svg><span>Memory</span></button>
+          <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
+          <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Saved prompts</span></button>
+          <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
+          <button id="team-import-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg><span>Import from other agents</span></button>
+          <button id="team-repomap-open" type="button" class="side-item" title="Put a ranked map of this repository into the selected session’s message box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14"/></svg><span>Insert repo map</span></button>
+          <button id="team-export-open" type="button" class="side-item" aria-haspopup="dialog" title="Export conversations as JSONL (OpenAI chat or ShareGPT format)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19h14"/></svg><span>Export for training</span></button>
+          <button id="team-keys-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/></svg><span>Keyboard shortcuts</span><kbd class="side-kbd">Ctrl /</kbd></button>
+        </div>
+      </section>
       <section class="side-section" aria-labelledby="team-sessions-heading">
         <h2 id="team-sessions-heading" class="side-label">Sessions</h2>
         <div id="team-tabs" role="tablist" aria-orientation="vertical" aria-label="Live sessions"></div>
@@ -90,6 +137,7 @@
     </div>
     <div class="team-main">
       <p id="team-error" role="alert" hidden></p>
+      <div id="team-toast" class="team-toast" role="status" aria-live="polite" hidden><span id="team-toast-text"></span><button id="team-toast-action" type="button" class="subtle" hidden></button><button id="team-toast-close" type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div id="team-panels"></div>
       <div id="team-empty" class="team-empty">
         <span class="empty-mark" aria-hidden="true">O</span>
@@ -783,6 +831,30 @@
       <button id="team-worktree-close" type="button">Close</button>
       <button id="team-worktree-merge" type="button" class="accent">Merge</button>
     </div>
+  </dialog>
+  <dialog id="team-alerts" class="wide-dialog" aria-labelledby="team-alerts-title">
+    <h2 id="team-alerts-title">Alerts</h2>
+    <p class="dialog-help">What Overkill’s daemon noticed while you were away: behaviour-monitor findings, honesty probes, drift, finished tasks and safety-hook verdicts. Acknowledge an alert to clear it.</p>
+    <div class="mem-bar"><label class="gw-bool"><input id="team-alerts-all" type="checkbox"> Show acknowledged too</label><span class="spacer"></span><button id="team-alerts-refresh" type="button" class="subtle">Refresh</button><button id="team-alerts-ackall" type="button">Acknowledge all</button></div>
+    <p id="team-alerts-status" class="dialog-help" role="status"></p>
+    <ul id="team-alerts-list" class="mem-list alert-list"></ul>
+    <p id="team-alerts-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-alerts-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-worktrees" class="wide-dialog" aria-labelledby="team-worktrees-title">
+    <h2 id="team-worktrees-title">Worktrees</h2>
+    <p class="dialog-help">Every Git worktree agents work in: Overkill sub-agents (<code>delegate --isolate</code>) in this workspace, and this app’s own sessions started in a worktree.</p>
+    <section class="ext-group"><h3>Sub-agent worktrees</h3><div id="team-worktrees-agents"></div>
+      <div class="mem-bar"><label class="gw-bool"><input id="team-worktrees-force" type="checkbox"> Force (drop uncommitted changes)</label><span class="spacer"></span><button id="team-worktrees-prune" type="button">Prune all</button></div>
+      <pre id="team-worktrees-out" class="mem-raw" hidden></pre></section>
+    <section class="ext-group"><h3>Session worktrees</h3><div id="team-worktrees-desktop"></div></section>
+    <p id="team-worktrees-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="team-worktrees-refresh" type="button" class="subtle">Refresh</button><span class="spacer"></span><button id="team-worktrees-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-export" aria-labelledby="team-export-title">
+    <h2 id="team-export-title">Export conversations for training</h2>
+    <p class="dialog-help">Every saved Claude Code and Codex conversation in this workspace, as JSON Lines. Text that looks like a key is replaced with [REDACTED].</p>
+    <div class="dialog-actions"><button id="team-export-cancel" type="button">Cancel</button><span class="spacer"></span><button id="team-export-sharegpt" type="button">ShareGPT format</button><button id="team-export-openai" type="button" class="accent">OpenAI chat format</button></div>
   </dialog>
   <dialog id="team-info" class="wide-dialog" aria-labelledby="team-info-title">
     <h2 id="team-info-title"></h2>
