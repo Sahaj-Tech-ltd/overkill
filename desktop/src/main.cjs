@@ -856,6 +856,22 @@ else {
       })();return stopOperation;
     });
     register('desktop:stop', id => backend.call('agent.abort', {session_id: sessionID(id)}));
+    // Team view extras (team-extras.cjs): routines, procedures, alerts,
+    // worktrees, auto-memory, config-home switch, ACP, doctor backup, share.
+    {
+      const {createTeamExtras} = require('./team-extras.cjs');
+      const teamExtras = createTeamExtras({
+        executable: hub.overkillExecutable, workspace: () => workspace, chatHome: path.join(home, 'backend'), teamHome: overkillHome(), hub,
+        tools: (name, args) => toolsPool.get(workspace).call(name, args),
+        copy: text => clipboard.writeText(text), openPath: dir => shell.openPath(dir),
+        pickFile: async options => { const r = await dialog.showOpenDialog(window, {...options, properties: ['openFile']}); return r.canceled ? '' : r.filePaths[0] || ''; },
+      });
+      for (const [name, fn] of Object.entries(teamExtras.calls)) register(`desktop:teamx:${name}`, fn);
+      register('desktop:teamx:whatsappPair', () => gateways.pairWhatsApp());
+      register('desktop:teamx:whatsappPairStop', () => gateways.stopPairing());
+      register('desktop:teamx:focusWindow', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } return {focused: true}; });
+      app.on('before-quit', () => { try { teamExtras.acp.stop(); } catch {} });
+    }
     Menu.setApplicationMenu(Menu.buildFromTemplate([{label: 'Overkill', submenu: [{role: 'about'}, {type: 'separator'}, {role: 'quit'}]}, {label: 'Edit', submenu: [{role: 'undo'}, {role: 'redo'}, {type: 'separator'}, {role: 'cut'}, {role: 'copy'}, {role: 'paste'}, {role: 'selectAll'}]}, {label: 'Window', submenu: [{role: 'minimize'}, {role: 'zoom'}]}]));
     makeWindow();
     busy = true;
