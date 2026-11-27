@@ -34,7 +34,7 @@ type ToolResult struct {
 }
 
 func (a *Agent) step(ctx context.Context) (*StepResult, error) {
-	prov := a.provider
+	prov := a.currentProvider()
 	if prov == nil {
 		return nil, fmt.Errorf("agent: provider not configured (Config.Provider was nil)")
 	}
@@ -329,12 +329,17 @@ func (a *Agent) checkToolApproval(toolName, args string) bool {
 	if a.PrivilegeMode() == security.ModeReader {
 		return true
 	}
+	// A call the safety profile refuses outright is not worth a prompt; the
+	// pre-execution scan refuses it with the profile's reason.
+	if blocked, _ := a.policyBlocks(toolName, args); blocked {
+		return true
+	}
 	risk := classifyToolRisk(toolName, args)
 	if risk == "low" {
 		a.mu.RLock()
 		requiresApproval := a.autoMode != nil && a.autoMode.IsSafe()
 		a.mu.RUnlock()
-		if !requiresApproval {
+		if !requiresApproval && !a.PolicyRequiresApproval(toolName, args, risk) {
 			return true
 		}
 	}
@@ -399,6 +404,9 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 	if a.toolRegistry == nil {
 		return nil, fmt.Errorf("no tool registry configured")
 	}
+	if blocked, reason := a.policyBlocks(name, string(input)); blocked {
+		return nil, fmt.Errorf("%w: %s", security.ErrWriteDenied, reason)
+	}
 	if security.IsWriteLikeTool(name, input) {
 		if a.configuredReadonly.Load() {
 			return nil, fmt.Errorf("%w: configured security.autonomy_level=readonly blocks tool %s", security.ErrWriteDenied, name)
@@ -424,7 +432,7 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 
 	// Tools assembled before the session provider exists (pipeline_run)
 	// run their model calls on this agent's provider and current model.
-	ctx = pipeline.WithProvider(ctx, a.provider, a.Model())
+	ctx = pipeline.WithProvider(ctx, a.currentProvider(), a.Model())
 	output, err := t.Execute(ctx, input)
 	if err != nil {
 		return nil, fmt.Errorf("tool %q execution failed: %w", name, err)

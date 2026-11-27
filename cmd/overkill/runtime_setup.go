@@ -409,10 +409,12 @@ func (r *runtimeServices) APIConfig(store session.Store) api.ServerConfig {
 		}
 	}
 	var goalReader func(context.Context, string) (*agent.Goal, error)
+	var goalControls api.GoalController
 	if r.Goals != nil {
 		goalReader = r.Goals.Get
+		goalControls = r.Goals
 	}
-	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
+	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, GoalControls: goalControls, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
 		return plan.NewStore(filepath.Join(r.home, "plans"), id).Load()
 	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus}
 }

@@ -293,7 +293,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				return
 			}
 
-			prov := a.provider
+			prov := a.currentProvider()
 			if prov == nil {
 				sendStreamEvent(ctx, out, StreamEvent{Type: EventError, Error: fmt.Errorf("agent: provider not configured (Config.Provider was nil)")})
 				return

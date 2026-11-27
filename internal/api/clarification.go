@@ -29,8 +29,9 @@ var approvalChoices = []string{"Allow once", "Allow for the rest of this chat", 
 func (s *Server) wireApprovalFunc(a *agent.Agent, sessionID string) {
 	a.SetApprovalFunc(func(toolName, args, risk string) agent.Approval {
 		// The default level (no /safe, /yolo or /auto) keeps running tools
-		// without prompts, as it always has for API clients.
-		if a.AutoMode() == nil {
+		// without prompts, as it always has for API clients, unless the
+		// session's safety profile (user.yaml) requires a decision.
+		if a.AutoMode() == nil && !a.PolicyRequiresApproval(toolName, args, risk) {
 			return agent.Approval{Allow: true}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), approvalTimeout)
