@@ -348,6 +348,11 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 		register(NewWorktreeListTool(deps.CWD))
 		register(NewWorktreeAddTool(deps.CWD))
 		register(NewWorktreeRemoveTool(deps.CWD))
+		register(NewGitHistoryTool(deps.CWD))
+		register(NewGitBlameTool(deps.CWD))
+		register(NewGitShowCommitTool(deps.CWD))
+		register(NewGitBranchSummaryTool(deps.CWD))
+		register(NewPRInboxTool())
 	}
 
 	// Spider Test tools removed — TestAgentRunner never implemented, dead code.
