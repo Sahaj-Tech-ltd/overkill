@@ -20,15 +20,46 @@ var worktreeCmd = &cobra.Command{
 	Aliases: []string{"wt"},
 }
 
-// workManager constructs a Manager rooted at the current working
-// directory. We deliberately don't require a config file — worktree
-// state lives entirely in the repo and on disk.
+var (
+	worktreeJSON      bool
+	worktreeWorkspace string
+)
+
+// worktreeView is the JSON shape of one sub-agent worktree.
+type worktreeView struct {
+	TaskID    string    `json:"task_id"`
+	Path      string    `json:"path"`
+	Branch    string    `json:"branch"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	Reclaimed bool      `json:"reclaimed"`
+}
+
+func viewWorktrees(trees []*worktree.ManagedTree) []worktreeView {
+	out := make([]worktreeView, 0, len(trees))
+	for _, t := range trees {
+		out = append(out, worktreeView{TaskID: t.TaskID, Path: t.Path, Branch: t.Branch, CreatedAt: t.CreatedAt, Reclaimed: t.CreatedAt.IsZero()})
+	}
+	return out
+}
+
+// workManager constructs a Manager for the repository that contains
+// --workspace (default: the current directory). Sub-agents allocate under
+// the checkout root, so a subdirectory resolves to its repo root. Worktree
+// state lives entirely in the repo and on disk; no config is needed.
 func workManager() (*worktree.Manager, error) {
-	wd, err := os.Getwd()
+	dir := worktreeWorkspace
+	if dir == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		dir = wd
+	}
+	root, err := worktree.RepoRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	return worktree.NewManager(wd, ""), nil
+	return worktree.NewManager(root, ""), nil
 }
 
 var worktreeListCmd = &cobra.Command{
@@ -45,6 +76,9 @@ var worktreeListCmd = &cobra.Command{
 			return err
 		}
 		trees := m.List()
+		if worktreeJSON {
+			return printJSONIndented(cmd.OutOrStdout(), viewWorktrees(trees))
+		}
 		if len(trees) == 0 {
 			fmt.Printf("%sno active worktrees%s\n", colorDim, colorReset)
 			return nil
@@ -82,6 +116,9 @@ var worktreeReleaseCmd = &cobra.Command{
 		}); err != nil {
 			return err
 		}
+		if worktreeJSON {
+			return printJSONIndented(cmd.OutOrStdout(), map[string]any{"released": []string{args[0]}, "failed": map[string]string{}})
+		}
 		fmt.Printf("%s✓ released %s%s\n", colorGreen, args[0], colorReset)
 		return nil
 	},
@@ -101,22 +138,33 @@ var worktreePruneCmd = &cobra.Command{
 			return err
 		}
 		trees := m.List()
-		if len(trees) == 0 {
-			fmt.Printf("%snothing to prune%s\n", colorDim, colorReset)
-			return nil
-		}
+		released, failed := []string{}, map[string]string{}
 		for _, t := range trees {
 			if err := m.Release(t.TaskID, worktree.ReleaseOptions{Force: force, DeleteBranch: deleteBranch}); err != nil {
-				fmt.Fprintf(os.Stderr, "release %s: %v\n", t.TaskID, err)
+				failed[t.TaskID] = err.Error()
+				if !worktreeJSON {
+					fmt.Fprintf(os.Stderr, "release %s: %v\n", t.TaskID, err)
+				}
 				continue
 			}
-			fmt.Printf("%s✓ released %s%s\n", colorGreen, t.TaskID, colorReset)
+			released = append(released, t.TaskID)
+			if !worktreeJSON {
+				fmt.Printf("%s✓ released %s%s\n", colorGreen, t.TaskID, colorReset)
+			}
+		}
+		if worktreeJSON {
+			return printJSONIndented(cmd.OutOrStdout(), map[string]any{"released": released, "failed": failed})
+		}
+		if len(trees) == 0 {
+			fmt.Printf("%snothing to prune%s\n", colorDim, colorReset)
 		}
 		return nil
 	},
 }
 
 func init() {
+	worktreeCmd.PersistentFlags().BoolVar(&worktreeJSON, "json", false, "print JSON")
+	worktreeCmd.PersistentFlags().StringVar(&worktreeWorkspace, "workspace", "", "any directory inside the repository (default: current directory)")
 	worktreeCmd.AddCommand(worktreeListCmd)
 	worktreeCmd.AddCommand(worktreeReleaseCmd)
 	worktreeCmd.AddCommand(worktreePruneCmd)

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automation"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/daemon"
 
 	_ "github.com/lib/pq"
 )
@@ -23,6 +24,37 @@ import (
 var routineCmd = &cobra.Command{
 	Use:   "routine",
 	Short: "Manage automation routines (event → action with cooldown)",
+}
+
+var routineJSON bool
+
+// routineView is the JSON shape of a routine (cooldown as text and seconds).
+type routineView struct {
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Trigger         string    `json:"trigger"`
+	Action          string    `json:"action"`
+	Cooldown        string    `json:"cooldown"`
+	CooldownSeconds float64   `json:"cooldown_seconds"`
+	Enabled         bool      `json:"enabled"`
+	LastFired       time.Time `json:"last_fired,omitempty"`
+	FireCount       int       `json:"fire_count"`
+}
+
+func viewRoutine(r *automation.Routine) routineView {
+	return routineView{ID: r.ID, Name: r.Name, Trigger: r.Trigger, Action: r.Action, Cooldown: r.Cooldown.String(), CooldownSeconds: r.Cooldown.Seconds(), Enabled: r.Enabled, LastFired: r.LastFired, FireCount: r.FireCount}
+}
+
+// notifyDaemonRoutineToggle updates the running daemon's in-memory engine so
+// enable/disable takes effect without a restart. Best effort: no daemon, or
+// a daemon that does not know the routine yet, is fine.
+func notifyDaemonRoutineToggle(id string, enabled bool) bool {
+	path, err := daemon.SocketPath()
+	if err != nil {
+		return false
+	}
+	_, err = daemon.NewClient(path).WithTimeout(time.Second).Call("routine.toggle", map[string]any{"id": id, "enabled": enabled})
+	return err == nil
 }
 
 // openRoutineStore opens Postgres and returns a routine store.
@@ -59,6 +91,13 @@ var routineListCmd = &cobra.Command{
 		rs, err := store.Load()
 		if err != nil {
 			return err
+		}
+		if routineJSON {
+			views := make([]routineView, 0, len(rs))
+			for _, r := range rs {
+				views = append(views, viewRoutine(r))
+			}
+			return printJSONIndented(cmd.OutOrStdout(), views)
 		}
 		if len(rs) == 0 {
 			fmt.Printf("%sno routines registered%s\n", colorDim, colorReset)
@@ -136,6 +175,9 @@ Examples:
 		if err := store.Save(r); err != nil {
 			return err
 		}
+		if routineJSON {
+			return printJSONIndented(cmd.OutOrStdout(), map[string]any{"routine": viewRoutine(r), "daemon_restart_needed": true})
+		}
 		fmt.Printf("%s✓ routine %s registered (%s → %s, cooldown %s)%s\n",
 			colorGreen, r.ID, r.Trigger, r.Action, r.Cooldown, colorReset)
 		fmt.Printf("%sRestart the daemon for it to pick up the new routine: overkill daemon stop && overkill daemon start%s\n",
@@ -157,6 +199,9 @@ var routineRmCmd = &cobra.Command{
 		defer db.Close()
 		if err := store.Delete(args[0]); err != nil {
 			return err
+		}
+		if routineJSON {
+			return printJSONIndented(cmd.OutOrStdout(), map[string]any{"deleted": args[0], "daemon_restart_needed": true})
 		}
 		fmt.Printf("%s✓ routine %s deleted%s\n", colorGreen, args[0], colorReset)
 		return nil
@@ -202,6 +247,10 @@ func toggleRoutine(enabled bool) func(cmd *cobra.Command, args []string) error {
 		if err := store.Save(found); err != nil {
 			return err
 		}
+		live := notifyDaemonRoutineToggle(found.ID, enabled)
+		if routineJSON {
+			return printJSONIndented(cmd.OutOrStdout(), map[string]any{"routine": viewRoutine(found), "daemon_updated": live})
+		}
 		state := "enabled"
 		if !enabled {
 			state = "disabled"
@@ -212,6 +261,7 @@ func toggleRoutine(enabled bool) func(cmd *cobra.Command, args []string) error {
 }
 
 func init() {
+	routineCmd.PersistentFlags().BoolVar(&routineJSON, "json", false, "print JSON")
 	routineCmd.AddCommand(routineListCmd)
 	routineCmd.AddCommand(routineAddCmd)
 	routineCmd.AddCommand(routineRmCmd)
