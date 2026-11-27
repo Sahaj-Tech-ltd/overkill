@@ -79,6 +79,7 @@ func (s *Server) handleAgentSend(ctx context.Context, params []byte) (interface{
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
+	s.observeTurnInput(sessionID, p.Message)
 	result, err := a.Run(runCtx, p.Message)
 	persistErr := s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	if err != nil {
@@ -394,6 +395,7 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 			"threshold": s.cfg.Compaction.HardTriggerPercent,
 		}
 	}
+	s.addExclusivesConfig(result)
 	return result
 }
 
@@ -436,6 +438,9 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	// leaves the whole patch unapplied.
 	typed, rpcErr := s.validateTypedConfigPatch(p.Patch)
 	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	if rpcErr := s.applyExclusivesConfigPatch(p.Patch); rpcErr != nil {
 		return nil, rpcErr
 	}
 
@@ -1589,6 +1594,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		a.SetRewriter(rw)
 	}
 
+	s.attachExclusives(a, sessionID, hookRegistry)
 	if runtime != nil && runtime.ConfigureAgent != nil {
 		runtime.ConfigureAgent(a, prov)
 	}

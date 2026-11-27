@@ -153,6 +153,8 @@ type Server struct {
 	// "localhost:0" when empty (OS-chosen port), which is what the TUI uses.
 	listenAddr string
 
+	fun funState // personality runtime and exclusives wiring (fun_rpc.go)
+
 	// tasksStore powers the todo.* RPC endpoints (§8.3). Optional.
 	tasksStore TaskStore
 
@@ -578,6 +580,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "memo.phrase":
 		result, rpcErr := s.handleMemoPhrase(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "fun.fact", "fun.quote", "personality.status", "exclusives.status":
+		resp.Result, resp.Error = s.handleFunRPC(ctx, req.Method, req.Params)
 	case "memo.learn":
 		result, rpcErr := s.handleMemoLearn(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -658,6 +662,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.observeTurnInput(sessionID, r.URL.Query().Get("message"))
 	events, err := a.Stream(ctx, r.URL.Query().Get("message"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -757,6 +762,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.observeTurnInput(sessionID, message)
 	events, err := a.Stream(ctx, message)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
