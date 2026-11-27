@@ -121,13 +121,37 @@ test('Exclusives switches persist with the settings and land in their config.tom
   assert.match(toml, /\n\[security\.ouroboros\]\nenabled = false\n$/);
   for (const table of ['agent', 'personality', 'security']) assert.equal((toml.match(new RegExp(`^\\[${table}\\]$`, 'gm')) || []).length, 1, `one [${table}] table`);
   // A switch for a key configTOML already wrote replaces it rather than duplicating it.
-  const replaced = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {}, exclusives: {'compaction.strategy': false}}), home);
-  assert.equal((replaced.match(/^strategy = /gm) || []).length, 1);
-  assert.match(replaced, /\[compaction\]\nstrategy = false/);
+  const replaced = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {}, exclusives: {'rewriter.llm_rewrite': true}}), home);
+  assert.equal((replaced.match(/^llm_rewrite = /gm) || []).length, 1);
+  assert.match(replaced, /\[rewriter\]\nenabled = false\nstrip_sycophancy = false\nanti_pattern_guard = false\nllm_rewrite = true/);
   // Without behaviour settings the new table is appended on its own.
   assert.match(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'personality.cooking': true}}), home), /\n\[personality\]\ncooking = true\n$/);
   for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.sandbox_enabled', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
   assert.throws(() => validateExclusives({'personality.cooking': 'yes'}), /on or off/);
   assert.throws(() => validateSettings({provider: 'openai', model: 'main', exclusives: {'x"\n[security]': true}}), /switch name/);
   await assert.rejects(store.setExclusive('personality.cooking', 1), /on or off/);
+});
+
+test('personality and compaction switches map to their settings; feature flags stay out of config.toml', async t => {
+  const {exclusiveSwitches} = require('../src/settings.cjs');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'overkill-exclusive-map-')); t.after(() => fs.rm(home, {recursive: true, force: true}));
+  const store = new SettingsStore(home, encryption);
+  await store.save({provider: 'openai', model: 'main', apiKey: 'fixture-key', behaviour: {personality: 'witty', compaction: 'lcm'}});
+  assert.deepEqual(await store.setExclusive('personality.level', false), {key: 'personality.level', value: 'off'});
+  assert.deepEqual(await store.setExclusive('personality.level', true), {key: 'personality.level', value: 'subtle'});
+  await store.save({provider: 'openai', model: 'main', behaviour: {personality: 'full', compaction: 'lcm'}});
+  assert.deepEqual(await store.setExclusive('personality.level', true), {key: 'personality.level', value: 'full'}, 'an on level is kept');
+  assert.deepEqual(await store.setExclusive('compaction.strategy', true), {key: 'compaction.strategy', value: 'seahorse'});
+  assert.deepEqual(await store.setExclusive('compaction.strategy', false), {key: 'compaction.strategy', value: 'auto'});
+  await store.setExclusive('ouroboros.enabled', false);
+  await assert.rejects(store.setExclusive('features.speculation', true), /saved by the backend/);
+  const saved = await store.read();
+  assert.equal(saved.behaviour.personality, 'full'); assert.equal(saved.behaviour.compaction, 'auto');
+  assert.deepEqual(saved.exclusives, {'ouroboros.enabled': false});
+  assert.deepEqual(exclusiveSwitches(await store.publicSettings()), {'ouroboros.enabled': false, 'rewriter.enabled': false, 'auto_memory.enabled': false, 'agent.instructions.enabled': false, 'personality.level': true, 'compaction.strategy': false});
+  assert.deepEqual(exclusiveSwitches(null), {});
+  const toml = configTOML(saved, home);
+  assert.match(toml, /level = "full"/); assert.match(toml, /strategy = "auto"/);
+  assert.match(toml, /ouroboros.\nenabled = false\n$/);
+  assert.doesNotMatch(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'features.speculation': true}}), home), /features/);
 });

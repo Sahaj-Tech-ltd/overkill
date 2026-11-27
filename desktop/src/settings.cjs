@@ -39,7 +39,16 @@ const EXCLUSIVE_KEY = /^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$/;
 const EXCLUSIVE_FORBIDDEN = new Set(['providers', 'session', 'version']);
 // Keys that already have a desktop setting: a switch changes that setting, so
 // the Settings dialog and the Exclusives panel never disagree.
-const EXCLUSIVE_MANAGED = Object.freeze({'rewriter.enabled': ['behaviour', 'rewriter'], 'auto_memory.enabled': ['behaviour', 'autoMemory'], 'agent.instructions.enabled': ['settings', 'workspaceInstructions']});
+// personality.level and compaction.strategy are not booleans: the switch maps
+// to a level (off, or the saved level / subtle) and a strategy (seahorse / auto).
+const EXCLUSIVE_MANAGED = Object.freeze({'rewriter.enabled': ['behaviour', 'rewriter'], 'auto_memory.enabled': ['behaviour', 'autoMemory'], 'agent.instructions.enabled': ['settings', 'workspaceInstructions'], 'personality.level': ['behaviour', 'personality'], 'compaction.strategy': ['behaviour', 'compaction']});
+const SWITCH_VALUE = Object.freeze({
+  personality: (on, current) => (on ? (current && current !== 'off' ? current : 'subtle') : 'off'),
+  compaction: (on, current) => (on ? 'seahorse' : current && current !== 'seahorse' ? current : 'auto'),
+});
+const SWITCH_READ = Object.freeze({personality: value => value !== 'off', compaction: value => value === 'seahorse'});
+// features.<flag> lives in the backend's features.toml (config.update), not in config.toml.
+const isFeatureKey = key => typeof key === 'string' && key.startsWith('features.');
 function validExclusiveKey(key) {
   return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && !['security.sandbox_enabled', 'security.autonomy_level'].includes(key);
 }
@@ -51,7 +60,7 @@ function validateExclusives(input) {
   for (const [key, value] of entries) {
     if (!validExclusiveKey(key)) throw new Error('Invalid exclusive switch name.');
     if (typeof value !== 'boolean') throw new Error('Exclusive switches must be on or off.');
-    if (!Object.hasOwn(EXCLUSIVE_MANAGED, key)) out[key] = value;
+    if (!Object.hasOwn(EXCLUSIVE_MANAGED, key) && !isFeatureKey(key)) out[key] = value;
   }
   return out;
 }
@@ -152,13 +161,18 @@ class SettingsStore {
       const doc = await this.document();
       if (!doc) throw new Error('Connect a provider first. Exclusive switches are saved with your provider settings.');
       const settings = {...doc.settings};
+      if (isFeatureKey(key)) throw new Error('Feature flags are saved by the backend, not in the desktop settings.');
       const managed = EXCLUSIVE_MANAGED[key];
-      if (managed?.[0] === 'behaviour') settings.behaviour = validateBehaviour({...(settings.behaviour || {}), [managed[1]]: value});
-      else if (managed) settings[managed[1]] = value;
+      let stored = value;
+      if (managed?.[0] === 'behaviour') {
+        const field = managed[1], current = settings.behaviour?.[field];
+        stored = SWITCH_VALUE[field] ? SWITCH_VALUE[field](value, current) : value;
+        settings.behaviour = validateBehaviour({...(settings.behaviour || {}), [field]: stored});
+      } else if (managed) settings[managed[1]] = value;
       else settings.exclusives = validateExclusives({...(settings.exclusives || {}), [key]: value});
       doc.settings = validateSettings(settings);
       await atomicWrite(this.file, JSON.stringify(doc));
-      return {key, value};
+      return {key, value: stored};
     });
   }
   async publicSettings() { const doc = await this.document(); return doc && {...validateSettings(doc.settings), hasKey: !!doc.credential}; }
@@ -210,4 +224,15 @@ function userYAML(settings) {
   if (!settings?.behaviour) return null;
   return `schema_version: 1\nprofile: ${validateBehaviour(settings.behaviour).safetyProfile}\n`;
 }
-module.exports = {SettingsStore, validateSettings, validateBehaviour, validateExclusives, validExclusiveKey, EXCLUSIVE_MANAGED, atomicWrite, configTOML, userYAML, THINKING, PERSONALITY, COMPACTION, SAFETY_PROFILES, BEHAVIOUR_DEFAULTS};
+// What each Exclusives switch is set to in these settings, as on/off.
+function exclusiveSwitches(settings) {
+  if (!settings) return {};
+  const out = {...(settings.exclusives || {})};
+  for (const [key, [where, field]] of Object.entries(EXCLUSIVE_MANAGED)) {
+    const value = where === 'settings' ? settings[field] : settings.behaviour?.[field];
+    if (value === undefined) continue;
+    out[key] = SWITCH_READ[field] ? SWITCH_READ[field](value) : value === true;
+  }
+  return out;
+}
+module.exports = {exclusiveSwitches, isFeatureKey, SettingsStore, validateSettings, validateBehaviour, validateExclusives, validExclusiveKey, EXCLUSIVE_MANAGED, atomicWrite, configTOML, userYAML, THINKING, PERSONALITY, COMPACTION, SAFETY_PROFILES, BEHAVIOUR_DEFAULTS};

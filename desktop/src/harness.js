@@ -4,7 +4,7 @@
  // the welcome screen, the Fun page (DOOM, fun facts, movie quotes, cooking
  // mode, milestones) and the Exclusives page. Text from the backend is only
  // ever set with textContent.
- function create({api,document,window:win=root,core=root.overkillHarnessCore,getState=()=>({}),timers={}}){
+ function create({api,document,window:win=root,core=root.overkillHarnessCore,getState=()=>({}),refreshSettings=async()=>{},timers={}}){
   const $=id=>document.getElementById(id);
   const setTimer=timers.setInterval||((fn,ms)=>setInterval(fn,ms)),clearTimer=timers.clearInterval||(id=>clearInterval(id));
   const later=timers.setTimeout||((fn,ms)=>setTimeout(fn,ms)),cancel=timers.clearTimeout||(id=>clearTimeout(id));
@@ -138,10 +138,32 @@
   for(const id of Object.values(pages))$(id)?.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector?.('dialog[open]')){event.preventDefault();show('chat');}});
 
   // ----------------------------------------------------------------- DOOM --
+  // The backend serves /doom, but its page needs the js-dos player, which is
+  // not bundled yet. DOOM stays off until exclusives.status reports
+  // personality.doom as anything but unavailable.
+  const DOOM_MISSING='Needs the js-dos player, which isn’t bundled yet.';
+  async function doomCheck(){
+   if(!state().ready)return {ok:false,message:'DOOM is served by the local backend. Connect a provider first.'};
+   try{
+    const result=await chat.exclusives();
+    const item=result?.available?result.items.find(entry=>entry.id==='personality.doom'):null;
+    if(!item)return {ok:false,message:`${DOOM_MISSING} This backend doesn’t report it yet.`};
+    if(item.state==='unavailable')return {ok:false,message:DOOM_MISSING,reason:item.reason};
+    return {ok:true};
+   }catch(error){return {ok:false,message:clean(error)};}
+  }
+  function paintDoom(check){
+   const play=$('fun-doom-play'),status=$('fun-doom-status');
+   if(play)play.disabled=!check.ok;
+   if(status){status.textContent=check.ok?'':check.message;status.title=check.reason||'';}
+   $('fun-doom-card')?.setAttribute('data-available',String(check.ok));
+  }
   async function openDoom(){
+   const check=await doomCheck();
+   if(!check.ok){if(view!=='fun')show('fun');paintDoom(check);return false;}
    const status=$('fun-doom-status');
    try{await chat.openDoom();if(status)status.textContent='DOOM is open in its own window.';return true;}
-   catch(error){const message=clean(error);if(status)status.textContent=message;else win?.console?.warn?.(message);if(view!=='fun')show('fun');if($('fun-doom-status'))$('fun-doom-status').textContent=message;return false;}
+   catch(error){if(view!=='fun')show('fun');if($('fun-doom-status'))$('fun-doom-status').textContent=clean(error);return false;}
   }
   $('fun-doom-play')?.addEventListener('click',()=>void openDoom());
   // /doom in the composer: handled here, never sent to the agent.
@@ -193,12 +215,9 @@
    }
   }
   async function refreshFun(){
-   const s=state();
-   const play=$('fun-doom-play');if(play)play.disabled=!s.ready;
-   const doomStatus=$('fun-doom-status');if(doomStatus&&!s.ready)doomStatus.textContent='DOOM is served by the local backend. Connect a provider first.';
-   else if(doomStatus&&doomStatus.textContent.startsWith('DOOM is served'))doomStatus.textContent='';
+   const play=$('fun-doom-play');if(play)play.disabled=true;
    if($('fun-level'))$('fun-level').textContent=`Personality: ${level()}`;
-   await Promise.all([renderFact(),renderQuote(),(async()=>renderPersonality(await loadPersonality()))()]);
+   await Promise.all([doomCheck().then(paintDoom),renderFact(),renderQuote(),(async()=>renderPersonality(await loadPersonality()))()]);
    if($('fun-level'))$('fun-level').textContent=`Personality: ${level()}`;
   }
   $('fun-fact-next')?.addEventListener('click',()=>void renderFact());
@@ -239,10 +258,12 @@
   }
   function row(item){
    const note=rowNotes.get(item.config_key||item.id);
+   const sharing=item.config_key?exclusives.items.filter(other=>other!==item&&other.config_key===item.config_key).length:0;
    const pending=core.pendingReconnect(item,exclusives.saved);
    const main=el('div',{class:'ex-main'},el('span',{class:'ex-name',text:item.name}),
     item.reason?el('span',{class:'ex-reason',text:item.reason}):null,
     item.how?el('code',{class:'ex-how',text:item.how}):null,
+    sharing&&exclusives.live?el('span',{class:'ex-shared',text:`One switch (${item.config_key}) with ${sharing} other${sharing===1?'':'s'}`}):null,
     note||pending?el('span',{class:`ex-note${note?.error?' error':''}`,role:'status',text:note?.text||'Saved · applies on reconnect'}):null);
    const children=[main,el('span',{class:'ex-state','data-state':item.state,text:STATE_TEXT[item.state]||item.state})];
    if(item.config_key&&exclusives.live){
@@ -257,7 +278,9 @@
    try{
     const result=await chat.setExclusive({key:item.config_key,value});
     exclusives.saved={...exclusives.saved,[item.config_key]:value};
-    rowNotes.set(item.config_key,{text:result.live?'Saved · applied now':'Saved · applies on reconnect'});
+    rowNotes.set(item.config_key,{text:!result.saved?'Applied now':result.applies==='now'?'Saved · applied now':result.applies==='new chats'?'Saved · applies to new chats':'Saved · applies on reconnect'});
+    // A personality or compaction switch changes the desktop settings too.
+    if(result.saved)await refreshSettings();
     await refreshExclusives();
    }catch(error){input.checked=!value;rowNotes.set(item.config_key,{text:clean(error),error:true});paintExclusives();}
   }

@@ -55,13 +55,13 @@
         <p class="page-lede">The unserious corner. Shipped on purpose.</p>
       </header>
       <div class="fun-grid">
-        <section class="fun-card fun-doom" aria-labelledby="fun-doom-title">
+        <section id="fun-doom-card" class="fun-card fun-doom" aria-labelledby="fun-doom-title" data-available="false">
           <div class="doom-screen" aria-hidden="true"><span>DOOM</span></div>
           <div class="fun-card-body">
             <h2 id="fun-doom-title">DOOM <span class="fun-year">1993 · shareware</span></h2>
-            <p class="fun-meta">Runs in js-dos inside its own sandboxed window. Type <kbd>/doom</kbd> in any chat to launch it from there.</p>
+            <p class="fun-meta">Shareware DOOM in js-dos, in its own sandboxed window. Type <kbd>/doom</kbd> in any chat to launch it from there.</p>
             <p class="doom-keys"><kbd>WASD</kbd> move <kbd>←→</kbd> turn <kbd>Space</kbd> fire <kbd>E</kbd> use <kbd>1–7</kbd> weapons <kbd>Shift</kbd> run <kbd>Esc</kbd> menu</p>
-            <div class="fun-actions"><button id="fun-doom-play" type="button" class="primary">Play DOOM</button><span id="fun-doom-status" class="fun-meta" role="status"></span></div>
+            <div class="fun-actions"><button id="fun-doom-play" type="button" class="primary" disabled>Play DOOM</button><span id="fun-doom-status" class="fun-meta" role="status"></span></div>
           </div>
         </section>
         <section class="fun-card" aria-labelledby="fun-fact-title">

@@ -106,6 +106,7 @@ test('welcome screen follows the connection; Memo line shows phrases while a tur
     funQuote: async () => ({available: true, line: 'Houston, we have a problem.', film: 'Apollo 13', year: 1995}),
     personality: async () => ({available: true, level: 'full', cooking: {active: false, count: 0}, milestones: [], fingerprint: null, style: null}),
     openDoom: async () => { calls.push(['doom']); return {opened: true}; },
+    exclusives: async () => ({available: true, saved: {}, items: [{id: 'personality.doom', section: 'Personality & Soul', name: 'DOOM', state: 'on'}]}),
   }};
   const harness = create({api, document, window: {}, core, getState: () => state, timers: noTimers});
   const transcript = document.byId.get('transcript');
@@ -203,13 +204,14 @@ test('Exclusives page: live rows with switches, saved notes, and a fallback on a
 test('Fun page: DOOM, facts, quotes, kitchen and milestones, each degrading on its own', async () => {
   const document = fakeDocument(IDS);
   document.byId.get('team-view').hidden = true;
-  let doomError = null;
+  let doomError = null, doomState = 'on';
   const api = {chat: {
     memo: async () => ({phrase: ''}),
     funFact: async () => ({available: false, missing: true}),
     funQuote: async () => ({available: true, line: 'I have a bad feeling about this.', film: 'Star Wars', year: 1977, category: 'dread'}),
     personality: async () => ({available: true, level: 'witty', language: 'en', cooking: {active: true, count: 2}, milestones: [{kind: 'first_success', at: '2026-11-26T10:00:00Z', note: 'Green tests'}], fingerprint: {family: 'claude', contextWindow: 200000}, style: {verbosity: 'low'}}),
     openDoom: async () => { if (doomError) throw new Error(doomError); return {opened: true}; },
+    exclusives: async () => ({available: true, saved: {}, items: [{id: 'personality.doom', section: 'Personality & Soul', name: 'DOOM', state: doomState, reason: 'the js-dos player is not embedded'}]}),
   }};
   let ready = true;
   const harness = create({api, document, window: {}, core, getState: () => ({ready, current: null, settings: {}}), timers: noTimers});
@@ -225,6 +227,12 @@ test('Fun page: DOOM, facts, quotes, kitchen and milestones, each degrading on i
   doomError = 'Error invoking remote method \'desktop:chat:openDoom\': Error: Connect a provider first. DOOM is served by the local backend.';
   document.byId.get('fun-doom-play').click(); await tick();
   assert.equal(document.byId.get('fun-doom-status').textContent, 'Connect a provider first. DOOM is served by the local backend.');
+  // The backend reports DOOM unavailable (no js-dos player): the button stays off, /doom opens nothing.
+  doomError = null; doomState = 'unavailable';
+  await harness.refreshFun();
+  assert.equal(document.byId.get('fun-doom-play').disabled, true);
+  assert.match(document.byId.get('fun-doom-status').textContent, /Needs the js-dos player/);
+  assert.equal(await harness.openDoom(), false);
   ready = false; await harness.refreshFun();
   assert.equal(document.byId.get('fun-doom-play').disabled, true);
   assert.match(document.byId.get('fun-quote').textContent, /Connect a provider/);

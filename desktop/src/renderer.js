@@ -13,7 +13,7 @@ const flowView = window.overkillFlows.create({api,document,getSession:()=>curren
 });
 // The Overkill harness: Memo's line, the welcome screen, Fun and Exclusives (harness.js).
 let backendStarting=true, workspaceFolder='';
-const harness=window.overkillHarness.create({api,document,window,getState:()=>({ready,starting:backendStarting,current,running:!!running,settings:chatSettings,workspace:workspaceFolder})});
+const harness=window.overkillHarness.create({api,document,window,getState:()=>({ready,starting:backendStarting,current,running:!!running,settings:chatSettings,workspace:workspaceFolder}),refreshSettings:async()=>applyState(await api.state())});
 window.overkillHarnessView=harness; // the team view's palette opens Fun and Exclusives through this
 let stoppingAll=false;
 let pendingSend=null;

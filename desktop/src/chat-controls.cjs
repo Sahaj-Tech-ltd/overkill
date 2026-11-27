@@ -38,10 +38,9 @@ function exclusiveItems(items, validKey) {
 }
 // {a:{b:value}} for config.update from "a.b".
 function nestedPatch(key, value) { return key.split('.').reduceRight((inner, part) => ({[part]: inner}), value); }
-function readPath(object, key) { return key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), object); }
 const needsNewerBackend = method => new Error(`This needs a newer backend (${method} is not available yet).`);
 
-function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, saveExclusive = null, savedExclusives = async () => ({}), validExclusiveKey = () => false}) {
+function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, saveExclusive = null, savedExclusives = async () => ({}), validExclusiveKey = () => false, managedExclusive = () => false}) {
   const ready = () => { if (!backend.credentials) throw new Error('The chat backend is not connected.'); };
   const idle = () => { if (backend.streams?.size) throw new Error('Stop the current response first.'); };
   const text = (value, what, max) => {
@@ -152,7 +151,9 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
       ready();
       const value = object(input), params = {};
       if (typeof value.action === 'string' && value.action) params.action = value.action.slice(0, 120);
-      else if (typeof value.input === 'string' && value.input) params.input = value.input.slice(0, 2000);
+      else if (typeof value.input === 'string' && value.input.trim()) params.input = value.input.slice(0, 2000);
+      // With neither, memo.phrase lists every phrase instead of picking one.
+      else params.action = 'thinking';
       const result = await backend.call('memo.phrase', params);
       return {phrase: short(result?.phrase, 300), category: short(result?.category, 60)};
     },
@@ -193,18 +194,34 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
       try { const result = await backend.call('exclusives.status', {}); return {available: true, items: exclusiveItems(result?.items, validExclusiveKey), saved}; }
       catch (error) { if (missingMethod(error)) return {available: false, items: [], saved}; throw error; }
     },
-    // Saves the switch into the desktop settings (written into config.toml on
-    // every start), then applies it live when config.update takes the key.
+    // An Exclusives switch. features.<flag> lives in the backend's features.toml,
+    // so config.update alone sets it (live). Everything else is saved in the
+    // desktop settings, which are written into config.toml on every start;
+    // config.update also applies it now where the backend can (personality
+    // level live, the rewriter for new chats, the rest on the next start).
+    // Keys the backend validates (Ouroboros needs a review provider and key)
+    // are checked by config.update first and not saved when it refuses.
     setExclusive: async input => {
       ready(); admit();
       const {key, value} = object(input);
       if (!validExclusiveKey(key)) throw new Error('This exclusive has no switch.');
       if (typeof value !== 'boolean') throw new Error('Switches are on or off.');
+      if (key.startsWith('features.')) {
+        await backend.call('config.update', {patch: nestedPatch(key, value)});
+        return {saved: false, live: true, applies: 'now', key, value};
+      }
       if (!saveExclusive) throw new Error('Exclusive switches cannot be saved here.');
-      await saveExclusive(key, value);
-      let live = false;
-      try { live = readPath(await backend.call('config.update', {patch: nestedPatch(key, value)}), key) === value; } catch {}
-      return {saved: true, live, key, value};
+      let applied = false;
+      if (!managedExclusive(key)) {
+        try { await backend.call('config.update', {patch: nestedPatch(key, value)}); applied = true; }
+        catch (error) { if (!missingMethod(error)) throw error; }
+        await saveExclusive(key, value);
+      } else {
+        const stored = await saveExclusive(key, value);
+        try { await backend.call('config.update', {patch: nestedPatch(key, stored?.value ?? value)}); applied = true; } catch {}
+      }
+      const applies = applied && key === 'personality.level' ? 'now' : applied && key === 'rewriter.enabled' ? 'new chats' : 'reconnect';
+      return {saved: true, live: applies === 'now', applies, key, value};
     },
   };
 }

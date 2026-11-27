@@ -9,7 +9,7 @@ const {validateCanvas} = require('./canvas.cjs');
 const {validateUsageReconciliation} = require('./usage-reconciliation-input.cjs');
 const {saveCanvasPNG}=require('./canvas-save.cjs');
 const {captureCanvasSnapshot,cancelCanvasSnapshots} = require('./canvas-snapshot.cjs');
-const {SettingsStore, validExclusiveKey} = require('./settings.cjs');
+const {SettingsStore, validExclusiveKey, exclusiveSwitches, EXCLUSIVE_MANAGED} = require('./settings.cjs');
 const {createDoomLauncher} = require('./doom-window.cjs');
 const {StopMarker,haltOwnedWork}=require('./stop-marker.cjs');
 const {validate: coordinationInput, methods: coordinationMethods} = require('./coordination.cjs');
@@ -861,7 +861,8 @@ else {
     // checkpoints) on RPCs the chat backend already serves.
     const {createChatCalls} = require('./chat-controls.cjs');
     const chatCalls = createChatCalls({backend, runOverkill, sessionID, admit: requireWorkAdmission, validExclusiveKey,
-      saveExclusive: (key, value) => settings.setExclusive(key, value), savedExclusives: async () => (await settings.publicSettings())?.exclusives || {}});
+      managedExclusive: key => Object.hasOwn(EXCLUSIVE_MANAGED, key),
+      saveExclusive: (key, value) => settings.setExclusive(key, value), savedExclusives: async () => exclusiveSwitches(await settings.publicSettings())});
     for (const [name, fn] of Object.entries(chatCalls)) register(`desktop:chat:${name}`, fn);
     // DOOM (Fun panel, /doom): its own sandboxed window on the backend's /doom page.
     doom = createDoomLauncher({BrowserWindow, session: electronSession, backend});

@@ -157,6 +157,8 @@ test('Memo, fun facts, quotes and personality read the backend and degrade when 
   assert.deepEqual(await calls.memo({action: 'fs_read'}), {phrase: 'tool:fs_read', category: 'contextual'});
   assert.deepEqual(backend.calls.at(-1), ['memo.phrase', {action: 'fs_read'}]);
   assert.deepEqual(await calls.memo({input: 'fix the bug'}), {phrase: 'input:fix the bug', category: 'contextual'});
+  await calls.memo({});
+  assert.deepEqual(backend.calls.at(-1), ['memo.phrase', {action: 'thinking'}], 'never the no-params form, which lists every phrase');
   assert.deepEqual(await calls.funFact({}), {available: true, fact: 'Grace Hopper taped a moth into the log book.', category: 'history'});
   await assert.rejects(calls.funFact({category: '<script>'}), /category/);
   assert.deepEqual(await calls.funQuote({situation: 'success'}), {available: true, line: 'I have seen things you people would not believe.', film: 'Blade Runner', year: 1982, category: 'awe'});
@@ -171,30 +173,45 @@ test('Memo, fun facts, quotes and personality read the backend and degrade when 
   assert.deepEqual(await old.personality(), {available: false});
 });
 
-test('exclusives list sanitises rows; switches save first, then apply live only when config.update takes them', async () => {
-  const {validExclusiveKey} = require('../src/settings.cjs');
-  const saved = [];
-  const snapshot = {agent: {spec_driven: true}};
+test('exclusives list sanitises rows; switches follow the backend contract for each kind of key', async () => {
+  const {validExclusiveKey, EXCLUSIVE_MANAGED} = require('../src/settings.cjs');
+  const saved = [], updates = [];
   const backend = fakeChatBackend({
     'exclusives.status': () => ({items: [
-      {id: 'memo', section: 'Personality & Soul', name: 'Memo thinking indicator', state: 'on', reason: 'memo engine wired', how: 'always on'},
-      {id: 'cook', section: 'Personality & Soul', name: 'Cooking mode', state: 'off', reason: 'switched off', config_key: 'personality.cooking'},
+      {id: 'personality.memo', section: 'Personality & Soul', name: 'Memo thinking indicator', state: 'on', reason: 'memo engine wired', how: 'always on'},
+      {id: 'personality.cooking', section: 'Personality & Soul', name: 'Cooking mode', state: 'off', reason: 'personality is off', config_key: 'personality.level'},
       {id: 'evil', section: 'X', name: 'Bad key', state: 'weird', config_key: 'providers.models'},
       {id: 'blank'}, 'junk',
     ]}),
-    'config.update': () => snapshot,
+    'config.update': params => {
+      updates.push(params.patch);
+      if (params.patch.ouroboros?.enabled === true) throw new Error('ouroboros.enabled needs ouroboros.provider set in config.toml first');
+      return {};
+    },
   });
-  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID, validExclusiveKey, saveExclusive: async (key, value) => { saved.push([key, value]); }, savedExclusives: async () => ({'personality.cooking': true})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID, validExclusiveKey, managedExclusive: key => Object.hasOwn(EXCLUSIVE_MANAGED, key),
+    saveExclusive: async (key, value) => { saved.push([key, value]); return {key, value: key === 'personality.level' ? (value ? 'subtle' : 'off') : key === 'compaction.strategy' ? (value ? 'seahorse' : 'auto') : value}; },
+    savedExclusives: async () => ({'personality.level': false})});
   const list = await calls.exclusives();
   assert.equal(list.available, true);
-  assert.deepEqual(list.saved, {'personality.cooking': true});
-  assert.deepEqual(list.items.map(item => [item.id, item.state, item.config_key]), [['memo', 'on', undefined], ['cook', 'off', 'personality.cooking'], ['evil', 'unavailable', undefined]]);
-  assert.deepEqual(await calls.setExclusive({key: 'personality.cooking', value: true}), {saved: true, live: false, key: 'personality.cooking', value: true});
-  assert.deepEqual(backend.calls.at(-1), ['config.update', {patch: {personality: {cooking: true}}}]);
-  assert.equal((await calls.setExclusive({key: 'agent.spec_driven', value: true})).live, true);
-  assert.deepEqual(saved, [['personality.cooking', true], ['agent.spec_driven', true]]);
+  assert.deepEqual(list.saved, {'personality.level': false});
+  assert.deepEqual(list.items.map(item => [item.id, item.state, item.config_key]), [['personality.memo', 'on', undefined], ['personality.cooking', 'off', 'personality.level'], ['evil', 'unavailable', undefined]]);
+  // Personality level: saved in the desktop settings, then sent as the level string; live.
+  assert.deepEqual(await calls.setExclusive({key: 'personality.level', value: true}), {saved: true, live: true, applies: 'now', key: 'personality.level', value: true});
+  assert.deepEqual(updates.at(-1), {personality: {level: 'subtle'}});
+  // Seahorse: a compaction strategy, applied on the next start.
+  assert.equal((await calls.setExclusive({key: 'compaction.strategy', value: true})).applies, 'reconnect');
+  assert.deepEqual(updates.at(-1), {compaction: {strategy: 'seahorse'}});
+  assert.equal((await calls.setExclusive({key: 'rewriter.enabled', value: true})).applies, 'new chats');
+  // Feature flags live in features.toml: config.update only, nothing saved here.
+  assert.deepEqual(await calls.setExclusive({key: 'features.speculation', value: true}), {saved: false, live: true, applies: 'now', key: 'features.speculation', value: true});
+  assert.deepEqual(updates.at(-1), {features: {speculation: true}});
+  // Ouroboros: the backend refuses without a review provider and key, and nothing is saved.
+  await assert.rejects(calls.setExclusive({key: 'ouroboros.enabled', value: true}), /needs ouroboros.provider/);
+  assert.equal((await calls.setExclusive({key: 'ouroboros.enabled', value: false})).applies, 'reconnect');
+  assert.deepEqual(saved, [['personality.level', true], ['compaction.strategy', true], ['rewriter.enabled', true], ['ouroboros.enabled', false]]);
   await assert.rejects(calls.setExclusive({key: 'providers.models', value: true}), /no switch/);
-  await assert.rejects(calls.setExclusive({key: 'personality.cooking', value: 'on'}), /on or off/);
+  await assert.rejects(calls.setExclusive({key: 'personality.level', value: 'on'}), /on or off/);
   // An older backend: no live state, the saved switches still come back.
   const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
   assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});

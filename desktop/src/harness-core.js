@@ -47,8 +47,8 @@
     stopTimers();running=true;startedAt=now();lastToolAt=0;misses=0;
     context={input:typeof input==='string'?input.slice(0,2000):''};
     phrase=fallbackPhrase(0);paint();
-    if(!off())void ask(context.input?{input:context.input}:{});
-    timers.push(setTimer(()=>{if(running&&!off())void ask(context.action?{action:context.action}:context.input?{input:context.input}:{});},rotateMs));
+    if(!off())void ask(context.input?{input:context.input}:{action:'thinking'});
+    timers.push(setTimer(()=>{if(running&&!off())void ask(context.action?{action:context.action}:context.input?{input:context.input}:{action:'thinking'});},rotateMs));
     timers.push(setTimer(()=>{if(running)paint();},1000));
    },
    tool(name){
