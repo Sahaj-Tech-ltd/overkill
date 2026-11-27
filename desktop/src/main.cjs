@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage, Notification, protocol} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, clipboard, nativeImage, Notification, protocol, session: electronSession} = require('electron');
 const {AgentHub} = require('./agent-hub.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -9,7 +9,8 @@ const {validateCanvas} = require('./canvas.cjs');
 const {validateUsageReconciliation} = require('./usage-reconciliation-input.cjs');
 const {saveCanvasPNG}=require('./canvas-save.cjs');
 const {captureCanvasSnapshot,cancelCanvasSnapshots} = require('./canvas-snapshot.cjs');
-const {SettingsStore} = require('./settings.cjs');
+const {SettingsStore, validExclusiveKey} = require('./settings.cjs');
+const {createDoomLauncher} = require('./doom-window.cjs');
 const {StopMarker,haltOwnedWork}=require('./stop-marker.cjs');
 const {validate: coordinationInput, methods: coordinationMethods} = require('./coordination.cjs');
 const {profileDirectory} = require('./profile.cjs');
@@ -50,13 +51,13 @@ try {
   }
 } catch (error) { console.error(error.message); app.exit(1); }
 let hub, browserPane, attachmentsDir, terminals, scheduler, prWatcher, gateways, toolsPool, remote, voice, database, daemon, remoteRuns, extensions, policy, otel, workflowRunner, triggers, ideBridge;
-let ideFolders = null;
+let ideFolders = null, doom = null;
 let window, backend, settings, workspace = '', busy = false, starting = true, quitting = false, quitReady = false, backendError = '';
 let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','chat-tools.js'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','chat-tools.js','harness-core.js','harness.js'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -94,7 +95,7 @@ function makeWindow() {
   window.webContents.on('did-finish-load', async () => { try { const {level} = JSON.parse(await fs.readFile(zoomFile(), 'utf8')); if (Number.isFinite(level)) window.webContents.setZoomLevel(Math.max(-3, Math.min(4, level))); } catch {} });
   window.loadFile(documentPath);
   browserPane = new BrowserPane({window, captureDir: attachmentsDir, emit: value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:browser-event', value); }});
-  window.on('closed', () => { browserPane = null; });
+  window.on('closed', () => { browserPane = null; doom?.close(); });
 }
 const zoomFile = () => path.join(app.getPath('userData'), 'zoom.json');
 async function applyZoom(change) {
@@ -859,8 +860,12 @@ else {
     // Chat window controls (mode, thinking, model, steer/undo/fork, usage, goal,
     // checkpoints) on RPCs the chat backend already serves.
     const {createChatCalls} = require('./chat-controls.cjs');
-    const chatCalls = createChatCalls({backend, runOverkill, sessionID, admit: requireWorkAdmission});
+    const chatCalls = createChatCalls({backend, runOverkill, sessionID, admit: requireWorkAdmission, validExclusiveKey,
+      saveExclusive: (key, value) => settings.setExclusive(key, value), savedExclusives: async () => (await settings.publicSettings())?.exclusives || {}});
     for (const [name, fn] of Object.entries(chatCalls)) register(`desktop:chat:${name}`, fn);
+    // DOOM (Fun panel, /doom): its own sandboxed window on the backend's /doom page.
+    doom = createDoomLauncher({BrowserWindow, session: electronSession, backend});
+    register('desktop:chat:openDoom', () => doom.open());
     // Build mode: choose the plan file to send as `/build <path>`.
     register('desktop:chat:pickPlan', async () => {
       const selection = await dialog.showOpenDialog(window, {title: 'Choose a plan file', defaultPath: workspace || undefined, properties: ['openFile'], filters: [{name: 'Markdown plan', extensions: ['md', 'markdown']}, {name: 'All files', extensions: ['*']}]});

@@ -112,3 +112,90 @@ test('backend start writes the safety profile to user.yaml beside config.toml', 
   await assert.rejects(new Backend({home: '/fixture', writeConfig: async file => { writes.push(file); }, spawnProcess: () => { throw new Error('spawn blocked in test'); }}).start({provider: 'openai', model: 'fixture', baseURL: '', apiKey: 'fixture-key'}), /spawn blocked/);
   assert.equal(writes.length, 1, 'no user.yaml without agent behaviour settings');
 });
+
+test('session.set_model switches this chat only and degrades on an older backend', async () => {
+  const backend = fakeChatBackend({'session.set_model': params => ({session_id: params.session_id, provider: params.provider || 'desktop', model: params.model, live: true})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await calls.setModel({sessionID: 'chat-1', model: 'next-model'}), {available: true, session_id: 'chat-1', provider: 'desktop', model: 'next-model', live: true});
+  assert.deepEqual(backend.calls.at(-1), ['session.set_model', {session_id: 'chat-1', model: 'next-model'}]);
+  await calls.setModel({sessionID: 'chat-1', model: 'm2', provider: 'desktop'});
+  assert.deepEqual(backend.calls.at(-1), ['session.set_model', {session_id: 'chat-1', model: 'm2', provider: 'desktop'}]);
+  await assert.rejects(calls.setModel({sessionID: 'chat-1', model: 'bad model'}), /valid model/);
+  await assert.rejects(calls.setModel({sessionID: '../x', model: 'm'}), /Invalid session/);
+  const busy = fakeChatBackend({'session.set_model': () => { throw new Error('a turn is running in this chat; switch the model after it finishes or is stopped'); }});
+  await assert.rejects(createChatCalls({backend: busy, runOverkill: async () => ({}), sessionID}).setModel({sessionID: 'chat-1', model: 'm'}), /a turn is running/);
+  assert.deepEqual(await createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).setModel({sessionID: 'chat-1', model: 'm'}), {available: false});
+});
+
+test('goal pause, resume and clear call the goal RPCs and explain refusals', async () => {
+  const goal = {objective: 'Ship', active: true, status: 'active', token_budget: 1000, tokens_used: 10, time_budget_s: 600, time_used_s: 12.5};
+  const backend = fakeChatBackend({
+    'goal.pause': params => ({session_id: params.session_id, goal: {...goal, active: false, status: 'paused'}}),
+    'goal.resume': params => ({session_id: params.session_id, goal}),
+    'goal.clear': params => ({session_id: params.session_id, goal: null, cleared: true}),
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.equal((await calls.goalPause('chat-1')).goal.status, 'paused');
+  assert.deepEqual(backend.calls.at(-1), ['goal.pause', {session_id: 'chat-1'}]);
+  assert.equal((await calls.goalResume('chat-1')).goal.active, true);
+  assert.deepEqual(await calls.goalClear('chat-1'), {session_id: 'chat-1', goal: null, cleared: true});
+  const none = fakeChatBackend({'goal.pause': () => { throw new Error('no goal is set for this chat'); }});
+  await assert.rejects(createChatCalls({backend: none, runOverkill: async () => ({}), sessionID}).goalPause('chat-1'), /no goal is set/);
+  await assert.rejects(createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).goalClear('chat-1'), /needs a newer backend/);
+  const stopped = true;
+  await assert.rejects(createChatCalls({backend, runOverkill: async () => ({}), sessionID, admit: () => { if (stopped) throw new Error('All agents in this app are stopped.'); }}).goalResume('chat-1'), /stopped/);
+});
+
+test('Memo, fun facts, quotes and personality read the backend and degrade when it is older', async () => {
+  const backend = fakeChatBackend({
+    'memo.phrase': params => ({phrase: params.action ? `tool:${params.action}` : `input:${params.input}`, category: 'contextual'}),
+    'fun.fact': params => ({fact: 'Grace Hopper taped a moth into the log book.', category: params.category || 'history'}),
+    'fun.quote': () => ({line: 'I have seen things you people would not believe.', film: 'Blade Runner', year: 1982, category: 'awe'}),
+    'personality.status': () => ({level: 'witty', language: 'en', cooking: {active: true, count: 3}, milestones: [{kind: 'first_success', at: '2026-11-26T10:00:00Z', note: 'Tests went green'}, {nope: 1}], fingerprint: {family: 'claude', context_window: 200000}, style: {verbosity: 'low', depth: null}}),
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await calls.memo({action: 'fs_read'}), {phrase: 'tool:fs_read', category: 'contextual'});
+  assert.deepEqual(backend.calls.at(-1), ['memo.phrase', {action: 'fs_read'}]);
+  assert.deepEqual(await calls.memo({input: 'fix the bug'}), {phrase: 'input:fix the bug', category: 'contextual'});
+  assert.deepEqual(await calls.funFact({}), {available: true, fact: 'Grace Hopper taped a moth into the log book.', category: 'history'});
+  await assert.rejects(calls.funFact({category: '<script>'}), /category/);
+  assert.deepEqual(await calls.funQuote({situation: 'success'}), {available: true, line: 'I have seen things you people would not believe.', film: 'Blade Runner', year: 1982, category: 'awe'});
+  const status = await calls.personality();
+  assert.deepEqual(status.cooking, {active: true, count: 3});
+  assert.deepEqual(status.milestones, [{kind: 'first_success', at: '2026-11-26T10:00:00Z', note: 'Tests went green'}]);
+  assert.deepEqual(status.fingerprint, {family: 'claude', contextWindow: 200000});
+  assert.deepEqual(status.style, {verbosity: 'low'});
+  const old = createChatCalls({backend: fakeChatBackend({'fun.quote': () => ({available: false})}), runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await old.funFact(), {available: false, missing: true});
+  assert.deepEqual(await old.funQuote(), {available: false});
+  assert.deepEqual(await old.personality(), {available: false});
+});
+
+test('exclusives list sanitises rows; switches save first, then apply live only when config.update takes them', async () => {
+  const {validExclusiveKey} = require('../src/settings.cjs');
+  const saved = [];
+  const snapshot = {agent: {spec_driven: true}};
+  const backend = fakeChatBackend({
+    'exclusives.status': () => ({items: [
+      {id: 'memo', section: 'Personality & Soul', name: 'Memo thinking indicator', state: 'on', reason: 'memo engine wired', how: 'always on'},
+      {id: 'cook', section: 'Personality & Soul', name: 'Cooking mode', state: 'off', reason: 'switched off', config_key: 'personality.cooking'},
+      {id: 'evil', section: 'X', name: 'Bad key', state: 'weird', config_key: 'providers.models'},
+      {id: 'blank'}, 'junk',
+    ]}),
+    'config.update': () => snapshot,
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID, validExclusiveKey, saveExclusive: async (key, value) => { saved.push([key, value]); }, savedExclusives: async () => ({'personality.cooking': true})});
+  const list = await calls.exclusives();
+  assert.equal(list.available, true);
+  assert.deepEqual(list.saved, {'personality.cooking': true});
+  assert.deepEqual(list.items.map(item => [item.id, item.state, item.config_key]), [['memo', 'on', undefined], ['cook', 'off', 'personality.cooking'], ['evil', 'unavailable', undefined]]);
+  assert.deepEqual(await calls.setExclusive({key: 'personality.cooking', value: true}), {saved: true, live: false, key: 'personality.cooking', value: true});
+  assert.deepEqual(backend.calls.at(-1), ['config.update', {patch: {personality: {cooking: true}}}]);
+  assert.equal((await calls.setExclusive({key: 'agent.spec_driven', value: true})).live, true);
+  assert.deepEqual(saved, [['personality.cooking', true], ['agent.spec_driven', true]]);
+  await assert.rejects(calls.setExclusive({key: 'providers.models', value: true}), /no switch/);
+  await assert.rejects(calls.setExclusive({key: 'personality.cooking', value: 'on'}), /on or off/);
+  // An older backend: no live state, the saved switches still come back.
+  const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
+  assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});
+});
