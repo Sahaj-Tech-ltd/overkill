@@ -1273,6 +1273,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// Wire the QuestionFunc so the agent can ask the user questions
 	// via the TUI clarify dialog (§8.6).
 	s.wireQuestionFunc(a, sessionID)
+	s.wireApprovalFunc(a, sessionID)
 	if runtime != nil && !registry.Has("ask_user") {
 		err := registry.Register(tools.NewAskUserTool(func(ctx context.Context, prompt string, choices []string) (string, int, bool) {
 			answer := a.AskQuestion(ctx, agent.Question{Prompt: prompt, Choices: choices})

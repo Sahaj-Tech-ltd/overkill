@@ -2604,20 +2604,63 @@ func (a *Agent) PermissionLog() []security.LedgerEntry {
 	return l.Entries()
 }
 
+// isDangerousCall reports whether a shell tool call runs a command on the
+// dangerous list. Non-shell tools are never "dangerous" in this sense.
+func isDangerousCall(toolName, args string) bool {
+	switch toolName {
+	case "shell", "bash", "pty_shell":
+	default:
+		return false
+	}
+	var in map[string]any
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return IsDangerousTool(args)
+	}
+	for _, key := range []string{"command", "cmd", "input", "script"} {
+		if v, ok := in[key].(string); ok && IsDangerousTool(v) {
+			return true
+		}
+	}
+	return false
+}
+
 // approvalCheck is invoked from the react/stream loops to ask the user before
 // running a risky tool. It returns true if the call may proceed.
 func (a *Agent) approvalCheck(toolName, args, risk string) bool {
 	a.mu.RLock()
 	fn := a.approvalFn
-	requiresApproval := a.autoMode != nil && a.autoMode.Level.NeedsApproval(risk == "high")
-	if a.allowedTools[toolName] {
+	auto := a.autoMode
+	level := AutonomyLevel("supervised")
+	if auto != nil {
+		level = auto.Level
+	}
+	// "Allow for this chat" never covers a dangerous command; those always ask.
+	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) {
 		a.mu.RUnlock()
 		return true
 	}
 	a.mu.RUnlock()
 
-	if fn == nil {
-		return !requiresApproval
+	if auto == nil {
+		// No autonomy level (legacy supervised): a client, when there is one,
+		// is asked about every medium- and high-risk tool; headless runs go ahead.
+		if fn == nil {
+			return true
+		}
+	} else {
+		// Yolo asks only for dangerous shell commands (git push, rm -rf, curl|sh…);
+		// safe asks for everything; auto never asks.
+		dangerous := risk == "high"
+		if level == AutonomyYolo {
+			dangerous = isDangerousCall(toolName, args)
+		}
+		if !level.NeedsApproval(dangerous) {
+			return true
+		}
+		if fn == nil {
+			// Nobody can be asked: refuse what needs approval.
+			return false
+		}
 	}
 
 	dec := fn(toolName, args, risk)
