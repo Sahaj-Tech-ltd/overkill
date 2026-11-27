@@ -141,12 +141,14 @@ test('WhatsApp: Cloud API fields go under [gateways.whatsapp.cloud], the allowli
   assert.equal(wa.pair, 'whatsmeow');
   await assert.rejects(gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', allowed_from: '15551234567'}}}}), /phone number id/i);
   await assert.rejects(gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'whatsmeow'}}}}), /only answer these numbers/i);
-  const st = await gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', phone_number_id: '1098', access_token: 'EAAG-secret', verify_token: 'v-tok', allowed_from: ' 15551234567 ,447700900123,'}}}});
+  // The Go gateway refuses to start Cloud API without the app secret (webhook signatures).
+  await assert.rejects(gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', phone_number_id: '1098', access_token: 'EAAG-secret', verify_token: 'v-tok', allowed_from: '15551234567'}}}}), /app secret/i);
+  const st = await gw.save({channels: {whatsapp: {enabled: true, values: {backend: 'cloud', phone_number_id: '1098', access_token: 'EAAG-secret', app_secret: 'app-sec', verify_token: 'v-tok', allowed_from: ' 15551234567 ,447700900123,'}}}});
   assert.equal(st.channels.whatsapp.ready, true);
   assert.equal(st.channels.whatsapp.values.access_token, '••••••••');
   assert.equal(st.channels.whatsapp.values.allowed_from, '15551234567, 447700900123');
   const toml = toToml(gw.config.channels, {home: path.join(dir, 'gateway-home')});
-  assert.match(toml, /\[gateways\.whatsapp\]\nenabled = true\nbackend = "cloud"\nallowed_from = \["15551234567", "447700900123"\]\n\n\[gateways\.whatsapp\.cloud\]\nphone_number_id = "1098"\naccess_token = "EAAG-secret"\nverify_token = "v-tok"\n\n\[gateways\.whatsapp\.whatsmeow\]\nstore_path = ".*whatsapp\.db"/);
+  assert.match(toml, /\[gateways\.whatsapp\]\nenabled = true\nbackend = "cloud"\nallowed_from = \["15551234567", "447700900123"\]\n\n\[gateways\.whatsapp\.cloud\]\nphone_number_id = "1098"\naccess_token = "EAAG-secret"\nverify_token = "v-tok"\napp_secret = "app-sec"\n\n\[gateways\.whatsapp\.whatsmeow\]\nstore_path = ".*whatsapp\.db"/);
   const ready = await gw.save({channels: {whatsapp: {values: {backend: 'whatsmeow'}}}});
   assert.equal(ready.channels.whatsapp.ready, true, 'whatsmeow needs no Cloud API fields');
   assert.doesNotMatch(toToml({telegram: {enabled: true, values: {bot_token: 'x'}}}, {home: dir}), /whatsmeow/);

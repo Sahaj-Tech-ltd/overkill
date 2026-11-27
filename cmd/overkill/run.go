@@ -352,6 +352,11 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	// the agent's user-input observer and personality provider so the
 	// agent adapts its tone and behaviour across turns.
 	if personality.ParseLevel(cfg.Personality.Level) != personality.LevelOff {
+		// soul.md is part of the system prompt (re-read each turn), as in the desktop chat.
+		if homeDir != "" {
+			a.SetSoulFile(personality.SoulPath(homeDir))
+		}
+
 		// 1. BlindSpotDetector — tracks repeated task patterns and
 		//    surfaces gentle heads-ups when the user is stuck on the
 		//    same verb (fix, refactor, debug, …) across turns.
@@ -459,6 +464,15 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 			orchestrator.AttachEmbeddings(memory.NewBridgeAdapter(client), memory.SemanticConfig{EmbedModel: "text-embedding-3-small", SearchThreshold: 0.7})
 		}
 		a.SetMemoryRetriever(&memoryOrchRetriever{orch: orchestrator})
+		// The same memory tools the desktop chat gets: remember, recall, forget.
+		for _, tool := range []tools.Tool{tools.NewMemoryRememberTool(orchestrator), tools.NewMemoryRecallTool(orchestrator), tools.NewMemoryForgetTool(orchestrator)} {
+			if toolReg.Has(tool.Name()) {
+				continue
+			}
+			if err := toolReg.Register(tool); err != nil {
+				return fmt.Errorf("runtime: register %s: %w", tool.Name(), err)
+			}
+		}
 		bookmarks, err := gateway.NewBookmarkStore(runtimeDB)
 		if err != nil {
 			return fmt.Errorf("runtime: bookmark store: %w", err)
