@@ -142,6 +142,25 @@ test('claude sessions switch model, effort and mode mid-session', async t => {
   assert.deepEqual(JSON.parse(end.event.text), [{subtype: 'set_model', model: 'sonnet'}, {subtype: 'set_permission_mode', mode: 'plan'}, {subtype: 'apply_flag_settings', settings: {effortLevel: 'high'}}]);
   hub.configure({session: info.id, mode: 'auto'});
   await waitFor(sessionEvent('error', e => /did not accept that setting: auto mode unavailable/.test(e.message)), 'rejected setting is reported');
+  // A refused change puts the menu back; full access can be switched on mid-session.
+  await waitFor(sessionEvent('options', e => e.settings.mode === 'plan'), 'refused mode rolled back');
+  assert.equal(hub.session(info.id).settings.mode, 'plan');
+  hub.configure({session: info.id, mode: 'bypassPermissions'});
+  await hub.send({session: info.id, text: 'what settings did you get now'});
+  const later = await waitFor(sessionEvent('turn_end', e => /bypassPermissions/.test(e.text || '')), 'full access accepted');
+  assert.ok(JSON.parse(later.event.text).some(r => r.mode === 'bypassPermissions'));
+  assert.equal(hub.session(info.id).settings.mode, 'bypassPermissions');
+});
+
+test('a machine policy that locks the mode keeps full access out of reach', async t => {
+  const {Policy, validate} = require('../src/policy.cjs');
+  const {hub, workspace, waitFor} = setup(t);
+  await hub.addAccount({name: 'lead', provider: 'claude'});
+  hub.setMachinePolicy(new Policy({file: 'policy.json', present: true, ...validate({lockedSettings: {permissionMode: 'acceptEdits'}})}));
+  const info = await hub.startSession({name: 'lead', workspace});
+  assert.equal(hub.session(info.id).allowBypass, false);
+  await waitFor(sessionEvent('options', e => e.choices.models.length > 0), 'options');
+  assert.throws(() => hub.configure({session: info.id, mode: 'bypassPermissions'}), /policy/);
 });
 
 test('codex sessions list models and send model, effort and access with each turn', async t => {

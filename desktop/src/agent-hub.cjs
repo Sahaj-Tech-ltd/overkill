@@ -426,17 +426,18 @@ class ClaudeSession extends Session {
     this.binary = options.binary; this.mcpConfig = options.mcpConfig; this.systemPrompt = options.systemPrompt; this.hookSettings = options.hookSettings || '';
     this.resumeId = options.resumeId || ''; this.fork = !!options.fork; this.sessionId = this.fork ? '' : this.resumeId;
     this.permissionMode = options.permissionMode || account.permission_mode || 'default';
+    this.allowBypass = options.allowBypass !== false;
     this.turnText = ''; this.tools = new Map(); this.controlId = 0;
     this.settings = {model: account.model || 'default', effort: '', mode: this.permissionMode === 'manual' ? 'default' : this.permissionMode};
     this.choices = {models: [], modes: CLAUDE_MODES, commands: []};
   }
-  control(subtype, extra) { const id = `cfg-${++this.controlId}`; this.write({type: 'control_request', request_id: id, request: {subtype, ...extra}}); return id; }
+  control(subtype, extra, undo = null) { const id = `cfg-${++this.controlId}`; if (undo) (this.undoSettings ||= new Map()).set(id, undo); this.write({type: 'control_request', request_id: id, request: {subtype, ...extra}}); return id; }
   configure(input) {
     const change = this.checkSetting(input || {});
     if (!this.choices.models.length && change.model !== undefined) throw new Error('Claude Code is still connecting.');
-    if (change.model !== undefined && change.model !== this.settings.model) this.control('set_model', {model: change.model === 'default' ? null : change.model});
-    if (change.mode !== undefined && change.mode !== this.settings.mode) this.control('set_permission_mode', {mode: change.mode});
-    if (change.effort !== undefined && change.effort !== this.settings.effort) this.control('apply_flag_settings', {settings: {effortLevel: change.effort || null}});
+    if (change.model !== undefined && change.model !== this.settings.model) this.control('set_model', {model: change.model === 'default' ? null : change.model}, {model: this.settings.model});
+    if (change.mode !== undefined && change.mode !== this.settings.mode) this.control('set_permission_mode', {mode: change.mode}, {mode: this.settings.mode});
+    if (change.effort !== undefined && change.effort !== this.settings.effort) this.control('apply_flag_settings', {settings: {effortLevel: change.effort || null}}, {effort: this.settings.effort});
     Object.assign(this.settings, change);
     this.emitOptions();
     return this.options();
@@ -450,6 +451,7 @@ class ClaudeSession extends Session {
   }
   start() {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', this.permissionMode];
+    if (this.allowBypass) args.push('--allow-dangerously-skip-permissions');
     if (this.account.model) args.push('--model', this.account.model);
     if (this.resumeId) args.push('--resume', this.resumeId);
     if (this.resumeId && this.fork) args.push('--fork-session');
@@ -512,7 +514,7 @@ class ClaudeSession extends Session {
     if (approve) {
       this.respond(requestId, {behavior: 'allow', updatedInput: request.input || {}});
       if (mode && CLAUDE_MODES.some(m => m.value === mode) && mode !== 'plan') {
-        this.control('set_permission_mode', {mode}); this.settings.mode = mode; this.emitOptions();
+        this.control('set_permission_mode', {mode}, {mode: this.settings.mode}); this.settings.mode = mode; this.emitOptions();
       }
       this.out({kind: 'approval_resolved', requestId, decision: 'approved'});
     } else {
@@ -535,7 +537,14 @@ class ClaudeSession extends Session {
     if (m.type === 'control_response') {
       const r = m.response || {};
       if (r.request_id === 'init' && r.subtype === 'success') this.onInitialized(r.response || {});
-      else if (String(r.request_id || '').startsWith('cfg-') && r.subtype === 'error') this.fail(`Claude Code did not accept that setting: ${r.error || 'unknown error'}`);
+      else if (String(r.request_id || '').startsWith('cfg-')) {
+        const undo = this.undoSettings?.get(r.request_id);
+        this.undoSettings?.delete(r.request_id);
+        if (r.subtype === 'error') {
+          if (undo) { Object.assign(this.settings, undo); this.emitOptions(); }
+          this.fail(`Claude Code did not accept that setting: ${r.error || 'unknown error'}`);
+        }
+      }
       return;
     }
     if (m.type === 'control_request') {
@@ -1221,7 +1230,7 @@ class AgentHub extends EventEmitter {
       if (!runtime) options.hookSettings = await this.hookSettingsFile();
       // Safety hooks run on this computer; a policy that forces them cannot allow remote runtimes.
       else if (this.policy.rules.forceSafetyHooks) throw new Error("Your administrator's machine policy requires safety hooks, which only run on this computer. Start the session without a runtime.");
-      if (this.policy.locked('permissionMode')) options.permissionMode = this.policy.lockedValue('permissionMode');
+      if (this.policy.locked('permissionMode')) { options.permissionMode = this.policy.lockedValue('permissionMode'); options.allowBypass = options.permissionMode === 'bypassPermissions'; }
       session = new ClaudeSession(account, options);
     } else {
       const tools = runtime ? null : this.toolsServer(account, workspace, bot);

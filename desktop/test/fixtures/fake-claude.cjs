@@ -70,8 +70,10 @@ if (args.includes('--input-format')) {
         out({type: 'system', subtype: 'init', session_id: args.includes('--fork-session') ? `fork-of-${args[args.indexOf('--resume') + 1]}` : args.includes('--resume') ? args[args.indexOf('--resume') + 1] : 'fake', model: 'fake-model', mcp_servers: args.includes('--mcp-config') ? [{name: 'overkill-accounts', status: 'connected'}, {name: 'broken-server', status: 'failed'}] : []});
       }
       if (m.type === 'control_request' && ['set_model', 'set_permission_mode', 'apply_flag_settings'].includes(m.request.subtype)) {
-        const bad = m.request.subtype === 'set_permission_mode' && m.request.mode === 'auto';
-        out({type: 'control_response', response: bad ? {subtype: 'error', request_id: m.request_id, error: 'auto mode unavailable'} : {subtype: 'success', request_id: m.request_id, response: {}}});
+        const noBypass = m.request.subtype === 'set_permission_mode' && m.request.mode === 'bypassPermissions' && !args.includes('--allow-dangerously-skip-permissions') && !args.includes('--dangerously-skip-permissions');
+        const bad = (m.request.subtype === 'set_permission_mode' && m.request.mode === 'auto') || noBypass;
+        const error = noBypass ? 'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions' : 'auto mode unavailable';
+        out({type: 'control_response', response: bad ? {subtype: 'error', request_id: m.request_id, error} : {subtype: 'success', request_id: m.request_id, response: {}}});
         settingsSeen.push(m.request);
       }
       if (m.type === 'control_response' && pendingAsk) {
