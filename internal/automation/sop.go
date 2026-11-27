@@ -191,7 +191,8 @@ func (e *SOPEngine) executeSteps(ctx context.Context, id string) error {
 		next := cloneSOP(sop)
 		next.CurrentStep = idx
 		needsApproval := (sop.Mode == ModeSupervised || sop.Mode == ModeStepByStep) && step.RequiresApproval
-		if sop.Mode == ModeStepByStep {
+		if sop.Mode == ModeStepByStep && sop.Metadata[approvedStepKey(step.ID)] != "true" {
+			// Step-by-step waits before every step until that step is approved.
 			needsApproval = true
 		}
 		if needsApproval {
@@ -329,11 +330,16 @@ func (e *SOPEngine) ApproveStep(id, stepID string) error {
 			}
 			next.Steps[i].Status = StepPending
 			next.Steps[i].RequiresApproval = false
+			next.Metadata[approvedStepKey(stepID)] = "true"
 			return e.commitLocked(next)
 		}
 	}
 	return fmt.Errorf("automation: step %s in SOP %s: %w", stepID, id, ErrNotFound)
 }
+
+// approvedStepKey records an approval in SOP metadata so step-by-step mode
+// does not ask for the same step again after ApproveStep.
+func approvedStepKey(stepID string) string { return "approved_step:" + stepID }
 
 func (e *SOPEngine) Cancel(id string) error { return e.transition(id, SOPStatusCancelled, false) }
 func (e *SOPEngine) Pause(id string) error  { return e.transition(id, SOPStatusPaused, true) }

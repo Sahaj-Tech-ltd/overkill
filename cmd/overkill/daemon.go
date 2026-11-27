@@ -73,20 +73,9 @@ func init() {
 }
 
 func daemonHomeDir() (string, error) {
-	// Respect OVERKILL_HOME when set (e.g. container/profiles).
-	if dir := os.Getenv("OVERKILL_HOME"); dir != "" {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return "", fmt.Errorf("daemon: creating OVERKILL_HOME dir %s: %w", dir, err)
-		}
-		return dir, nil
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, ".overkill")
-	return dir, os.MkdirAll(dir, 0o750)
+	// Same directory as the rest of the runtime (OVERKILL_HOME, else
+	// %LOCALAPPDATA%\overkill on Windows, else ~/.overkill).
+	return overkillHomeDir()
 }
 
 func pidFilePath() (string, error) {
@@ -158,6 +147,11 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	home, err := daemonHomeDir()
 	if err != nil {
 		return err
+	}
+	// Persist the task ledger so `overkill task list` (another process)
+	// can read what this daemon ran.
+	if err := daemonLedger.EnablePersistence(filepath.Join(home, automation.LedgerFileName)); err != nil {
+		fmt.Fprintf(os.Stderr, "%s⚠ task ledger not persisted: %v%s\n", colorYellow, err, colorReset)
 	}
 	sharedRuntime, err := newRuntimeServices(cfg, database, home)
 	if err != nil {
@@ -438,6 +432,9 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 		}
 		if daemonRoutines != nil {
 			registerRoutineHandlers(sock, daemonRoutines)
+		}
+		if daemonSOPEngine != nil {
+			registerProcedureHandlers(ctx, sock, daemonSOPEngine)
 		}
 		if daemonCron != nil {
 			registerCronHandlers(sock, daemonCron)
