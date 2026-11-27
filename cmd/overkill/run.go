@@ -59,9 +59,18 @@ var (
 )
 
 var runCmd = &cobra.Command{
-	Use:   "run",
-	Short: "Run the agent loop",
-	RunE:  runAgent,
+	Use:   "run [prompt...]",
+	Short: "Run the agent loop, or one prompt and exit",
+	Long: "Without arguments, starts an interactive agent loop on stdin.\n" +
+		"With arguments, runs them as a single prompt and exits (non-zero on failure),\n" +
+		"for example: overkill run \"summarise yesterday's commits\".",
+	RunE: runAgent,
+}
+
+// oneShotPrompt joins positional args into a single prompt; empty means
+// interactive mode.
+func oneShotPrompt(args []string) string {
+	return strings.TrimSpace(strings.Join(args, " "))
 }
 
 func runAgent(cmd *cobra.Command, args []string) (runErr error) {
@@ -531,12 +540,30 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		runtime.ConfigureAgent(a, memoryExtractionProvider)
 	}
 
-	fmt.Printf("overkill > %s %s\n", providerCfg.Name, modelName)
-	fmt.Printf("Type a message, /help for commands, Ctrl+D to exit.\n\n")
+	// Positional args are a one-shot prompt (`overkill run "summarise ..."`),
+	// which is what scheduled jobs use: run that turn, then exit without
+	// reading stdin.
+	oneShot := oneShotPrompt(args)
+	if oneShot == "" {
+		fmt.Printf("overkill > %s %s\n", providerCfg.Name, modelName)
+		fmt.Printf("Type a message, /help for commands, Ctrl+D to exit.\n\n")
+	}
+	oneShotDone := false
 
 	for {
-		fmt.Printf("%s>%s ", colorGreen, colorReset)
-		line, readErr := console.readLine(ctx)
+		var line string
+		var readErr error
+		if oneShot != "" {
+			if oneShotDone {
+				finalizeSession(a, providerCfg.Name, modelName)
+				return runErr
+			}
+			oneShotDone = true
+			line = oneShot
+		} else {
+			fmt.Printf("%s>%s ", colorGreen, colorReset)
+			line, readErr = console.readLine(ctx)
+		}
 		if readErr != nil {
 			if ctx.Err() != nil {
 				finalizeSession(a, providerCfg.Name, modelName)
@@ -644,11 +671,17 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		}
 		if err != nil {
 			fmt.Printf("%s✗ %s%s\n", colorRed, err, colorReset)
+			if oneShot != "" {
+				runErr = err
+			}
 			continue
 		}
 
 		if result.Blocked {
 			fmt.Printf("%s✗ Blocked: %s%s\n", colorRed, result.BlockReason, colorReset)
+			if oneShot != "" {
+				runErr = fmt.Errorf("blocked: %s", result.BlockReason)
+			}
 		} else {
 			fmt.Println(result.Response)
 		}
