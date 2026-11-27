@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/testsocket"
 	"path/filepath"
 	"strings"
@@ -191,8 +192,17 @@ func TestSocketPath_UnderHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(filepath.ToSlash(p), ".overkill/daemon.sock") {
-		t.Errorf("socket path not under .overkill: %s", p)
+	// Same directory as the rest of the runtime (config.ConfigDir: ~/.overkill,
+	// or %LOCALAPPDATA%\overkill on Windows).
+	dir, err := config.ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "daemon.sock"); len(want) <= 100 && p != want {
+		t.Errorf("socket path = %s, want %s", p, want)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(p), "overkill/daemon.sock") {
+		t.Errorf("socket path not under the overkill dir: %s", p)
 	}
 }
 

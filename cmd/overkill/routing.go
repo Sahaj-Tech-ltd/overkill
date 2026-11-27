@@ -12,7 +12,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -29,8 +28,8 @@ func buildSmartRouter(defaultModel string) *routing.SmartRouter {
 	classifier := routing.NewClassifier(routing.DefaultThresholds())
 
 	// 1. Local TOML catalog (§4.2 canonical source).
-	if home, err := os.UserHomeDir(); err == nil {
-		catRoot := filepath.Join(home, ".overkill", "models")
+	if home, err := overkillHomeDir(); err == nil {
+		catRoot := filepath.Join(home, "models")
 		if cat, err := models.Load(catRoot); err == nil && cat != nil {
 			pms := routing.ProviderModelsFromCatalog(cat)
 			if len(pms) > 0 {

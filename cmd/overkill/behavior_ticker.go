@@ -105,7 +105,7 @@ func behaviorTick(since time.Time) time.Time {
 	}
 
 	// 2) failed-hypothesis extraction over the same window.
-	fhDir := filepath.Join(home, ".overkill", "failed_hypotheses")
+	fhDir := filepath.Join(overkillHome(), "failed_hypotheses")
 	_ = os.MkdirAll(fhDir, 0o750)
 	store := journal.NewFailedHypothesisStore(fhDir)
 	for _, e := range window {
@@ -122,11 +122,11 @@ func behaviorTick(since time.Time) time.Time {
 // reuse the AlertStore the TUI already reads — no new producer
 // channel needed.
 func writeMonitorAlerts(findings []monitor.Finding) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return
 	}
-	alertDir := filepath.Join(home, ".overkill", "alerts")
+	alertDir := filepath.Join(home, "alerts")
 	if err := os.MkdirAll(alertDir, 0o750); err != nil {
 		return
 	}

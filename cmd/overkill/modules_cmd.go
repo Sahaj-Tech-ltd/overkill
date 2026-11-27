@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/modules"
@@ -184,16 +183,13 @@ applying changes.`,
 	},
 }
 
+// overkillHome is overkillHomeDir for callers that cannot handle an error;
+// it falls back to ./.overkill when no home directory can be resolved.
 func overkillHome() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		// Fallback for restricted environments.
-		if env := os.Getenv("OVERKILL_HOME"); env != "" {
-			return env
-		}
-		home = "."
+	if home, err := overkillHomeDir(); err == nil {
+		return home
 	}
-	return filepath.Join(home, ".overkill")
+	return filepath.Join(".", ".overkill")
 }
 
 func init() {

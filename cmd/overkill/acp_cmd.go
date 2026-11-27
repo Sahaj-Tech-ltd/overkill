@@ -146,11 +146,11 @@ func loadOrCreateACPToken() (string, error) {
 	if cfg != nil && cfg.ACP.Token != "" {
 		return cfg.ACP.Token, nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(home, ".overkill", "acp-token")
+	path := filepath.Join(home, "acp-token")
 	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 		return string(data), nil
 	}

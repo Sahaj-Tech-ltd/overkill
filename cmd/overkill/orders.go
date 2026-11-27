@@ -6,7 +6,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -111,11 +110,11 @@ var ordersToggleCmd = &cobra.Command{
 }
 
 func openOrders() (*automation.OrdersFile, error) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	return automation.NewOrdersFile(filepath.Join(home, ".overkill", "standing-orders.jsonl"))
+	return automation.NewOrdersFile(filepath.Join(home, "standing-orders.jsonl"))
 }
 
 func joinArgs(args []string) string {

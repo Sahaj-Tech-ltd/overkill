@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/atomicfile"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // StashEntry is one saved prompt.
@@ -43,13 +44,14 @@ func NewStashStore(path string) (*StashStore, error) {
 	return &StashStore{path: path}, nil
 }
 
-// DefaultStashPath returns ~/.overkill/stash.json.
+// DefaultStashPath returns <OVERKILL_HOME>/stash.json (the runtime's
+// config dir; %LOCALAPPDATA%\overkill on Windows).
 func DefaultStashPath() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := config.ConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".overkill", "stash.json"), nil
+	return filepath.Join(home, "stash.json"), nil
 }
 
 // Save persists a new entry and returns its id.
