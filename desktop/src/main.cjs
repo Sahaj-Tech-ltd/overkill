@@ -349,6 +349,9 @@ else {
       return toolsPool.get(workspace).call(name, args);
     });
     register('desktop:tools:list', async () => (await toolsPool.get(workspace).tools()).map(t => ({name: t.name, description: t.description})));
+    // Code search & docs panel (codeintel-panel.cjs): `overkill index|search|docs --json` for the workspace.
+    const codeIntel = require('./codeintel-panel.cjs'), codeIntelCalls = codeIntel.CodeIntelPanel.forExecutable(() => hub.overkillExecutable, () => workspace).handlers();
+    for (const name of codeIntel.CODEINTEL_METHODS) register(`desktop:codeintel:${name}`, codeIntelCalls[name]);
     // Local database and the automation daemon.
     hub.overkillEnv = overkillEnv;
     const sendAuto = () => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'daemon', state: daemon.state()}); };
@@ -369,7 +372,7 @@ else {
     for (const [name, fn] of Object.entries(daemonCalls)) register(`desktop:daemon:${name}`, fn);
     const overkillHome = () => process.env.OVERKILL_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'overkill') : path.join(os.homedir(), '.overkill'));
     // Built-in flags (internal/features/builtin.go) plus any in features.toml.
-    const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.'};
+    const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.', blast_radius: 'Before a plan, list the call sites of the symbols it changes; after edits, warn about references left unedited (Claude Code sessions).'};
     async function readFeatures() {
       let text = ''; try { text = await fs.readFile(path.join(overkillHome(), 'features.toml'), 'utf8'); } catch {}
       const found = {}; let current = '';

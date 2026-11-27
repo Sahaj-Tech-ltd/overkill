@@ -969,7 +969,7 @@ test('Claude Code sessions get Overkill safety checks as pre- and post-tool hook
   const done = await waitFor(sessionEvent('turn_end', e => e.session === s.id), 'args');
   const {settings} = JSON.parse(done.event.text);
   const exe = `"${process.execPath.replace(/\\/g, '/')}"`;
-  assert.deepEqual(settings.hooks.PreToolUse, [{matcher: 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit', hooks: [{type: 'command', command: `${exe} hook pre-tool`, timeout: 15}]}]);
+  assert.deepEqual(settings.hooks.PreToolUse, [{matcher: 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|ExitPlanMode', hooks: [{type: 'command', command: `${exe} hook pre-tool`, timeout: 15}]}]);
   assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, `${exe} hook post-tool`);
   assert.match(settings.hooks.PostToolUse[0].matcher, /^WebFetch\|.*\|mcp__\.\*$/);
   hub.setSafetyHooks(false);
