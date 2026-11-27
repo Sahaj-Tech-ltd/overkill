@@ -24,11 +24,11 @@ import (
 // The sink is fired by the ledger OUTSIDE its own lock, so a slow
 // disk doesn't serialize background-task updates.
 func taskCompletionAlertSink() automation.TerminalSink {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return func(automation.LedgerTask) {}
 	}
-	alertDir := filepath.Join(home, ".overkill", "alerts")
+	alertDir := filepath.Join(home, "alerts")
 	if err := os.MkdirAll(alertDir, 0o750); err != nil {
 		return func(automation.LedgerTask) {}
 	}

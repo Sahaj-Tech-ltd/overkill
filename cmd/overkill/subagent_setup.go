@@ -48,9 +48,9 @@ func setupSubagentSystemForWorkspace(cfg *config.Config, cwd string) *subagentIn
 	}
 
 	// 4. Create and populate the agent registry.
-	home, _ := os.UserHomeDir()
+	home, _ := overkillHomeDir()
 	projectDir := filepath.Join(cwd, ".overkill", "agents")
-	userDir := filepath.Join(home, ".overkill", "agents")
+	userDir := filepath.Join(home, "agents")
 	registry := subagent.NewAgentRegistry(projectDir, userDir)
 
 	// Register built-in agents with router-resolved models.

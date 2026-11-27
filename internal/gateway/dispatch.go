@@ -91,6 +91,11 @@ type Dispatcher struct {
 	// gateways (the command returns a helpful error message).
 	CostTracker cost.Tracker
 
+	// Checkpoints, when set, backs /snapshot, /rollback and /snapshots with
+	// file snapshots scoped to the chat's session. Nil falls back to the
+	// agent's own (git) checkpoint manager.
+	Checkpoints CheckpointBackend
+
 	// lockStripes is a fixed-size striped mutex pool. The old
 	// `locks map[string]*sync.Mutex` grew O(distinct session ids)
 	// without bound — a bot serving thousands of WhatsApp/Telegram
@@ -1122,12 +1127,28 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 			d.respond(ctx, in, reply, "agent not available")
 			return
 		}
-		newSID, err := ag.Fork(name)
+		var newSID string
+		var err error
+		if _, bound := d.Agent.(SessionAgentProvider); bound {
+			newSID, err = ag.Fork(name)
+		} else {
+			// A shared agent forks whatever session it ran last; point it
+			// at this chat's session first.
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			d.agentMu.Lock()
+			ag.SetSessionID(sid)
+			newSID, err = ag.Fork(name)
+			d.agentMu.Unlock()
+		}
 		if err != nil {
 			d.respond(ctx, in, reply, "fork failed: "+err.Error())
 			return
 		}
-		d.respond(context.Background(), in, reply, fmt.Sprintf("🔀 forked to new session: %s (%s)", newSID, name))
+		d.respond(context.Background(), in, reply, fmt.Sprintf("🔀 forked to new session: %s (%s). Use /attach %s to continue there.", newSID, name, newSID))
 	case "/goal":
 		if d.busyGuard(ctx, in, reply, "goal", ag) {
 			return
@@ -1218,6 +1239,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		if name == "" {
 			name = fmt.Sprintf("snap-%s", time.Now().Format("20060102-150405"))
 		}
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.Snapshot(ctx, sid, name)
+			if err != nil {
+				d.respond(ctx, in, reply, "snapshot failed: "+err.Error())
+				return
+			}
+			d.respond(context.Background(), in, reply, "📸 "+result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1233,6 +1268,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		if arg != "" {
 			fmt.Sscanf(arg, "%d", &n)
 		}
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.Rollback(ctx, sid, n)
+			if err != nil {
+				d.respond(ctx, in, reply, "rollback failed: "+err.Error())
+				return
+			}
+			d.respond(ctx, in, reply, result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1244,6 +1293,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		}
 		d.respond(ctx, in, reply, result)
 	case "/snapshots":
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.List(ctx, sid)
+			if err != nil {
+				d.respond(ctx, in, reply, "snapshots: "+err.Error())
+				return
+			}
+			d.respond(ctx, in, reply, result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1280,21 +1343,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 			result.TokensBefore, result.TokensAfter, saved, result.Summary,
 		))
 	case "/think":
+		// Same semantics as the agent's own /think: toggle tool-call
+		// preambles and sequential multi-item mode. The agent's stream
+		// fast-path handles it, so delegate rather than touching the
+		// thinking level (a separate provider setting).
 		if d.busyGuard(ctx, in, reply, "think", ag) {
 			return
 		}
-		if ag == nil {
-			d.respond(ctx, in, reply, "agent not available")
+		sid, routeErr := d.resolveSession(in)
+		if routeErr != nil {
+			d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
 			return
 		}
-		current := ag.ThinkingLevel()
-		if current == "" || current == "off" {
-			ag.SetThinkingLevel("on")
-			d.respond(ctx, in, reply, "🧠 Thinking on — preambles will stream before tool calls.")
-		} else {
-			ag.SetThinkingLevel("off")
-			d.respond(ctx, in, reply, "🧠 Thinking off — preamble streaming disabled.")
-		}
+		d.runTurn(ctx, in, reply, sid, raw, 0)
+		return
 	case "/plan":
 		// Delegate to agent stream; StreamWithAttachments parses and
 		// runs DeepPlanner synchronously via handleSlashCommand.

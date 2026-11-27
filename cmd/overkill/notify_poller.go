@@ -60,12 +60,12 @@ type notifyBots struct {
 // block fan-out to other channels — a wedged WhatsApp won't keep
 // Telegram from delivering.
 func startCompletionNotifyPoller(ctx context.Context, cfg *config.Config, logger *log.Logger, bots notifyBots) func() {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		logger.Printf("notify-poller: skip (no HOME): %v", err)
 		return func() {}
 	}
-	store := journal.NewAlertStore(filepath.Join(home, ".overkill", "alerts"))
+	store := journal.NewAlertStore(filepath.Join(home, "alerts"))
 	if err := store.Load(); err != nil {
 		logger.Printf("notify-poller: alert store load: %v", err)
 		return func() {}

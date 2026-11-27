@@ -162,6 +162,7 @@ func runTelegram(cmd *cobra.Command, args []string) error {
 	// Gateway dispatcher.
 	disp := gateway.NewDispatcher(ag, router)
 	disp.Logger = logger
+	wireGatewayRecovery(disp, ag, homeDir, cwd, sharedDB)
 
 	// A configured usage database must initialize successfully; only the
 	// deliberate no-database mode may start without a cost tracker.

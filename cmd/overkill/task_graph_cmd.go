@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -22,11 +21,11 @@ var threadCmd = &cobra.Command{
 }
 
 func openThreadStore() (*tasks.Store, error) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	return tasks.NewStore(filepath.Join(home, ".overkill", "tasks")), nil
+	return tasks.NewStore(filepath.Join(home, "tasks")), nil
 }
 
 var threadListCmd = &cobra.Command{

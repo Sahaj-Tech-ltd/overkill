@@ -25,6 +25,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // SocketPath returns the canonical daemon socket path. Distinct from
@@ -35,7 +37,13 @@ func SocketPath() (string, error) {
 	// talking to each other's daemon.
 	// Unix socket paths are limited to about 104-107 bytes; a long
 	// OVERKILL_HOME falls back to the shared default.
+	// Otherwise use the runtime's config dir (%LOCALAPPDATA%\overkill on
+	// Windows), the same place the daemon keeps its pidfile.
 	if dir := os.Getenv("OVERKILL_HOME"); dir != "" {
+		if p := filepath.Join(dir, "daemon.sock"); len(p) <= 100 {
+			return p, nil
+		}
+	} else if dir, err := config.ConfigDir(); err == nil {
 		if p := filepath.Join(dir, "daemon.sock"); len(p) <= 100 {
 			return p, nil
 		}
