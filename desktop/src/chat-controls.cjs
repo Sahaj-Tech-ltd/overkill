@@ -40,8 +40,10 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}}) {
       ready();
       try {
         const result = await backend.call('mode.get', {session_id: sessionID(id)});
-        const mode = typeof result === 'string' ? result : result?.mode ?? result?.level ?? result?.autonomy ?? result?.autonomy_level;
-        return {available: true, mode: typeof mode === 'string' ? mode : '', plan: result?.plan === true || result?.plan_readonly === true};
+        // mode.get: {mode: "plan"|"build", level, planning, configured_level, live}.
+        const planning = result?.planning === true || result?.plan === true || result?.plan_readonly === true;
+        const mode = typeof result === 'string' ? result : planning ? 'plan' : result?.level ?? result?.autonomy ?? result?.autonomy_level ?? result?.configured_level ?? '';
+        return {available: true, mode: typeof mode === 'string' ? mode : '', plan: planning};
       } catch (error) { if (missingMethod(error)) return {available: false}; throw error; }
     },
     config: async () => {

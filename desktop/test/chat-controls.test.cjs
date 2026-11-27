@@ -9,9 +9,13 @@ const {fakeChatBackend, checkpointTable} = require('./fixtures/chat-backend.cjs'
 const sessionID = value => { if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new Error('Invalid session.'); return value; };
 
 test('mode readback uses mode.get when present and degrades when the method is missing', async () => {
-  const backend = fakeChatBackend({'mode.get': () => ({mode: 'yolo'})});
+  // The real mode.get shape (internal/api handleModeGet).
+  let reply = {session_id: 'chat-1', mode: 'build', level: 'yolo', planning: false, configured_level: 'supervised', live: true};
+  const backend = fakeChatBackend({'mode.get': () => reply});
   const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
   assert.deepEqual(await calls.mode('chat-1'), {available: true, mode: 'yolo', plan: false});
+  reply = {session_id: 'chat-1', mode: 'plan', level: 'safe', planning: true, live: true};
+  assert.deepEqual(await calls.mode('chat-1'), {available: true, mode: 'plan', plan: true});
   assert.deepEqual(backend.calls.at(-1), ['mode.get', {session_id: 'chat-1'}]);
   const missing = fakeChatBackend({});
   assert.deepEqual(await createChatCalls({backend: missing, runOverkill: async () => ({}), sessionID}).mode('chat-1'), {available: false});
