@@ -28,6 +28,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hotreload"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/mcp"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/plan"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
@@ -135,6 +136,14 @@ type Server struct {
 	// the agent plans/analyzes only without executing writes; "build"
 	// means full execution is enabled. Default "" means build.
 	currentMode string // "plan" or "" (build)
+	// sessionModes holds per-session modes from mode.set {session_id}; they
+	// apply to the live agent and to an agent created later for the session.
+	sessionModes map[string]string
+
+	// memoryStore backs the memory_remember/recall/forget tools when DB is
+	// set. Built lazily under s.mu by the first createAgent.
+	memoryStore    memory.Store
+	memoryStoreErr error
 
 	// costTracker, when set, powers the session.usage RPC endpoint.
 	// Nil disables the endpoint (returns a helpful error).
@@ -577,6 +586,9 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "mode.set":
 		result, rpcErr := s.handleModeSet(ctx, req.Params)
+		resp.Result, resp.Error = result, rpcErr
+	case "mode.get":
+		result, rpcErr := s.handleModeGet(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
 	case "session.usage":
 		result, rpcErr := s.handleSessionUsage(ctx, req.Params)
