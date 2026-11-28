@@ -362,8 +362,17 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		"theme":      s.cfg.UI.Theme,
 	}
 	thinkingInfo := map[string]interface{}{
-		"level":         string(s.cfg.Thinking.Level),
-		"budget_tokens": s.cfg.Thinking.Level.BudgetTokens(),
+		"level": string(s.cfg.Thinking.Level),
+		// budget_tokens is what a request carries now (0 while off);
+		// budget_tokens_override is the configured override (null = the
+		// level's default) and level_budget_tokens the level's default.
+		"budget_tokens":       s.cfg.Thinking.EffectiveBudgetTokens(),
+		"level_budget_tokens": s.cfg.Thinking.Level.BudgetTokens(),
+	}
+	if s.cfg.Thinking.BudgetTokens > 0 {
+		thinkingInfo["budget_tokens_override"] = s.cfg.Thinking.BudgetTokens
+	} else {
+		thinkingInfo["budget_tokens_override"] = nil
 	}
 	result := &ConfigGetResult{
 		Version:      s.cfg.Version,
@@ -523,6 +532,12 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		}
 	}
 
+	if typed.thinkingBudget != nil {
+		s.cfg.Thinking.BudgetTokens = *typed.thinkingBudget
+		for _, a := range s.agents {
+			a.SetThinkingBudgetTokens(*typed.thinkingBudget)
+		}
+	}
 	if typed.maxOutputTokens != nil {
 		// Token limits are resolved when a session's agent is created.
 		s.cfg.Agent.MaxOutputTokens = *typed.maxOutputTokens
@@ -556,6 +571,7 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 // be numbers in range or members of a fixed set.
 type typedConfigPatch struct {
 	maxOutputTokens *int
+	thinkingBudget  *int
 	dailyLimitUSD   *float64
 	softTrigger     *int
 	hardTrigger     *int
@@ -614,6 +630,21 @@ func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedCo
 			}
 		}
 		out.maxOutputTokens = &n
+	}
+
+	thinkingPatch, rpcErr := section("thinking")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(thinkingPatch, "budget_tokens"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
+				return invalid("thinking.budget_tokens must be a whole number >= 0 or null (null/0 = the thinking level's budget), got %v", v)
+			}
+		}
+		out.thinkingBudget = &n
 	}
 
 	secPatch, rpcErr := section("security")
@@ -1582,6 +1613,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// user's preference is active immediately on agent creation — not
 	// just after they manually toggle in the current session.
 	a.SetThinkingLevel(string(s.cfg.Thinking.Level))
+	a.SetThinkingBudgetTokens(s.cfg.Thinking.BudgetTokens)
 
 	// Honor the same explicit opt-in and private config-root path as CLI.
 	if s.cfg.AutoMemory.Enabled {

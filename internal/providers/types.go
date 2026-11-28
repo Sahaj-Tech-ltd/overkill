@@ -20,7 +20,10 @@ type Request struct {
 	Temperature   float64
 	SystemPrompt  string
 	ThinkingLevel string // off|minimal|low|medium|high|x-high — passed through from config
-	Metadata      map[string]any
+	// ThinkingBudgetTokens, when > 0, overrides the budget the level maps to
+	// for token-budget thinking providers (config thinking.budget_tokens).
+	ThinkingBudgetTokens int
+	Metadata             map[string]any
 }
 
 type Message struct {
