@@ -24,7 +24,7 @@
     if (blocker.reason === 'dependency_revision_changed') return `Dependency changed: expected revision ${blocker.expected_revision ?? 'unknown'}, current revision ${blocker.actual_revision ?? 'unknown'}.`;
     return String(blocker.reason || 'Agreement requires review').replaceAll('_', ' ');
   }
-  function create({api, document: doc, session, peers = () => []}) {
+  function create({api, document: doc, session, peers = () => [], orchestration = null}) {
     const $ = id => doc.getElementById(id);
     const el = (tag, text, className) => { const node = doc.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
     const note = (container, text) => container.append(el('p', text, 'muted'));
@@ -39,7 +39,7 @@
       if (!registered || !session()?.id || !contractsLoaded) return;
       const owner=peers().find(peer=>peer.session_id===session()?.id);
       if(contract && contract.owner_peer_id!==owner?.id)return;
-      editor ||= (typeof module==='object'&&module.exports ? require('./contract-editor.js') : root.overkillContractEditor).create({document:doc,api,session,onSaved:()=>loadContracts().catch(error=>fail($('workspace-contracts'),error))});
+      editor ||= (typeof module==='object'&&module.exports ? require('./contract-editor.js') : root.overkillContractEditor).create({document:doc,api,session,onSaved:()=>loadContracts().catch(error=>fail($('workspace-contracts'),error)),onRun:()=>{if(editor)editor.reset();return tab('subagents');}});
       editor.open(contract,contractList);
     }
     let epoch = 0, selected = null, events = [], revision = 0, moreEvents = false, reviews = [], reviewCursor = 0, moreReviews = false, registered = false, activeTab = 'tasks', busy = false, pending = false;
@@ -53,7 +53,7 @@
     }
     function tab(name) {
       activeTab = name;
-      for (const key of ['tasks', 'contracts', 'checks']) {
+      for (const key of ['tasks', 'contracts', 'checks', 'subagents']) {
         $(`team-tab-${key}`).setAttribute('aria-selected', String(key === name));
         $(`team-view-${key}`).hidden = key !== name;
       }
@@ -218,6 +218,7 @@
         if (!registered) renderReviews();
         if (activeTab === 'contracts') requests.push(loadContracts().catch(error => { if(valid(id,generation)) fail($('workspace-contracts'), error); }));
         if (activeTab === 'checks') requests.push(loadChecks().catch(error => { if(valid(id,generation)) fail($('workspace-checks'), error); }));
+        if (activeTab === 'subagents' && orchestration) requests.push(orchestration.refresh());
         await Promise.all(requests);
       } finally {busy = false; if (pending) {pending = false; refresh({registered});}}
     }
@@ -299,7 +300,7 @@
       requestReview ||= (typeof module==='object'&&module.exports ? require('./request-review.js') : root.overkillRequestReview).create({document:doc,api,session,onSaved:async result=>{await openTask(result.message);await refresh({registered});}});
       requestReview.open(selected,selectedUsage);
     });
-    const tabs = ['tasks', 'contracts', 'checks'];
+    const tabs = ['tasks', 'contracts', 'checks', 'subagents'];
     for (const name of tabs) {
       $(`team-tab-${name}`).addEventListener('click', () => tab(name));
       $(`team-tab-${name}`).addEventListener('keydown', event => {

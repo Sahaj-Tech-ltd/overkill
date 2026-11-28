@@ -66,6 +66,14 @@ type FactoryDeps struct {
 	// ── Subagent ─────────────────────────────────────────────────────
 	SubagentManager *subagent.Manager
 
+	// FileAccessObserver receives the fs and patch tools' successful reads
+	// and writes. When nil and SubagentManager is set, they are recorded in
+	// the manager's FileStateTracker as the parent (subagent.ParentTaskID).
+	FileAccessObserver FileAccessObserver
+
+	// LATSRacer, when set, registers lats_race (multi-branch exploration).
+	LATSRacer LATSRacer
+
 	// ── Goal ─────────────────────────────────────────────────────────
 	GoalQuerier GoalQuerier
 
@@ -156,11 +164,15 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 
 	// ── Core tools (always available) ────────────────────────────────
 	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }))
-	register(NewFSTool(deps.CWD))
+	observer := deps.FileAccessObserver
+	if observer == nil && deps.SubagentManager != nil {
+		observer = ParentFileRecorder(deps.SubagentManager.FileState())
+	}
+	register(NewFSTool(deps.CWD).WithAccessObserver(observer))
 	register(NewGitTool(deps.CWD))
 	register(NewGrepTool(deps.CWD))
 	register(NewWebTool())
-	register(NewPatchTool(deps.CWD))
+	register(NewPatchTool(deps.CWD).WithAccessObserver(observer))
 	register(NewPTYShellTool(deps.CWD))
 	register(NewSliceDecomposeTool())
 	if deps.CWD != "" {
@@ -251,6 +263,9 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 		register(NewDelegateTool(deps.SubagentManager))
 		register(NewSubagentStatusTool(deps.SubagentManager))
 		register(NewSubagentWaitTool(deps.SubagentManager))
+	}
+	if deps.LATSRacer != nil {
+		register(NewLATSRaceTool(deps.LATSRacer))
 	}
 
 	// ── Goal tools ───────────────────────────────────────────────────

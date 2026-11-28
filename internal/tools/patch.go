@@ -23,7 +23,8 @@ import (
 
 // PatchTool implements Tool. It validates and applies unified diffs.
 type PatchTool struct {
-	rootDir string
+	rootDir  string
+	observer FileAccessObserver
 }
 
 // PatchInput is the JSON schema accepted by the tool.
@@ -103,6 +104,7 @@ func (p *PatchTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	if err := atomicWorkspaceWrite(root, name, []byte(out)); err != nil {
 		return nil, fmt.Errorf("patch: write %s: %w", name, err)
 	}
+	notifyFileAccess(p.observer, p.rootDir, in.Path, FileWrite)
 	return json.Marshal(PatchOutput{
 		Path:         in.Path,
 		HunksApplied: len(hunks),

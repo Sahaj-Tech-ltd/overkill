@@ -348,7 +348,8 @@ func matchPathOrGlob(pattern, target string) bool {
 // Defaults to the OS shell; tests inject a fake.
 type AcceptanceRunner func(ctx context.Context, cmd string, timeout time.Duration, workdir string) (exitCode int, stdout, stderr string, err error)
 
-// DefaultAcceptanceRunner runs the command with `sh -c` in workdir.
+// DefaultAcceptanceRunner runs the command with `sh -c` (or `cmd /C` on
+// Windows without sh) in workdir.
 //
 // WARNING: This executes arbitrary shell commands from AcceptanceCheck.Cmd,
 // which may be LLM-generated or user-authored. Callers should prefer
@@ -369,7 +370,8 @@ func DefaultAcceptanceRunner(ctx context.Context, cmd string, timeout time.Durat
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	c := exec.CommandContext(cctx, "sh", "-c", cmd)
+	shell, flag := acceptanceShell()
+	c := exec.CommandContext(cctx, shell, flag, cmd)
 	if workdir != "" {
 		c.Dir = workdir
 	}
@@ -385,6 +387,18 @@ func DefaultAcceptanceRunner(ctx context.Context, cmd string, timeout time.Durat
 		return -1, so.String(), se.String(), runErr
 	}
 	return exit, so.String(), se.String(), nil
+}
+
+// acceptanceShell picks the shell acceptance commands run under: `sh -c`
+// everywhere it exists (Git for Windows provides one), and `cmd /C` on
+// Windows machines without sh, so acceptance checks still run there.
+func acceptanceShell() (string, string) {
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("sh"); err != nil {
+			return "cmd", "/C"
+		}
+	}
+	return "sh", "-c"
 }
 
 // AcceptanceScanner is a minimal command-scanning interface. Accept any

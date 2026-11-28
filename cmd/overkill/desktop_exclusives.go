@@ -52,6 +52,9 @@ func desktopExclusivesHost(services *runtimeServices, cfg *config.Config, home s
 			facts["orchestration.playbooks"] = api.HostFeature{State: "on", Reason: "playbook_* tools are registered for every session (store: <home>/playbooks)"}
 		}
 		facts["speculative.segments"] = api.HostFeature{State: "on", Reason: "segment_* tools are registered for every session (store: <home>/segments/<session>)"}
+		facts["orchestration.file_state"] = api.HostFeature{State: "on", Reason: "every session records its main agent's and sub-agents' fs and patch reads and writes; conflicts go to the Agents panel and the Alerts list"}
+		facts["orchestration.contracts"] = api.HostFeature{State: "on", Reason: "every session manager has the contract driver factory: delegate_task {contract} and the contract editor's Run autonomously start a scope-enforced child with acceptance checks"}
+		facts["orchestration.lats"] = api.HostFeature{State: "on", Reason: "every session gets lats_race and /lats: parallel child agents in per-branch git worktrees with winner-cancel (git workspaces only)"}
 		if base.RegressionBank != nil {
 			facts["security.test_walls"] = api.HostFeature{State: "on", Reason: "partial. Live for every session: regression bank tools (regression_record/list/verify) and the architecture wall tool. Not wired: test-quality scoring (no caller) and the truth-source wall (no response filter installed)"}
 		}

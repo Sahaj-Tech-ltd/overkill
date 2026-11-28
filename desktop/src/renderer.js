@@ -99,6 +99,7 @@ async function select(session) {
     current = session; evolutionView.reset(); flowView.reset(); clarification.reset();void clarification.sync(); canvasPanel.select(); $('chat-title').textContent = chatTitle(session);
     $('workspace-path').textContent = session.folder; $('transcript').replaceChildren();
     renderSavedHistory(history); chatSelected(session, history); harness.sessionChanged();
+    orchestrationPanel.reset();
     workspaceView.reset(); agreementPicker.reset(); $('peer-contract-pins').value = ''; clearReusedRequest(); reuseGeneration++;
     agentSelf = null; agentPeers = []; peerPage = null; peerDraft = null; browsingOlder = false;
     agentError(); agentError('', 'refresh');
@@ -169,6 +170,13 @@ async function submitMessage(text, draft = null) {
   // /deepplan and /plan deep run through the backend's plan.deep call.
   const deepPlan = window.overkillChatTools.deepPlanCommand(content);
   if (deepPlan) { if (loading) return false; clearDraft(); return runDeepPlan(deepPlan.root); }
+  // /lats N <task> starts a LATS race on the backend; each branch's progress
+  // shows in Agents → Sub-agents rather than in the transcript.
+  if (window.overkillChatTools.isLatsCommand(content)) {
+    try { await orchestrationPanel.startLats(content); } catch (e) { error(e.message); return false; }
+    clearDraft(); showSubagents(); $('activity').textContent = 'LATS race started. Follow each branch in Agents → Sub-agents.';
+    return true;
+  }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -347,6 +355,7 @@ function renderCorrespondence(messages, append = false) {
 }
 async function refreshAgents(older = false) {
   if (!ready || !current || (older && !peerPage?.has_more)) return;
+  if (!older) void orchestrationPanel.refresh();
   if (agentRefreshing) { refreshPending = true; return; }
   const sessionID = current.id;
   browsingOlder = older;
@@ -405,7 +414,12 @@ $('peer-composer').addEventListener('submit', async event => {
 });
 const agreementPicker = window.overkillRequestAgreements.create({api,document,session:()=>current,getPins:()=>$('peer-contract-pins').value,onApply:pins=>{$('peer-contract-pins').value=window.overkillRequestAgreements.formatPins(pins);reuseGeneration++;}});
 $('peer-choose-agreements').addEventListener('click',()=>agreementPicker.open());
-const workspaceView = window.overkillWorkspace.create({api, document, session: () => current, peers: () => agentPeers});
+const orchestrationPanel = window.overkillOrchestrationPanel.create({api, document, session: () => current});
+const workspaceView = window.overkillWorkspace.create({api, document, session: () => current, peers: () => agentPeers, orchestration: orchestrationPanel});
+function showSubagents() {
+  $('agents-panel').hidden = false; $('agents-toggle').setAttribute('aria-expanded', 'true');
+  $('team-tab-subagents').click();
+}
 setInterval(() => { if (ready && current && !$('agents-panel').hidden && !document.hidden && !browsingOlder) refreshAgents(); }, 3000);
 
 // Update only presence leaves: expiry must remain visible after transport loss,
@@ -947,6 +961,7 @@ function paletteActions() {
     {label: 'Stop response', run: () => $('stop').click(), enabled: !$('stop').hidden},
     {label: 'Toggle canvas', run: () => $('canvas-toggle').click(), enabled: true},
     {label: 'Toggle agents panel', run: () => $('agents-toggle').click(), enabled: true},
+    {label: 'Sub-agents', hint: 'LATS races contract runs file conflicts /lats', run: showSubagents, enabled: ready && !!current},
     {label: 'Exclusives', hint: '32 things nobody else has', run: () => harness.show('exclusives'), enabled: true},
     {label: 'Fun', hint: 'DOOM, fun facts, movie quotes, cooking mode, milestones', run: () => harness.show('fun'), enabled: true},
     {label: 'Play DOOM', hint: '/doom', run: () => harness.openDoom(), enabled: ready},

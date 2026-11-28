@@ -31,6 +31,7 @@
   {command:'/harness',description:'Show the harness notes the agent sees next'},
   {command:'/doom',description:'Play DOOM in its own window'},
   {command:'/permissions',description:'Recent approvals, refusals and overridden blocks'},
+  {command:'/lats',args:'[N] <task>',description:'Race N sub-agents on the task in separate git worktrees; the best one wins (LATS)'},
  ]);
  function modeFromReply(text){
   const match=/\*\*(Safe|YOLO|Auto|Plan|Build) mode\*\*/i.exec(typeof text==='string'?text:'');
@@ -84,6 +85,8 @@
  // Model titles arrive a moment after the first answer; the session list is
  // re-read until the title's source is the model (see session_titles.go).
  function titlePending(session){return !!session&&!session.title_source;}
+ // /lats goes to the backend's lats.start, not to the agent (desktop/src/orchestration.cjs parses it).
+ function isLatsCommand(text){return typeof text==='string'&&/^\/lats(\s|$)/i.test(text.trim());}
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;
   for(const item of messages||[]){const content=item.content??item.Content;if(typeof content==='string')chars+=content.length;}
@@ -118,6 +121,6 @@
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,deepPlanCommand,variantSections,titlePending,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,isLatsCommand,deepPlanCommand,variantSections,titlePending,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);

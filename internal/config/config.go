@@ -115,6 +115,9 @@ type Config struct {
 	HarnessDigest  HarnessDigestConfig  `toml:"harness_digest"`
 	StandingOrders StandingOrdersConfig `toml:"standing_orders"`
 	Introspection  IntrospectionConfig  `toml:"introspection"`
+	// Orchestration tunes LATS races, contract children and file-state
+	// conflict detection ([orchestration.*], docs/orchestration.md).
+	Orchestration OrchestrationConfig `toml:"orchestration"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.

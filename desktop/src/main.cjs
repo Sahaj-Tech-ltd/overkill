@@ -57,7 +57,7 @@ let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','diff-view.js','chat-tools.js','harness-core.js','harness.js','git-graph.js','git-graph.css','codeintel-panel.js'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','orchestration-panel.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','diff-view.js','chat-tools.js','harness-core.js','harness.js','git-graph.js','git-graph.css','codeintel-panel.js'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -893,6 +893,10 @@ else {
       managedExclusive: key => Object.hasOwn(EXCLUSIVE_MANAGED, key),
       saveExclusive: (key, value) => settings.setExclusive(key, value), savedExclusives: async () => exclusiveSwitches(await settings.publicSettings())});
     for (const [name, fn] of Object.entries(chatCalls)) register(`desktop:chat:${name}`, fn);
+    // Orchestration exclusives: LATS races (/lats), contract runs from the
+    // contract editor, file conflicts (Agents panel).
+    const {createOrchestrationCalls} = require('./orchestration.cjs');
+    for (const [name, fn] of Object.entries(createOrchestrationCalls({backend, sessionID, admit: requireWorkAdmission}))) register(`desktop:orch:${name}`, fn);
     // DOOM (Fun panel, /doom): its own sandboxed window on the backend's /doom page.
     doom = createDoomLauncher({BrowserWindow, session: electronSession, backend});
     register('desktop:chat:openDoom', () => doom.open());

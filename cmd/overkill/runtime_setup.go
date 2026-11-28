@@ -346,14 +346,20 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.SubagentManager = subagents.Manager
 	// Contracts with isolation:"worktree" run in their own git worktree
 	// (§8.5). No-op outside git repositories.
-	newParallelRunner(resolveWorktreeManager(workspace), subagents.Manager, workspace)
+	wt := resolveWorktreeManager(workspace)
+	newParallelRunner(wt, subagents.Manager, workspace)
+	// LATS races (lats_race, /lats), desktop-started contracts and the
+	// file-conflict view for this session.
+	orch := newOrchestration(r.cfg, id, workspace, subagents.Manager, wt)
+	deps.LATSRacer = orch
 	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen), mediagen.NewVideoTool(r.cfg.MediaGen, workspace), mediagen.NewMusicTool(r.cfg.MediaGen))
 	completionAuditor, stopAudit := newCompletionAuditor(r.cfg, workspace)
 	sessionExtensions := extensions.NewConfiguredManager(skillRegistry, r.cfg, r.home)
 	sessionExtensions.AddBackend(extensions.NewHooksBackend(hookRegistry))
 	var once sync.Once
-	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, Cleanup: func() {
+	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, Orchestration: orch, Cleanup: func() {
 		once.Do(func() {
+			orch.Close()
 			stopAudit()
 			stopVerifier()
 			for _, child := range subagents.Manager.ActiveChildren() {

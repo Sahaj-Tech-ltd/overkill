@@ -4,22 +4,13 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Sahaj-Tech-ltd/overkill/internal/childruntime"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 )
 
 func childWorkerFactory(cfg *config.Config, workspace string) subagent.WorkerFactory {
-	factory := childruntime.Factory{Workspace: workspace, Skills: skillRegistry, Resolve: func(provider, model string) (providers.Provider, string, error) {
-		return resolveChildProvider(cfg, provider, model)
-	}}
-	if cfg != nil {
-		factory.ReadOnly = cfg.Security.AutonomyLevel == "readonly"
-		factory.Instructions = cfg.Agent.Instructions
-		factory.Personality = personality.Config{Level: personality.ParseLevel(cfg.Personality.Level), Language: cfg.Personality.Language}
-	}
+	factory := childFactory(cfg, workspace)
 	return func(child subagent.RealWorkerConfig) (subagent.WorkerRunner, error) {
 		if child.MaxTokens == 0 && cfg != nil {
 			child.MaxTokens = cfg.Agent.MaxOutputTokens

@@ -14,7 +14,8 @@ import (
 )
 
 type FSTool struct {
-	rootDir string
+	rootDir  string
+	observer FileAccessObserver
 }
 
 type FSInput struct {
@@ -51,20 +52,32 @@ func (f *FSTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMe
 	if err := json.Unmarshal(input, &in); err != nil {
 		return nil, fmt.Errorf("fs: %w", err)
 	}
+	out, err := f.dispatch(ctx, &in)
+	if err == nil {
+		switch in.Action {
+		case "read":
+			notifyFileAccess(f.observer, f.rootDir, in.Path, FileRead)
+		case "write", "edit":
+			notifyFileAccess(f.observer, f.rootDir, in.Path, FileWrite)
+		}
+	}
+	return out, err
+}
 
+func (f *FSTool) dispatch(ctx context.Context, in *FSInput) (json.RawMessage, error) {
 	switch in.Action {
 	case "read":
-		return f.read(ctx, &in)
+		return f.read(ctx, in)
 	case "write":
-		return f.write(ctx, &in)
+		return f.write(ctx, in)
 	case "edit":
-		return f.edit(ctx, &in)
+		return f.edit(ctx, in)
 	case "glob":
-		return f.glob(ctx, &in)
+		return f.glob(ctx, in)
 	case "mkdir":
-		return f.mkdir(ctx, &in)
+		return f.mkdir(ctx, in)
 	case "stat":
-		return f.stat(ctx, &in)
+		return f.stat(ctx, in)
 	default:
 		return nil, fmt.Errorf("fs: unknown action %q", in.Action)
 	}

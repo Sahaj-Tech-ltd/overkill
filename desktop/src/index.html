@@ -7,6 +7,7 @@
   <title>Overkill</title>
   <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css"><link rel="stylesheet" href="git-graph.css">
   <script src="contract-editor.js" defer></script>
+  <script src="orchestration-panel.js" defer></script>
   <script src="request-review.js" defer></script><script src="request-agreements.js" defer></script>
   <script src="usage-reconciliation.js" defer></script>
   <script src="history.js" defer></script><script src="workspace.js" defer></script>
@@ -955,7 +956,7 @@
   <section id="agents-panel" aria-label="Agents">
     <div class="agents-heading"><div><div class="section-label">WORKSPACE TEAM</div><h2>Agents</h2></div><button id="agents-refresh" type="button">Refresh</button></div>
     <div class="team-tabs" role="tablist" aria-label="Workspace details">
-      <button id="team-tab-tasks" role="tab" aria-selected="true" aria-controls="team-view-tasks">Tasks</button><button id="team-tab-contracts" role="tab" aria-selected="false" aria-controls="team-view-contracts">Contracts</button><button id="team-tab-checks" role="tab" aria-selected="false" aria-controls="team-view-checks">Checks</button>
+      <button id="team-tab-tasks" role="tab" aria-selected="true" aria-controls="team-view-tasks">Tasks</button><button id="team-tab-contracts" role="tab" aria-selected="false" aria-controls="team-view-contracts">Contracts</button><button id="team-tab-checks" role="tab" aria-selected="false" aria-controls="team-view-checks">Checks</button><button id="team-tab-subagents" role="tab" aria-selected="false" aria-controls="team-view-subagents">Sub-agents</button>
     </div>
     <div id="team-view-tasks" role="tabpanel" aria-labelledby="team-tab-tasks">
     <p class="muted">Register this chat to work with agents in this checkout, or opt into the repository’s other Git worktrees. Requests run automatically when the recipient is available; accepted means queued, not completed.</p>
@@ -971,6 +972,7 @@
     </div>
     <div id="team-view-contracts" role="tabpanel" aria-labelledby="team-tab-contracts" hidden><p class="muted">Shared interfaces, owned paths, artifacts, and pinned dependencies.</p><button id="contract-new" type="button" disabled>New contract</button><div id="workspace-contracts"></div></div>
     <div id="team-view-checks" role="tabpanel" aria-labelledby="team-tab-checks" hidden><div id="workspace-checks"></div></div>
+    <div id="team-view-subagents" role="tabpanel" aria-labelledby="team-tab-subagents" hidden><p class="muted">This chat's own sub-agents: LATS races, contract runs and file conflicts. No registration needed.</p><div id="orchestration-view"></div></div>
   </section>
   <dialog id="task-inspector" aria-labelledby="task-title"><div class="inspector-heading"><div><div class="section-label">TASK DETAILS</div><h2 id="task-title">Peer request</h2></div><button id="task-close" type="button" aria-label="Close task details">Close</button></div><div class="task-toolbar"><span id="task-state" class="state-badge">Loading</span><button id="task-refresh" type="button">Refresh task</button></div><p id="task-reference" class="muted"></p><p id="task-error" role="alert"></p><h3>Prerequisite graph</h3><div id="task-dependencies"></div><h3>Reported usage</h3><div id="task-usage"></div><button id="task-review" type="button" hidden>Review budget and replay</button><button id="task-reconcile" type="button" hidden>Inspect usage evidence</button><h3>Message</h3><pre id="task-payload"></pre><h3>Activity</h3><ol id="task-events"></ol><button id="task-more" hidden>Load more activity</button></dialog>
   <dialog id="request-agreements" aria-labelledby="request-agreement-title"><h2 id="request-agreement-title">Required agreements</h2><p class="muted">Choose exact revisions for this request. Saved pins stay selected until you explicitly change them.</p><div id="request-agreement-list"></div><p id="request-agreement-error" role="alert"></p><div class="dialog-actions"><button id="request-agreement-cancel" type="button">Cancel</button><button id="request-agreement-apply" type="button">Use selection</button></div></dialog>

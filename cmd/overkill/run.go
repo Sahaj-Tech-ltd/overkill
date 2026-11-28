@@ -36,7 +36,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/input"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/lats"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
@@ -676,27 +675,22 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 
 		// P3: LATS — multi-branch tree search.
 		if latsEnabled {
-			branches := []lats.Branch{
-				{ID: "direct", Approach: "direct solution"},
-				{ID: "careful", Approach: "careful step-by-step analysis"},
+			// Each branch is its own child agent in its own git worktree,
+			// racing in parallel; the first passing branch cancels the rest.
+			if latsService == nil {
+				latsService = newOrchestration(cfg, "run", cwd, nil, resolveWorktreeManager(cwd))
+				defer latsService.Close()
 			}
-			runner := lats.RunnerFunc(func(ctx context.Context, branch lats.Branch, workdir string) (string, string, error) {
-				r, e := a.Run(ctx, input)
-				if e != nil {
-					return "failed", "", e
-				}
-				return "completed", r.Response, nil
-			})
-			results, latsErr := lats.Race(ctx, branches, runner, nil, lats.Options{
-				MaxBranches:      2,
-				PerBranchTimeout: 5 * time.Minute,
-				FallbackWorkdir:  cwd,
-			}, nil)
-			if latsErr == nil && len(results) > 0 {
-				result = &agent.RunResult{Response: results[0].Response}
-				fmt.Printf("%sLATS winner: %s (score %.2f)%s\n", colorDim, results[0].Branch.Approach, results[0].Score, colorReset)
-			} else {
+			snap, latsErr := runLATSRace(ctx, latsService, input, os.Stdout)
+			switch {
+			case latsErr != nil:
+				fmt.Printf("%sLATS unavailable: %v; running a single agent instead%s\n", colorYellow, latsErr, colorReset)
 				result, err = a.Run(ctx, input)
+			case snap.Winner == "":
+				fmt.Printf("%sLATS: %s%s\n", colorYellow, snap.Summary, colorReset)
+				result = &agent.RunResult{Response: "No LATS branch passed."}
+			default:
+				result = &agent.RunResult{Response: latsWinnerText(snap)}
 			}
 		} else {
 			result, err = a.Run(ctx, input)

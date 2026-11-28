@@ -12,6 +12,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/extensions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/orchestration"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
@@ -37,6 +38,9 @@ type SessionRuntime struct {
 	CompletionAuditor     *audit.Auditor
 	GoalStore             *agent.GoalStore
 	SubagentManager       agent.SubagentManager
+	// Orchestration, when set, is the session's LATS races, contract children
+	// and file-conflict view (orchestration.* RPCs, exclusives.status).
+	Orchestration *orchestration.Service
 	// ConfigureAgent, when set, runs once after the agent is fully assembled
 	// (CLI and API paths alike) to attach host-owned observers: routine event
 	// forwarding, flag-gated speculation, model-swap recalibration notices.

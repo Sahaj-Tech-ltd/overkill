@@ -2,7 +2,7 @@
 (function(root) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const semanticJSON = value => Array.isArray(value) ? `[${value.map(semanticJSON).join(',')}]` : value && typeof value==='object' ? `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${semanticJSON(value[key])}`).join(',')}}` : JSON.stringify(value);
-  function create({document: doc, api, session, onSaved}) {
+  function create({document: doc, api, session, onSaved, onRun}) {
     const el = (tag, text) => {const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
     const dialog=el('dialog'), form=el('form'), title=el('h2'), status=el('p'), fields={}, controls=[];
     dialog.id='contract-editor';dialog.setAttribute('aria-labelledby','contract-editor-title');title.id='contract-editor-title';
@@ -24,6 +24,15 @@
     for(const value of ['','compatible','additive','breaking']){const option=el('option',value||'Choose when changing the schema or version');option.value=value;kind.append(option);}
     const changeLabel=el('label','Compatibility change');changeLabel.append(kind);change.append(changeLabel);form.append(change);
     field('change','Describe the compatibility change',{area:true,max:4096});controls.push(kind);
+    // Run autonomously: hand this draft to a contract-driven sub-agent of the
+    // chat (scope = owned paths, verified by artifacts + acceptance commands).
+    const run=el('fieldset'), runCommands=el('textarea'), runIsolate=el('input'), runButton=el('button','Run autonomously'), runStatus=el('p');
+    run.id='contract-run';runCommands.id='contract-run-commands';runCommands.rows=3;runCommands.maxLength=8000;runIsolate.id='contract-run-isolate';runIsolate.type='checkbox';
+    runButton.id='contract-run-start';runButton.type='button';runStatus.id='contract-run-status';runStatus.setAttribute('role','status');
+    const runHelp=el('p','Starts a sub-agent of this chat on this draft without publishing it. It may write only the owned paths; the run completes when every artifact exists and every acceptance command exits 0. Follow it in Agents → Sub-agents.');runHelp.className='muted';
+    const commandsLabel=el('label','Acceptance commands (one per line, run in the workspace)');commandsLabel.append(runCommands);
+    const isolateLabel=el('label','Run in its own git worktree (the result stays on its branch)');isolateLabel.append(runIsolate);
+    run.append(el('legend','Run autonomously'),runHelp,commandsLabel,isolateLabel,runButton,runStatus);run.hidden=typeof api?.orchestration?.contractRun!=='function';form.append(run);
     const actions=el('div'), cancel=el('button','Cancel'), save=el('button','Publish contract');actions.className='dialog-actions';cancel.type='button';save.type='submit';save.id='contract-save';actions.append(cancel,save);form.append(status,actions);dialog.append(form);doc.body.append(dialog);
     let current=null, serial=0;
     const valid=state=>current===state && state.sessionID===session()?.id;
@@ -39,7 +48,7 @@
     }
     function open(contract,list=[]) {
       reset();controls.splice(controls.indexOf(kind)+1);const state={sessionID:session()?.id,contract:contract?clone(contract):null,artifacts:[],dependencies:[],pending:false,serial:++serial};
-      if(!state.sessionID)return;current=state;pending(false);status.textContent='';
+      if(!state.sessionID)return;current=state;pending(false);status.textContent='';runStatus.textContent='';runCommands.value='';runIsolate.checked=false;runButton.disabled=false;
       const spec=state.contract?.spec||{};
       title.textContent=contract?`Edit ${spec.name} · revision ${contract.revision}`:'New interface contract';save.textContent=contract?'Publish next revision':'Publish contract';
       for(const [name,value] of Object.entries({name:spec.name||'',endpoint:spec.endpoint||'',version:spec.schema_version||'1',schema:JSON.stringify(spec.schema||{type:'object'},null,2),criteria:(spec.acceptance_criteria||[]).join('\n'),paths:(spec.owned_paths||[]).join('\n'),change:''}))fields[name].value=value;
@@ -59,15 +68,32 @@
     }
     addArtifact.addEventListener('click',()=>{if(current&&!current.pending)artifactRow(current);});
     cancel.addEventListener('click',reset);dialog.addEventListener('cancel',reset);dialog.addEventListener('close',()=>{current=null;});
+    // The draft as a contract spec; throws a user-facing message when invalid.
+    function draftSpec(state) {
+      const schema=JSON.parse(fields.schema.value);if(!schema||typeof schema!=='object'||Array.isArray(schema))throw new Error('Response schema must be a JSON object.');
+      const lines=value=>value.split('\n').map(line=>line.trim()).filter(Boolean);
+      const spec={...(state.contract?.spec||{}),name:fields.name.value.trim(),endpoint:fields.endpoint.value.trim(),schema_version:fields.version.value.trim(),schema,acceptance_criteria:lines(fields.criteria.value),owned_paths:lines(fields.paths.value),artifacts:state.artifacts.map(item=>({...item.original,name:item.name.value.trim(),path:item.path.value.trim()})),dependencies:state.dependencies.filter(item=>Number(item.select.value)>0).map(item=>({contract_id:item.id,revision:Number(item.select.value)})),compatibility_changes:state.contract?.spec.compatibility_changes||[]};
+      delete spec.workspace;
+      if(!spec.name||!spec.endpoint||!spec.schema_version||!spec.acceptance_criteria.length)throw new Error('Include a name, interface, version and at least one acceptance criterion.');
+      return {spec,schema};
+    }
+    runButton.addEventListener('click',async()=>{
+      const state=current;if(!state||!valid(state)||state.running)return;
+      let spec;try{({spec}=draftSpec(state));}catch(error){runStatus.textContent=error.message;return;}
+      state.running=true;runButton.disabled=true;runStatus.textContent='Starting the sub-agent…';
+      try {
+        const result=await api.orchestration.contractRun({sessionID:state.sessionID,spec,commands:runCommands.value,isolate:runIsolate.checked});
+        if(!valid(state))return;
+        runStatus.textContent=`Started ${result?.contractID||'the run'}. Follow it in Agents → Sub-agents.`;
+        if(onRun)await onRun(result);
+      } catch(error){if(valid(state))runStatus.textContent=error.message;}
+      finally{state.running=false;if(valid(state))runButton.disabled=false;}
+    });
     form.addEventListener('submit',async event=>{
       event.preventDefault();const state=current;if(!state||!valid(state)||state.pending||state.needsRefresh)return;
       let spec;
       try {
-        const schema=JSON.parse(fields.schema.value);if(!schema||typeof schema!=='object'||Array.isArray(schema))throw new Error('Response schema must be a JSON object.');
-        const lines=value=>value.split('\n').map(line=>line.trim()).filter(Boolean);
-        spec={...(state.contract?.spec||{}),name:fields.name.value.trim(),endpoint:fields.endpoint.value.trim(),schema_version:fields.version.value.trim(),schema,acceptance_criteria:lines(fields.criteria.value),owned_paths:lines(fields.paths.value),artifacts:state.artifacts.map(item=>({...item.original,name:item.name.value.trim(),path:item.path.value.trim()})),dependencies:state.dependencies.filter(item=>Number(item.select.value)>0).map(item=>({contract_id:item.id,revision:Number(item.select.value)})),compatibility_changes:state.contract?.spec.compatibility_changes||[]};
-        delete spec.workspace;
-        if(!spec.name||!spec.endpoint||!spec.schema_version||!spec.acceptance_criteria.length)throw new Error('Include a name, interface, version and at least one acceptance criterion.');
+        let schema;({spec,schema}=draftSpec(state));
         if(kind.value)spec.compatibility_changes=[...spec.compatibility_changes,{kind:kind.value,from_version:state.contract?.spec.schema_version||spec.schema_version,to_version:spec.schema_version,description:fields.change.value.trim()}];
         const interfaceChanged=state.contract&&(semanticJSON(schema)!==semanticJSON(state.contract.spec.schema)||spec.endpoint!==state.contract.spec.endpoint);
         if(interfaceChanged&&spec.schema_version===state.contract.spec.schema_version)throw new Error('Changing the interface or response schema requires a new schema version.');
