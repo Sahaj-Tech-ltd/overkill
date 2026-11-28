@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -62,3 +64,33 @@ func TestSupervisedAndSafeAskThroughTheClient(t *testing.T) {
 	require.True(t, a.checkToolApproval("shell", `{"command":"rm -rf build"}`))
 	require.Equal(t, 3, asked, "auto never asks")
 }
+
+// A call-aware approval callback receives the provider call ID and context,
+// takes precedence over the plain callback, and its "allow for this chat"
+// is remembered like the plain one.
+func TestApprovalRequestFuncReceivesCallIdentity(t *testing.T) {
+	a := &Agent{}
+	plainAsked := 0
+	a.SetApprovalFunc(func(tool, args, risk string) Approval { plainAsked++; return Approval{} })
+	var got []ApprovalRequest
+	a.SetApprovalRequestFunc(func(req ApprovalRequest) Approval {
+		got = append(got, req)
+		return Approval{Allow: true, Persist: true}
+	})
+	ctx := context.WithValue(context.Background(), approvalTestKey{}, "turn")
+	require.True(t, a.checkToolCallApproval(ctx, "call_1", "fs", `{"action":"write","path":"a.go","content":"x"}`))
+	require.Len(t, got, 1)
+	require.Equal(t, "call_1", got[0].ToolCallID)
+	require.Equal(t, "fs", got[0].ToolName)
+	require.Equal(t, "medium", got[0].Risk)
+	require.Equal(t, "turn", got[0].Ctx.Value(approvalTestKey{}))
+	require.Zero(t, plainAsked)
+	require.True(t, a.checkToolCallApproval(ctx, "call_2", "fs", `{"action":"write","path":"b.go","content":"y"}`))
+	require.Len(t, got, 1, "persisted approval covers later calls of the tool")
+
+	a.SetApprovalRequestFunc(nil)
+	require.False(t, a.checkToolCallApproval(ctx, "call_3", "git", `{"args":["status"]}`))
+	require.Equal(t, 1, plainAsked, "clearing the call-aware callback falls back to the plain one")
+}
+
+type approvalTestKey struct{}
