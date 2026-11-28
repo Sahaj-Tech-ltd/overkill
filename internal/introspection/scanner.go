@@ -27,6 +27,8 @@ type ScanResult struct {
 	IgnoredCount  int
 	ScannedFiles  int
 	GitignoreRoot string
+	// Truncated is set when WalkAndSummarizeLimit stopped at its file cap.
+	Truncated bool
 }
 
 type PackageSummary struct {
@@ -67,6 +69,12 @@ var defaultIgnoreDirs = map[string]bool{
 // WalkAndSummarize walks dir respecting common ignore patterns and returns a
 // structural summary suitable for rendering as CODEBASE.md.
 func WalkAndSummarize(dir string) (*ScanResult, error) {
+	return WalkAndSummarizeLimit(dir, 0)
+}
+
+// WalkAndSummarizeLimit is WalkAndSummarize that stops after maxFiles
+// source files (0 = no limit), so large repositories stay bounded.
+func WalkAndSummarizeLimit(dir string, maxFiles int) (*ScanResult, error) {
 	res := &ScanResult{Root: dir}
 
 	gi := loadGitignore(filepath.Join(dir, ".gitignore"))
@@ -95,6 +103,10 @@ func WalkAndSummarize(dir string) (*ScanResult, error) {
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return nil // skip unreadable
+		}
+		if maxFiles > 0 && res.ScannedFiles >= maxFiles {
+			res.Truncated = true
+			return filepath.SkipAll
 		}
 		rel, _ := filepath.Rel(dir, path)
 		if rel == "." {
