@@ -19,6 +19,7 @@ import (
 	"go/token"
 	"go/types"
 	"regexp"
+	"strings"
 )
 
 type compLitRec struct {
@@ -37,8 +38,18 @@ func isFuncType(t types.Type) bool {
 	return ok
 }
 
-// bridgeRegisterCalls handles X.Register("ns.method", fn) on module types.
+// bridgeRegisterCalls handles X.Register("ns.method", fn) on module types. A single-word
+// name ("ping") is taken too when the same Register method also registers dotted names
+// (it is that server's method table, not an unrelated registry).
 func (l *loader) bridgeRegisterCalls() {
+	type reg struct {
+		c    callRec
+		s    string
+		fn   *types.Func
+		args []ast.Expr
+	}
+	var regs []reg
+	dotted := map[*types.Func]bool{}
 	for _, c := range l.calls {
 		fn := l.calleeFunc(c.call)
 		if fn == nil || fn.Name() != "Register" || !l.isModuleObj(fn) {
@@ -49,15 +60,84 @@ func (l *loader) bridgeRegisterCalls() {
 			continue
 		}
 		s, ok := l.constString(args[0])
-		if !ok || !rpcMethodName.MatchString(s) {
+		if !ok || !isFuncType(l.info.TypeOf(args[1])) {
 			continue
 		}
-		if !isFuncType(l.info.TypeOf(args[1])) {
+		if rpcMethodName.MatchString(s) {
+			dotted[fn] = true
+		} else if !rpcWord.MatchString(s) {
 			continue
 		}
-		l.registerRoute(false, s, nil, args[1], c.from, args[0])
+		regs = append(regs, reg{c, s, fn, args})
+	}
+	for _, r := range regs {
+		if !rpcMethodName.MatchString(r.s) && !dotted[r.fn] {
+			continue
+		}
+		l.registerRoute(false, r.s, nil, r.args[1], r.c.from, r.args[0])
 	}
 }
+
+var rpcWord = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// bridgeRPCClientCalls handles Go clients of an RPC server: client.Call("ping", nil) with a
+// module method named Call whose first argument is a constant naming a registered rpc node.
+func (l *loader) bridgeRPCClientCalls() {
+	for _, c := range l.calls {
+		fn := l.calleeFunc(c.call)
+		if fn == nil || (fn.Name() != "Call" && fn.Name() != "CallContext") || !l.isModuleObj(fn) || len(c.call.Args) == 0 {
+			continue
+		}
+		arg := c.call.Args[0]
+		if fn.Name() == "CallContext" && len(c.call.Args) > 1 {
+			arg = c.call.Args[1]
+		}
+		s, ok := l.constString(arg)
+		if !ok || l.g.nodes["rpc:"+s] == nil {
+			continue
+		}
+		if bl, ok := unparen(arg).(*ast.BasicLit); ok {
+			l.bridgeLits[bl] = true
+		}
+		l.g.edge(c.from, "rpc:"+s, "invokes", l.loc(arg.Pos()))
+	}
+}
+
+// bridgeEmitCalls handles events sent through an emit helper with a constant name:
+// a.emit("diagnostic_suggestion", payload), bus.Emit(EventKindX, ...). The callee is a
+// module function or method whose name starts with "emit" (any case) and whose first
+// parameter is a string named like an event (event, kind, typ) or of an event enum type;
+// the constant becomes event:<value>.
+func (l *loader) bridgeEmitCalls() {
+	for _, c := range l.calls {
+		fn := l.calleeFunc(c.call)
+		if fn == nil || !l.isModuleObj(fn) || len(c.call.Args) == 0 || !strings.HasPrefix(strings.ToLower(fn.Name()), "emit") {
+			continue
+		}
+		sig, ok := fn.Type().(*types.Signature)
+		if !ok || sig.Params().Len() == 0 {
+			continue
+		}
+		if b, ok := sig.Params().At(0).Type().Underlying().(*types.Basic); !ok || b.Info()&types.IsString == 0 {
+			continue
+		}
+		if pn := strings.ToLower(sig.Params().At(0).Name()); !strings.Contains(pn, "event") && !strings.Contains(pn, "kind") && pn != "typ" && pn != "type" && !l.isEventEnumType(sig.Params().At(0).Type()) {
+			continue
+		}
+		arg := c.call.Args[0]
+		ev := l.eventIDFromExpr(arg)
+		if ev == "" || !eventName.MatchString(strings.TrimPrefix(ev, "event:")) {
+			continue
+		}
+		if bl, ok := unparen(arg).(*ast.BasicLit); ok {
+			l.bridgeLits[bl] = true
+		}
+		l.ensureEvent(ev, arg.Pos())
+		l.g.edge(c.from, ev, "emits", l.loc(arg.Pos()))
+	}
+}
+
+var eventName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.:\-]*$`)
 
 // bridgeMethodTables handles map[string]<func type>{"ns.method": handler}.
 func (l *loader) bridgeMethodTables() {

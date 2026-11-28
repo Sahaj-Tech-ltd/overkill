@@ -4,15 +4,25 @@
 // symbol coverage. Node built-ins only, no LLM, no clock: the same inputs
 // always give byte-identical outputs.
 //
-//   node tools/featuremap/build.mjs [--root <repo>] [--features <file>] [--out <dir>]
+//   node tools/featuremap/build.mjs [--root <repo>] [--features <file>] [--mapping <dir>]
+//                                   [--out <dir>] [--graph] [--only <id,id,...>]
 //
 // Inputs:  docs/featuremap/raw/*.json (every file shaped {source,nodes,edges};
 //          other files there, such as surfaces.json, are skipped)
-//          tools/featuremap/features.json (the only curated input: feature seeds)
-// Outputs: <out>/graph.json     merged graph
+//          tools/featuremap/features.json (curated catalog: feature claims and coarse seeds)
+//          tools/featuremap/mapping/new-features.json (optional: whole new feature objects)
+//          tools/featuremap/mapping/part-*.json (curated overlays, applied in filename order)
+// Outputs: <out>/graph.json     merged graph (only when <out> is docs/featuremap, or with --graph)
 //          <out>/bridges.json   join quality of rpc / cfg / event / ipc / preload / cli / http / slash
-//          <out>/chains.json    per feature: up to 3 shortest chains to a ui:* node per chain type, or "??"
+//          <out>/chains.json    per feature: up to 3 cheapest chains to a ui:* node per chain type, ui_status
 //          <out>/coverage.json  per go/js symbol: owning features, "shared", or "??" (orphan)
+//          <out>/members.json   per feature: the nodes it owns, by kind; orphans by package
+//
+// --out <dir>   write the outputs there (relative to the repo root), so several
+//               checkers can build into docs/featuremap/_tmp/<label>/ at once.
+// --graph       also write graph.json when --out is not docs/featuremap.
+// --only <ids>  find chains only for these feature ids (comma separated);
+//               chains.json then lists only them. Coverage still uses every feature.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,9 +31,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : dflt; };
 const ROOT = path.resolve(opt('--root', path.join(HERE, '..', '..')));
+const DEFAULT_OUT = path.resolve(ROOT, 'docs/featuremap');
 const OUT = path.resolve(ROOT, opt('--out', 'docs/featuremap'));
+const WRITE_GRAPH = OUT === DEFAULT_OUT || args.includes('--graph');
 const RAW = path.resolve(ROOT, opt('--raw', 'docs/featuremap/raw'));
 const FEATURES = path.resolve(ROOT, opt('--features', 'tools/featuremap/features.json'));
+const MAPPING = path.resolve(ROOT, opt('--mapping', 'tools/featuremap/mapping'));
+const ONLY = opt('--only', null);
 
 // ---------------------------------------------------------------- helpers
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order, never locale
@@ -63,7 +77,7 @@ const NODE_LEAD = ['id', 'kind', 'name', 'file', 'line', 'from', 'to'];
 const MODULE = 'github.com/Sahaj-Tech-ltd/overkill';
 // Which source's location/props win when one id comes from several sources:
 // the defining side (Go registers rpc/cfg/cli/tool) first.
-const SOURCE_PRIORITY = ['go', 'desktop', 'tui', 'website'];
+const SOURCE_PRIORITY = ['go', 'desktop', 'tui', 'web', 'ide', 'website'];
 const srcRank = s => { const i = SOURCE_PRIORITY.indexOf(s); return i < 0 ? SOURCE_PRIORITY.length : i; };
 
 // ---------------------------------------------------------------- 1. merge
@@ -127,12 +141,16 @@ for (const { g } of graphs) for (const e of g.edges) {
 // http:<METHOD> <path> matches a Go route registered without a method
 // (http:ANY <path>) on exactly the same path. Prefix/subtree routes are not
 // matched, because desktop-local servers (remote.cjs) serve similar paths.
+// A route a frontend local server registers itself (remote.cjs `p === '/api/sessions' &&
+// method === 'GET'`) is served there, so it is not joined to a Go route of the same path.
 let derivedEdges = 0;
+const jsServed = new Set();
+for (const { g } of graphs) if (g.source !== 'go') for (const e of g.edges) if (e.kind === 'registers' && e.from.startsWith('http:')) jsServed.add(e.from);
 for (const id of nodeIds) {
   const m = /^http:([A-Z]+) (.*)$/.exec(id); if (!m || m[1] === 'ANY') continue;
   const any = `http:ANY ${m[2]}`;
   const n = merged.get(id), a = merged.get(any);
-  if (!a || !a.sources.includes('go') || n.sources.includes('go')) continue;
+  if (!a || !a.sources.includes('go') || n.sources.includes('go') || jsServed.has(id)) continue;
   const k = [id, any, 'matches', '', '0'.padStart(8, '0')].join('\u0000');
   if (!edgeMap.has(k)) { edgeMap.set(k, { from: id, to: any, kind: 'matches', file: '', line: 0 }); derivedEdges++; }
 }
@@ -146,11 +164,13 @@ const graphStats = {
   kind_conflicts: kindConflicts.length,
 };
 fs.mkdirSync(OUT, { recursive: true });
-writeJSON(path.join(OUT, 'graph.json'), {
-  source: 'merged', inputs: graphs.map(x => ({ file: `raw/${x.file}`, source: x.g.source, nodes: x.g.nodes.length, edges: x.g.edges.length })),
-  skipped_inputs: skipped.map(f => `raw/${f}`), stats: graphStats, nodes, edges,
-}, ['nodes', 'edges'], NODE_LEAD);
-log(`build: graph.json nodes=${nodes.length} edges=${edges.length} bytes=${fs.statSync(path.join(OUT, 'graph.json')).size}`);
+if (WRITE_GRAPH) {
+  writeJSON(path.join(OUT, 'graph.json'), {
+    source: 'merged', inputs: graphs.map(x => ({ file: `raw/${x.file}`, source: x.g.source, nodes: x.g.nodes.length, edges: x.g.edges.length })),
+    skipped_inputs: skipped.map(f => `raw/${f}`), stats: graphStats, nodes, edges,
+  }, ['nodes', 'edges'], NODE_LEAD);
+  log(`build: graph.json nodes=${nodes.length} edges=${edges.length} bytes=${fs.statSync(path.join(OUT, 'graph.json')).size}`);
+} else log(`build: graph nodes=${nodes.length} edges=${edges.length} (graph.json not written to ${OUT}; pass --graph)`);
 
 // ---------------------------------------------------------------- index
 const N = nodes.length;
@@ -214,11 +234,13 @@ const neighbours = (i, dirList, kinds) => {
 const surfaceOf = id => {
   if (id.startsWith('js:desktop/') || id.startsWith('ui:desktop')) return 'desktop';
   if (id.startsWith('js:tui/') || id.startsWith('ui:tui')) return 'tui';
+  if (id.startsWith('js:internal/web/static/')) return 'web';
+  if (id.startsWith('js:ide/')) return 'ide';
   if (id.startsWith('go:') || id.startsWith('gopkg:')) return 'go';
   if (id.startsWith('ui:')) return id.slice(3, id.indexOf('#'));
   return '';
 };
-const isFront = id => id.startsWith('js:desktop/') || id.startsWith('js:tui/');
+const isFront = id => id.startsWith('js:desktop/') || id.startsWith('js:tui/') || id.startsWith('js:internal/web/static/') || id.startsWith('js:ide/');
 const isFrontOrSlash = id => isFront(id) || id.startsWith('slash:desktop:') || id.startsWith('slash:tui:');
 const loc = i => `${nodes[i].file}:${nodes[i].line}`;
 const eloc = ei => `${edges[ei].file}:${edges[ei].line}`;
@@ -349,7 +371,7 @@ function bridgeSimple(kind, frontendIsCaller = true) {
     const viaMatch = neighbours(i, 'out', ['matches']).flatMap(x => neighbours(x.n, 'out', ['registers']));
     const goReg = [...neighbours(i, 'out', ['registers']), ...viaMatch].filter(x => nodeIds[x.n].startsWith('go:'));
     const jsReg = neighbours(i, 'out', ['registers']).filter(x => isFront(nodeIds[x.n]));
-    const front = [...neighbours(i, 'in', ['invokes']), ...neighbours(i, 'in', ['matches']).flatMap(x => neighbours(x.n, 'in', ['invokes']))].filter(x => isFrontOrSlash(nodeIds[x.n]));
+    const front = [...neighbours(i, 'in', ['invokes', 'launches']), ...neighbours(i, 'in', ['matches']).flatMap(x => neighbours(x.n, 'in', ['invokes']))].filter(x => isFrontOrSlash(nodeIds[x.n]));
     if (front.length && !goReg.length && !jsReg.length) dangling.push({ id, invoked_by: refList(front.map(x => `${nodeIds[x.n]} @ ${eloc(x.ei)}`)) });
     else if (goReg.length && !front.length) backendOnly.push(id);
     else if (front.length) joined++;
@@ -372,15 +394,117 @@ bridges.summary = Object.fromEntries(['rpc', 'cfg', 'events', 'ipc', 'cli', 'htt
 writeJSON(path.join(OUT, 'bridges.json'), bridges, []);
 log('build: bridges.json', JSON.stringify(bridges.summary));
 
-// ---------------------------------------------------------------- 3. chains
+// ---------------------------------------------------------------- 3. features: catalog + curated overlays
+// features.json is the catalog. tools/featuremap/mapping/ holds the curated
+// part of this round: new-features.json (whole new feature objects) and
+// part-*.json (per-feature overlays), applied in that order, parts in filename
+// order. A file that does not parse, or an entry that is malformed or names an
+// unknown id, is skipped and listed under summary.input_errors in chains.json;
+// it never stops the build.
+const inputErrors = [];   // {file, id?, error}: the file, entry or field was skipped
+const inputWarnings = []; // {file, id?, warning}: applied, but worth a look
+const relFile = f => path.relative(ROOT, f).split(path.sep).join('/');
+const cleanMsg = m => String(m).split(ROOT).join('<repo>').split(ROOT.split(path.sep).join('/')).join('<repo>');
+const isStrList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
+function readJSONInput(file) {
+  try { return { ok: true, v: JSON.parse(fs.readFileSync(file, 'utf8')) }; }
+  catch (e) { inputErrors.push({ file: relFile(file), error: `cannot read or parse: ${cleanMsg(e.message)}` }); return { ok: false }; }
+}
+// accepted shapes: [entry...], {features:[entry...]}, {entries:[entry...]}, {<id>: {...entry}}
+function entriesOf(doc, file) {
+  if (Array.isArray(doc)) return doc;
+  if (doc && typeof doc === 'object') {
+    if (Array.isArray(doc.features)) return doc.features;
+    if (Array.isArray(doc.entries)) return doc.entries;
+    const ks = Object.keys(doc).sort(cmp);
+    if (ks.length && ks.every(k => doc[k] && typeof doc[k] === 'object' && !Array.isArray(doc[k]))) return ks.map(k => ({ ...doc[k], id: doc[k].id ?? k }));
+  }
+  inputErrors.push({ file, error: 'expected [entry, ...], {"features": [...]}, {"entries": [...]} or {"<id>": {...}}' });
+  return [];
+}
+const CATALOG = relFile(FEATURES);
+const OVERLAY_FIELDS = ['seeds', 'ui_expected', 'implementation', 'claim_check', 'claim_note', 'evidence', 'history'];
+const LIST_FIELDS = new Set(['seeds', 'ui_expected']);
+const NEW_REQUIRED = ['name', 'category', 'claim', 'sources', 'tier'];
 const featuresDoc = JSON.parse(fs.readFileSync(FEATURES, 'utf8'));
-const features = (featuresDoc.features || []).slice().sort((a, b) => cmp(a.id, b.id));
+const featById = new Map();
+for (const f of featuresDoc.features || []) {
+  // catalog ui seeds are curated evidence: they become ui_expected
+  const seeds = isStrList(f.seeds) ? f.seeds : [];
+  featById.set(f.id, { ...f, seeds: seeds.filter(s => !s.startsWith('ui:')), ui_expected: uniqSorted([...(isStrList(f.ui_expected) ? f.ui_expected : []), ...seeds.filter(s => s.startsWith('ui:'))]), _seedsFrom: CATALOG, _overlays: [], _new: false });
+}
+const mappingFiles = fs.existsSync(MAPPING) && fs.statSync(MAPPING).isDirectory() ? fs.readdirSync(MAPPING).sort(cmp) : [];
+const partFiles = mappingFiles.filter(f => /^part-.*\.json$/.test(f));
+let newFeatureCount = 0, overlayCount = 0;
+// list fields must be lists of strings; anything else is skipped with an error
+function checkedFields(e, file, keys) {
+  const r = {};
+  for (const k of keys) {
+    if (!(k in e) || e[k] === undefined) continue;
+    if (LIST_FIELDS.has(k) && !isStrList(e[k])) { inputErrors.push({ file, id: e.id, error: `${k} must be a list of strings; field skipped` }); continue; }
+    r[k] = e[k];
+  }
+  return r;
+}
+if (mappingFiles.includes('new-features.json')) {
+  const file = relFile(path.join(MAPPING, 'new-features.json'));
+  const doc = readJSONInput(path.join(MAPPING, 'new-features.json'));
+  if (doc.ok) for (const e of entriesOf(doc.v, file)) {
+    if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.id !== 'string' || !e.id) { inputErrors.push({ file, error: `entry without a string id skipped: ${stable(e).slice(0, 120)}` }); continue; }
+    if (featById.has(e.id)) { inputErrors.push({ file, id: e.id, error: 'id already exists (catalog or an earlier entry); overlay it from a part-*.json file instead' }); continue; }
+    const missingKeys = NEW_REQUIRED.filter(k => e[k] === undefined);
+    if (missingKeys.length) inputWarnings.push({ file, id: e.id, warning: `new feature lacks ${missingKeys.join(', ')}` });
+    const f = { ...e, seeds: [], ui_expected: [], _seedsFrom: file, _overlays: [file], _new: true };
+    Object.assign(f, checkedFields(e, file, ['seeds', 'ui_expected']));
+    featById.set(e.id, f); newFeatureCount++;
+  }
+}
+for (const pf of partFiles) {
+  const file = relFile(path.join(MAPPING, pf));
+  const doc = readJSONInput(path.join(MAPPING, pf));
+  if (!doc.ok) continue;
+  for (const e of entriesOf(doc.v, file)) {
+    if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.id !== 'string' || !e.id) { inputErrors.push({ file, error: `entry without a string id skipped: ${stable(e).slice(0, 120)}` }); continue; }
+    const f = featById.get(e.id);
+    if (!f) { inputErrors.push({ file, id: e.id, error: 'unknown feature id; entry skipped (add it to mapping/new-features.json first)' }); continue; }
+    const extra = Object.keys(e).filter(k => k !== 'id' && !OVERLAY_FIELDS.includes(k)).sort(cmp);
+    if (extra.length) inputWarnings.push({ file, id: e.id, warning: `fields ignored (not overlay fields): ${extra.join(', ')}` });
+    const fields = checkedFields(e, file, OVERLAY_FIELDS);
+    const earlier = f._overlays.filter(x => x !== file && !(f._new && x === f._overlays[0]));
+    if (earlier.length && Object.keys(fields).length) inputWarnings.push({ file, id: e.id, warning: `also overlaid by ${earlier.join(', ')}; the later file wins for the fields it sets (${Object.keys(fields).sort(cmp).join(', ')})` });
+    Object.assign(f, fields);
+    if ('seeds' in fields) f._seedsFrom = file;
+    if (!f._overlays.includes(file)) f._overlays.push(file);
+    overlayCount++;
+  }
+}
+const features = [...featById.values()].sort((a, b) => cmp(a.id, b.id));
+for (const f of features) {
+  // ui:* seeds are evidence, not start nodes: move them to ui_expected
+  const uiS = f.seeds.filter(s => s.startsWith('ui:'));
+  if (uiS.length) inputWarnings.push({ file: f._seedsFrom, id: f.id, warning: `ui seeds moved to ui_expected: ${uiS.join(', ')}` });
+  f.seeds = uniqSorted(f.seeds.filter(s => !s.startsWith('ui:')));
+  f.ui_expected = uniqSorted([...f.ui_expected, ...uiS]);
+}
+let onlySet = null;
+if (ONLY !== null) {
+  const ids = uniqSorted(ONLY.split(',').map(s => s.trim()).filter(Boolean));
+  for (const id of ids) if (!featById.has(id)) inputErrors.push({ file: '--only', id, error: 'unknown feature id' });
+  onlySet = new Set(ids.filter(id => featById.has(id)));
+}
+const errKey = e => [e.file, e.id || '', e.error || e.warning || ''];
+const byErr = (a, b) => { const x = errKey(a), y = errKey(b); return cmp(x[0], y[0]) || cmp(x[1], y[1]) || cmp(x[2], y[2]); };
+inputErrors.sort(byErr); inputWarnings.sort(byErr);
+for (const e of inputErrors) log(`build: input error: ${e.file}${e.id ? ` [${e.id}]` : ''}: ${e.error}`);
+
+// ---------------------------------------------------------------- 4. chains
 const byName = new Map(); // name-after-prefix -> ids, for did_you_mean on missing seeds
 for (const id of nodeIds) {
   const c = id.indexOf(':'); if (c < 0) continue;
   const tail = id.slice(c + 1).replace(/^(desktop|tui|gateway|core):/, '');
   if (!byName.has(tail)) byName.set(tail, []); byName.get(tail).push(id);
 }
+const didYouMean = s => { const c = s.indexOf(':'); const tail = s.slice(c + 1).replace(/^(desktop|tui|gateway|core):/, ''); return { id: s, did_you_mean: (byName.get(tail) || []).slice(0, 5) }; };
 // expand a seed into start nodes: gopkg -> every declaration it contains (and their fields/methods)
 function expandSeed(i) {
   if (nk(i) !== 'gopkg') return [i];
@@ -402,59 +526,97 @@ const ENTRY_REV = kindSet(['uses', 'dispatch', 'registers', 'handles', 'invokes'
 // a caller step P -k-> X is allowed when k is a caller kind, the edge is not a
 // registers edge into a dispatcher, and P itself is not a dispatcher
 const revOK = ei => ENTRY_REV.has(EK[ei]) && !skipEdge(ei) && dispatcher[EF[ei]] === 0;
-const KC = { uses: K('uses'), registers: K('registers'), dispatch: K('dispatch'), reads_cfg: K('reads_cfg'), writes_cfg: K('writes_cfg'), emits: K('emits'), listens: K('listens'), renders: K('renders'), invokes: K('invokes') };
+const KC = { uses: K('uses'), registers: K('registers'), dispatch: K('dispatch'), reads_cfg: K('reads_cfg'), writes_cfg: K('writes_cfg'), emits: K('emits'), listens: K('listens'), renders: K('renders'), invokes: K('invokes'), handles: K('handles'), binds: K('binds') };
 const MAX_DEPTH = 24;
 
-// Level-order BFS over integer states (node*16 + sub). The frontier of every
-// level is processed in ascending state order and neighbours in ascending
-// (node, kind, edge) order; the first parent found is kept. This gives the
-// shortest chain with ties broken lexicographically by node id.
-function bfs(starts, expand, maxDepth = MAX_DEPTH) {
-  const parent = new Map(); // state -> [prevState, edgeIdx, dir] (null for starts)
-  const depth = new Map();
-  let frontier = uniqSorted(starts).sort((a, b) => a - b);
-  for (const s of frontier) { parent.set(s, null); depth.set(s, 0); }
-  const order = [...frontier];
-  for (let d = 0; d < maxDepth && frontier.length; d++) {
-    const next = [];
-    for (const s of frontier) {
-      for (const [t, ei, dir] of expand(s)) {
-        if (parent.has(t) || isUnresolved(t >> 4)) continue;
-        parent.set(t, [s, ei, dir]); depth.set(t, d + 1); next.push(t);
-      }
-      if (isUI(s >> 4) && depth.get(s) > 0) { /* targets are not expanded further */ }
+// Weights. Entering node X costs COST_UNIT * (1 + log2(1 + deg(X))), rounded to
+// an integer so that path sums are exact. deg counts X's edges of every kind
+// except contains and implements (implements mirrors dispatch). A chain through
+// a busy node (a big handler, a root component) therefore costs more than one
+// through specific code.
+const COST_UNIT = 1000;
+const WEIGHT_KINDS = kindSet(KINDS.filter(k => k !== 'contains' && k !== 'implements'));
+const degree = new Int32Array(N);
+edges.forEach((e, i) => { if (WEIGHT_KINDS.has(EK[i])) { degree[EF[i]]++; degree[ET[i]]++; } });
+const cost = new Int32Array(N);
+for (let i = 0; i < N; i++) cost[i] = COST_UNIT + Math.round(COST_UNIT * Math.log2(1 + degree[i]));
+
+// Hubs: code nodes that are not semantic steps (DOM/query helpers, loggers,
+// error helpers, mutex and state fields, shared types). Rule: a go/js symbol
+// whose number of distinct `uses` callers is at or above the HUB_PERCENTILE
+// value of that number over all go/js symbols with at least one caller (and at
+// least HUB_MIN). Exempt: abstract interface methods (dispatch points such as
+// tools.Tool.Execute) and entry points (registered by an rpc/slash/http/cli/
+// tool/ipc/event node, an ipc handler, or bound to a UI element). Searches never
+// expand through a hub unless it is a start node; a hub can still be entered.
+const HUB_PERCENTILE = 0.98, HUB_MIN = 8;
+const isCode = i => (nodeIds[i].startsWith('go:') && GO_SYM.has(nk(i))) || (nodeIds[i].startsWith('js:') && !isUnresolved(i));
+const fanIn = new Int32Array(N);
+for (let i = 0; i < N; i++) { let last = -1; for (const ei of inn[i]) if (EK[ei] === KC.uses && EF[ei] !== last) { fanIn[i]++; last = EF[ei]; } }
+const BRIDGE_KINDS = new Set(['rpc', 'slash', 'http', 'cli', 'tool', 'ipc', 'event']);
+const isEntryPoint = i => inn[i].some(ei => (EK[ei] === KC.registers && BRIDGE_KINDS.has(nk(EF[ei]))) || EK[ei] === KC.handles || EK[ei] === KC.binds);
+const fanVals = []; for (let i = 0; i < N; i++) if (isCode(i) && fanIn[i] > 0) fanVals.push(fanIn[i]);
+fanVals.sort((a, b) => a - b);
+const hubThreshold = fanVals.length ? Math.max(HUB_MIN, fanVals[Math.ceil(HUB_PERCENTILE * fanVals.length) - 1]) : Infinity;
+const hub = new Uint8Array(N);
+for (let i = 0; i < N; i++) if (isCode(i) && fanIn[i] >= hubThreshold && nodes[i].abstract !== true && !isEntryPoint(i)) hub[i] = 1;
+const hubIds = nodeIds.filter((_, i) => hub[i]);
+
+// Chat dispatch: an abstract interface method that dispatches to the handler
+// some tool:<name> registers (tools.Tool.Execute). A chain through one exists
+// only because the model calls the tool during a chat turn.
+const chatDispatch = new Set();
+for (let i = 0; i < N; i++) if (nk(i) === 'tool') for (const ei of out[i]) if (EK[ei] === KC.registers) {
+  for (const ej of inn[ET[ei]]) if (EK[ej] === KC.dispatch && nodes[EF[ej]].abstract === true) chatDispatch.add(EF[ej]);
+}
+const chatDispatchIds = [...chatDispatch].sort((a, b) => a - b).map(i => nodeIds[i]);
+
+// Deterministic Dijkstra over integer states (node*16 + sub). The heap key is
+// dist*SHIFT + state, so states settle in (cost, node id, sub) order; a state
+// keeps the first parent that reached it at its final cost, which is the one
+// with the smallest state. UI nodes end a chain and are not expanded; hubs are
+// not expanded unless they are start nodes; depth is capped at MAX_DEPTH hops.
+const SHIFT = 2 ** Math.ceil(Math.log2(N * 16 + 1));
+function heapPush(h, x) { h.push(x); let k = h.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (h[p] <= x) break; h[k] = h[p]; k = p; } h[k] = x; }
+function heapPop(h) {
+  const top = h[0], last = h.pop();
+  if (h.length) { let k = 0; const n = h.length; for (;;) { let c = 2 * k + 1; if (c >= n) break; if (c + 1 < n && h[c + 1] < h[c]) c++; if (h[c] >= last) break; h[k] = h[c]; k = c; } h[k] = last; }
+  return top;
+}
+function search(starts, expand, maxDepth = MAX_DEPTH) {
+  const dist = new Map(), parent = new Map(), depth = new Map(), done = new Set(), order = [], heap = [];
+  const startNodes = new Set();
+  for (const s of [...new Set(starts)].sort((a, b) => a - b)) { dist.set(s, 0); parent.set(s, null); depth.set(s, 0); heapPush(heap, s); startNodes.add(s >> 4); }
+  while (heap.length) {
+    const key = heapPop(heap), s = key % SHIFT, d = (key - s) / SHIFT;
+    if (done.has(s) || d !== dist.get(s)) continue;
+    done.add(s); order.push(s);
+    const i = s >> 4, h = depth.get(s);
+    if ((h > 0 && isUI(i)) || h >= maxDepth || (hub[i] && !startNodes.has(i))) continue;
+    for (const [t, ei, dir] of expand(s)) {
+      const j = t >> 4; if (isUnresolved(j)) continue;
+      const nd = d + cost[j], od = dist.get(t);
+      if (od !== undefined && od <= nd) continue;
+      dist.set(t, nd); parent.set(t, [s, ei, dir]); depth.set(t, h + 1); heapPush(heap, nd * SHIFT + t);
     }
-    next.sort((a, b) => a - b);
-    order.push(...next);
-    frontier = next.filter(s => !isUI(s >> 4));
   }
-  return { parent, depth, order };
+  return { dist, parent, depth, order };
 }
 function pathTo(res, s) {
   const steps = [];
-  let cur = s, via = null;
-  while (cur !== undefined && cur !== null) {
-    const p = res.parent.get(cur);
-    steps.push({ state: cur, via });
-    if (!p) break;
-    via = { ei: p[1], dir: p[2] };
-    cur = p[0];
-  }
-  // steps go target -> start; each step's `via` is the edge to the previous (closer-to-target) step
-  return steps;
+  let cur = s;
+  while (cur !== undefined && cur !== null) { steps.push(cur); const p = res.parent.get(cur); if (!p) break; cur = p[0]; }
+  return steps; // target -> start
 }
-// render a chain oriented seed -> ui. `arrows`: per hop, the edge and whether it points seed->ui ('->') or ui->seed ('<-')
+// render a chain oriented seed -> ui; per hop, the edge and whether it points seed->ui ('->') or ui->seed ('<-')
 function renderChain(res, target) {
-  const st = pathTo(res, target).reverse(); // start(seed side) -> target
-  // after reverse, st[k].via (if set) is the edge between st[k] and st[k-1] in the original (target->start) list,
-  // i.e. between st[k] and st[k+1] in this order... recompute directly from parents instead:
-  const nodesInOrder = st.map(x => x.state);
+  const st = pathTo(res, target).reverse();
   const chain = [];
-  for (let k = 0; k < nodesInOrder.length; k++) {
-    const s = nodesInOrder[k], i = s >> 4;
+  for (let k = 0; k < st.length; k++) {
+    const i = st[k] >> 4;
     const step = { id: nodeIds[i], kind: nodes[i].kind, file: nodes[i].file, line: nodes[i].line, edge_kind_to_next: null };
-    if (k + 1 < nodesInOrder.length) {
-      const p = res.parent.get(nodesInOrder[k + 1]); // [s, ei, dir]: dir tells whether the edge goes s->next
+    if (k + 1 < st.length) {
+      const p = res.parent.get(st[k + 1]); // [st[k], ei, dir]
       const e = edges[p[1]];
       step.edge_kind_to_next = e.kind; step.dir = p[2]; step.edge_at = `${e.file}:${e.line}`;
     }
@@ -474,20 +636,23 @@ function farthest(res, phaseOf = () => 0) {
   }
   return best;
 }
+let currentRoot = new Map(); // start node -> the seed id it came from (per feature)
+let currentExpected = new Set(); // ui_expected ids of the feature being searched
 function pickTargets(res, maxN = 3) {
-  const cands = res.order.filter(s => isUI(s >> 4));
-  cands.sort((a, b) => res.depth.get(a) - res.depth.get(b) || cmp(nodeIds[a >> 4], nodeIds[b >> 4]) || a - b);
+  // res.order is settled order: (cost, node id) ascending
   const seenNode = new Set(); const uniq = [];
-  for (const s of cands) if (!seenNode.has(s >> 4)) { seenNode.add(s >> 4); uniq.push(s); }
-  // shortest first; then prefer a chain from a seed not covered yet, then a
-  // surface not covered yet, then the rest (all in (length, id) order)
+  for (const s of res.order) if (isUI(s >> 4) && res.depth.get(s) > 0 && !seenNode.has(s >> 4)) { seenNode.add(s >> 4); uniq.push(s); }
+  const isExp = s => (currentExpected.has(nodeIds[s >> 4]) ? 0 : 1);
+  // expected UI ends first (cheapest first); then the cheapest chain; then a
+  // chain from a seed not covered yet, then a surface not covered yet, then the rest
   const rootOf = s => { let cur = s; for (;;) { const p = res.parent.get(cur); if (!p) return currentRoot.get(cur >> 4) ?? nodeIds[cur >> 4]; cur = p[0]; } };
   const picked = []; const roots = new Set(); const surf = new Set();
   const take = s => { picked.push(s); roots.add(rootOf(s)); surf.add(surfaceOf(nodeIds[s >> 4])); };
-  for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.length || !roots.has(rootOf(s))) take(s); }
+  for (const s of uniq) { if (picked.length >= maxN) break; if (isExp(s) === 0) take(s); }
+  for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s) && (!picked.length || !roots.has(rootOf(s)))) take(s); }
   for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s) && !surf.has(surfaceOf(nodeIds[s >> 4]))) take(s); }
   for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s)) take(s); }
-  picked.sort((a, b) => res.depth.get(a) - res.depth.get(b) || cmp(nodeIds[a >> 4], nodeIds[b >> 4]));
+  picked.sort((a, b) => isExp(a) - isExp(b) || res.dist.get(a) - res.dist.get(b) || cmp(nodeIds[a >> 4], nodeIds[b >> 4]) || a - b);
   return picked;
 }
 function stopInfo(res, phaseOf, reasonFn) {
@@ -495,12 +660,17 @@ function stopInfo(res, phaseOf, reasonFn) {
   if (s === null || s === undefined) return { stopped_at: null, visited: 0, reason: 'no start node in the graph' };
   const i = s >> 4;
   const atLimit = res.depth.get(s) >= MAX_DEPTH;
-  return { stopped_at: { id: nodeIds[i], kind: nk(i), file: nodes[i].file, line: nodes[i].line }, depth: res.depth.get(s), visited: res.order.length, reason: atLimit ? `depth limit ${MAX_DEPTH} reached at ${nodeIds[i]}` : reasonFn(s), path: chainText(renderChain(res, s)) };
+  const reason = atLimit ? `depth limit ${MAX_DEPTH} reached at ${nodeIds[i]}` : hub[i] && res.depth.get(s) > 0 ? `${nodeIds[i]} is a hub (see hubs); the search does not expand through it` : reasonFn(s);
+  return { stopped_at: { id: nodeIds[i], kind: nk(i), file: nodes[i].file, line: nodes[i].line }, depth: res.depth.get(s), visited: res.order.length, reason, path: chainText(renderChain(res, s)) };
 }
+const finish = (res, phase, reasonFn) => {
+  const targets = pickTargets(res);
+  return { chains: targets.map(t => ({ steps: renderChain(res, t), cost: res.dist.get(t) })), stop: targets.length ? null : stopInfo(res, phase, reasonFn) };
+};
 
 // (a) entry chain: callers up to a ui node
 function entryChains(starts) {
-  const res = bfs(starts.map(i => i * 16), s => {
+  const res = search(starts.map(i => i * 16), s => {
     const i = s >> 4, r = [];
     for (const ei of inn[i]) if (revOK(ei)) r.push([EF[ei] * 16, ei, '<-']);
     // TUI components: a function that renders its own component node is exposed
@@ -511,31 +681,25 @@ function entryChains(starts) {
     }
     return r;
   });
-  const targets = pickTargets(res);
-  return {
-    chains: targets.map(t => renderChain(res, t)),
-    stop: targets.length ? null : stopInfo(res, () => 0, s => {
-      const i = s >> 4, id = nodeIds[i], k = nk(i);
-      if (k === 'tool') return `${id} is an agent tool: the model calls it at runtime, so no static caller reaches a UI`;
-      if (['rpc', 'cli', 'http', 'slash'].includes(k)) return `${id} has no caller in the desktop or TUI graph`;
-      if (k === 'preload' || k === 'ipc') return `${id} has no renderer caller bound to a UI element`;
-      if (k === 'jsfunc') return `no UI element binds to ${id} or any of its callers`;
-      if (k === 'cfg') return `${id} is not referenced by code that a UI reaches`;
-      return `no rpc/http/cli/slash/ipc registration reaches ${id}`;
-    }),
-  };
+  return finish(res, () => 0, s => {
+    const i = s >> 4, id = nodeIds[i], k = nk(i);
+    if (k === 'tool') return `${id} is an agent tool: the model calls it at runtime, so no static caller reaches a UI`;
+    if (['rpc', 'cli', 'http', 'slash'].includes(k)) return `${id} has no caller in the desktop or TUI graph`;
+    if (k === 'preload' || k === 'ipc') return `${id} has no renderer caller bound to a UI element`;
+    if (k === 'jsfunc') return `no UI element binds to ${id} or any of its callers`;
+    if (k === 'cfg') return `${id} is not referenced by code that a UI reaches`;
+    return `no rpc/http/cli/slash/ipc registration reaches ${id}`;
+  });
 }
 
 // (b) config chain. subs: 0..3 forward uses depth from seed; 4 cfg key; 5 caller walk (entry rules)
 function configChains(starts, seedPkgs) {
-  const readsCfg = i => { const r = []; for (const ei of inn[i]) if (EK[ei] === KC.reads_cfg) r.push(ei); return r; };
-  const initial = [];
-  for (const i of starts) initial.push(nk(i) === 'cfg' ? i * 16 + 4 : i * 16 + 0);
-  const res = bfs(initial, s => {
+  const initial = starts.map(i => (nk(i) === 'cfg' ? i * 16 + 4 : i * 16 + 0));
+  const res = search(initial, s => {
     const i = s >> 4, sub = s & 15, r = [];
     if (sub <= 3) {
       // a field read from a cfg key: hop to the key
-      for (const ei of readsCfg(i)) r.push([EF[ei] * 16 + 4, ei, '<-']);
+      for (const ei of inn[i]) if (EK[ei] === KC.reads_cfg) r.push([EF[ei] * 16 + 4, ei, '<-']);
       const expandHere = sub === 0 || seedPkgs.has(pkgOf(nodeIds[i]));
       if (sub < 3 && expandHere) for (const ei of out[i]) {
         if (EK[ei] !== KC.uses && EK[ei] !== KC.registers && EK[ei] !== KC.dispatch) continue;
@@ -544,31 +708,25 @@ function configChains(starts, seedPkgs) {
         if (seedPkgs.has(pkgOf(tid)) || nk(t) === 'field') r.push([t * 16 + sub + 1, ei, '->']);
       }
     } else if (sub === 4) {
-      // writers of the key (any side), or Go code naming the key (exclusives catalogue);
-      // frontend key tables that only validate a key are references, not writes
+      // writers of the key (any side), or Go code naming the key (exclusives catalogue)
       for (const ei of inn[i]) if ((EK[ei] === KC.writes_cfg || (EK[ei] === KC.uses && nodeIds[EF[ei]].startsWith('go:'))) && dispatcher[EF[ei]] === 0) r.push([EF[ei] * 16 + 5, ei, '<-']);
     } else if (sub === 5) {
       for (const ei of inn[i]) if (revOK(ei)) r.push([EF[ei] * 16 + 5, ei, '<-']);
     }
     return r;
   });
-  const targets = pickTargets(res);
-  const phase = sub => (sub <= 3 ? 0 : sub === 4 ? 1 : 2);
-  return {
-    chains: targets.map(t => renderChain(res, t)),
-    stop: targets.length ? null : stopInfo(res, phase, s => {
-      const i = s >> 4, sub = s & 15, id = nodeIds[i];
-      if (sub <= 3) return 'no config field (a Go field some cfg key reads_cfg) within 3 uses of the seed';
-      if (sub === 4) return `${id} has no frontend writer and no code a UI reaches references it`;
-      return `cfg reached, but no UI element reaches ${id} (writer/caller walk stopped)`;
-    }),
-  };
+  return finish(res, sub => (sub <= 3 ? 0 : sub === 4 ? 1 : 2), s => {
+    const i = s >> 4, sub = s & 15, id = nodeIds[i];
+    if (sub <= 3) return 'no config field (a Go field some cfg key reads_cfg) within 3 uses of the seed';
+    if (sub === 4) return `${id} has no frontend writer and no code a UI reaches references it`;
+    return `cfg reached, but no UI element reaches ${id} (writer/caller walk stopped)`;
+  });
 }
 
-// (c) output chain. subs: 0..3 forward from seed; 6 event; 8..11 listener forward depth; target ui
+// (c) output chain. subs: 0..3 forward from seed; 6 event; 8..11 listener forward depth; 12 target ui
 function outputChains(starts) {
   const initial = starts.map(i => (nk(i) === 'event' ? i * 16 + 6 : i * 16));
-  const res = bfs(initial, s => {
+  const res = search(initial, s => {
     const i = s >> 4, sub = s & 15, r = [];
     if (sub <= 3 || (sub >= 8 && sub <= 11)) {
       for (const ei of out[i]) if (EK[ei] === KC.emits && nk(ET[ei]) === 'event') r.push([ET[ei] * 16 + 6, ei, '->']);
@@ -587,17 +745,12 @@ function outputChains(starts) {
     }
     return r;
   });
-  const targets = pickTargets(res);
-  const phase = sub => (sub <= 3 ? 0 : sub === 6 ? 1 : sub >= 8 && sub <= 11 ? 2 : 3);
-  return {
-    chains: targets.map(t => renderChain(res, t)),
-    stop: targets.length ? null : stopInfo(res, phase, s => {
-      const i = s >> 4, sub = s & 15, id = nodeIds[i];
-      if (sub <= 3) return 'no event emitted by the seed or code it calls within 3 hops';
-      if (sub === 6) return `${id} is emitted but has no listener`;
-      return `listener ${id} renders no UI element within 3 calls`;
-    }),
-  };
+  return finish(res, sub => (sub <= 3 ? 0 : sub === 6 ? 1 : sub >= 8 && sub <= 11 ? 2 : 3), s => {
+    const i = s >> 4, sub = s & 15, id = nodeIds[i];
+    if (sub <= 3) return 'no event emitted by the seed or code it calls within 3 hops';
+    if (sub === 6) return `${id} is emitted but has no listener`;
+    return `listener ${id} renders no UI element within 3 calls`;
+  });
 }
 
 // broken or one-sided bridges on a feature's own seeds
@@ -615,102 +768,153 @@ function seedIssues(i) {
     if (!neighbours(i, 'out', ['reads_cfg']).length) r.push(`${id} is read by no Go config field`);
     if (!neighbours(i, 'in', ['writes_cfg']).some(x => isFront(nodeIds[x.n]))) r.push(`${id} is written by no frontend`);
   }
-  if (['cli', 'slash', 'http'].includes(k) && !neighbours(i, 'in', ['invokes']).some(x => isFrontOrSlash(nodeIds[x.n]))) r.push(`${id} has no desktop/TUI caller`);
+  if (['cli', 'slash', 'http'].includes(k) && !neighbours(i, 'in', ['invokes', 'launches']).some(x => isFrontOrSlash(nodeIds[x.n]))) r.push(`${id} has no desktop/TUI caller`);
   return r;
 }
-const TOOL_EXEC = `go:${MODULE}/internal/tools.Tool.Execute`;
-let currentRoot = new Map(); // start node -> the seed id it came from (per feature)
+
+// per feature: seeds -> start nodes (all features; coverage needs every one)
+const prep = features.map(f => {
+  const present = f.seeds.filter(s => idx.has(s));
+  const missing = f.seeds.filter(s => !idx.has(s)).map(didYouMean);
+  const startIdx = present.map(s => idx.get(s)).sort((a, b) => a - b);
+  const root = new Map();
+  for (const i of startIdx) for (const x of expandSeed(i)) if (!root.has(x)) root.set(x, nodeIds[i]);
+  const starts = [...root.keys()].sort((a, b) => a - b);
+  const uiPresent = f.ui_expected.filter(s => idx.has(s));
+  const uiMissing = f.ui_expected.filter(s => !idx.has(s)).map(didYouMean);
+  const owner = [...new Set([...starts, ...uiPresent.map(s => idx.get(s))])].sort((a, b) => a - b);
+  return { present, missing, startIdx, root, starts, uiPresent, uiMissing, owner };
+});
+
+const CHAIN_TYPES = ['entry', 'config', 'output'];
 const chainOut = [];
-const ownerStarts = []; // per feature, start node list (for coverage)
-let featNoChain = 0;
 const chainTypeCounts = { entry: 0, config: 0, output: 0 };
-for (const f of features) {
-  const seeds = uniqSorted(f.seeds || []);
-  const present = seeds.filter(s => idx.has(s));
-  const missing = seeds.filter(s => !idx.has(s)).map(s => {
-    const c = s.indexOf(':'); const tail = s.slice(c + 1).replace(/^(desktop|tui|gateway|core):/, '');
-    return { id: s, did_you_mean: (byName.get(tail) || []).slice(0, 5) };
-  });
-  const allIdx = uniqSorted(present).map(s => idx.get(s));
-  // ui seeds are curated evidence; chains start from the other seeds so that a
-  // ui seed does not hide whether the code is actually wired to a UI
-  const uiSeeds = allIdx.filter(i => isUI(i)).map(i => nodeIds[i]);
-  const startIdx = allIdx.filter(i => !isUI(i));
-  currentRoot = new Map();
-  for (const i of startIdx) for (const x of expandSeed(i)) if (!currentRoot.has(x)) currentRoot.set(x, nodeIds[i]);
-  const starts = [...currentRoot.keys()].sort((a, b) => a - b);
-  ownerStarts.push([...new Set([...starts, ...allIdx.filter(i => isUI(i))])].sort((a, b) => a - b));
-  const issues = allIdx.flatMap(seedIssues);
-  const entry = { id: f.id, name: f.name, tier: f.tier, category: f.category, seeds, seeds_missing: missing.length ? missing : undefined, ui_seeds: uiSeeds.length ? uiSeeds : undefined, seed_issues: issues.length ? issues : undefined };
-  if (!starts.length) {
-    entry.ui = uiSeeds.length ? uiSeeds : '??';
-    entry.ui_evidence = uiSeeds.length ? 'curated' : 'none';
-    const why = uiSeeds.length ? 'only ui seeds: nothing to chain from' : seeds.length ? 'no seed resolves to a graph node' : 'no seeds in features.json';
+features.forEach((f, fi) => {
+  if (onlySet && !onlySet.has(f.id)) return;
+  const p = prep[fi];
+  const entry = {
+    id: f.id, name: f.name, tier: f.tier, category: f.category, seeds: f.seeds,
+    seeds_from: f._seedsFrom !== CATALOG ? f._seedsFrom : undefined,
+    overlays: f._overlays.length ? f._overlays : undefined,
+    new_feature: f._new || undefined,
+    seeds_missing: p.missing.length ? p.missing : undefined,
+    ui_expected: f.ui_expected.length ? f.ui_expected : undefined,
+    ui_expected_missing: p.uiMissing.length ? p.uiMissing : undefined,
+  };
+  for (const k of ['implementation', 'claim_check', 'claim_note', 'evidence', 'history']) if (f[k] !== undefined) entry[k] = f[k];
+  const issues = p.startIdx.flatMap(seedIssues);
+  if (issues.length) entry.seed_issues = issues;
+  const hasExp = f.ui_expected.length > 0;
+  if (!p.starts.length) {
+    entry.ui = hasExp ? '??claimed' : '??';
+    entry.ui_status = hasExp ? 'claimed_only' : '??';
+    entry.ui_evidence = hasExp ? 'curated' : 'none';
+    const why = f.seeds.length ? 'no seed resolves to a graph node' : hasExp ? 'only ui_expected: nothing to chain from' : 'no seeds';
     entry.tried = { entry: { reason: why }, config: { reason: why }, output: { reason: why } };
-    if (!uiSeeds.length) featNoChain++;
-    chainOut.push(entry); continue;
+    chainOut.push(entry); return;
   }
+  currentRoot = p.root;
+  currentExpected = new Set(f.ui_expected);
   const seedPkgs = new Set();
-  for (const i of startIdx) {
-    const p = pkgOf(nodeIds[i]); if (p) seedPkgs.add(p);
-    if (!nodeIds[i].startsWith('go:') && !nodeIds[i].startsWith('gopkg:')) for (const x of neighbours(i, 'out', ['registers'])) { const q = pkgOf(nodeIds[x.n]); if (q) seedPkgs.add(q); }
+  for (const i of p.startIdx) {
+    const q = pkgOf(nodeIds[i]); if (q) seedPkgs.add(q);
+    if (!nodeIds[i].startsWith('go:') && !nodeIds[i].startsWith('gopkg:')) for (const x of neighbours(i, 'out', ['registers'])) { const r = pkgOf(nodeIds[x.n]); if (r) seedPkgs.add(r); }
   }
-  const a = entryChains(starts), b = configChains(starts, seedPkgs), c = outputChains(starts);
-  const chains = {}; const tried = {};
-  for (const [name, r] of [['entry', a], ['config', b], ['output', c]]) {
-    if (r.chains.length) {
-      chains[name] = r.chains.map(ch => {
-        const root = currentRoot.get(idx.get(ch[0].id)) ?? ch[0].id;
-        const c = { length: ch.length - 1, ui: ch[ch.length - 1].id, from_seed: root, seed_scope: root.startsWith('gopkg:') ? 'package' : undefined, text: chainText(ch), steps: ch };
-        const weak = [];
-        if (c.seed_scope === 'package') weak.push('seed is a whole package');
-        for (let k = 0; k < ch.length; k++) {
-          const st = ch[k], n = merged.get(st.id);
-          if ((st.kind === 'http' || st.kind === 'rpc') && Array.isArray(n.pkgs) && n.pkgs.length > 1) weak.push(`${st.id} is registered in ${n.pkgs.length} packages (${n.pkgs.join(', ')})`);
-          if (st.id === TOOL_EXEC) weak.push('agent tool: reached only through the agent loop (tools.Tool.Execute dispatch)');
-          if (k + 1 < ch.length && st.edge_kind_to_next === 'renders' && st.dir === '->' && name === 'entry') weak.push('component-render: the function renders its own TUI component');
-        }
-        if (name === 'output') {
-          // wire-mapped: the event was reached through a Go enum -> wire-name mapping (agent.EventDone -> done);
-          // name-only: a Go literal and a JS listener share the name, which may be another protocol (ACP, Electron, Slack)
-          c.event_join = ch.some((st, k) => st.kind === 'event' && k + 1 < ch.length && ch[k + 1].kind === 'event') ? 'wire-mapped' : 'name-only';
-          if (c.event_join === 'name-only') weak.push('event joined by name only (the name may belong to another protocol)');
-        }
-        if (weak.length) c.weak_links = uniqSorted(weak);
-        return c;
-      });
-      chainTypeCounts[name]++;
-    }
-    else tried[name] = r.stop;
+  const results = { entry: entryChains(p.starts), config: configChains(p.starts, seedPkgs), output: outputChains(p.starts) };
+  const chains = {}; const tried = {}; const all = [];
+  for (const name of CHAIN_TYPES) {
+    const r = results[name];
+    if (!r.chains.length) { tried[name] = r.stop; continue; }
+    chains[name] = r.chains.map(({ steps: ch, cost: chainCost }, ci) => {
+      const root = currentRoot.get(idx.get(ch[0].id)) ?? ch[0].id;
+      const ui = ch[ch.length - 1].id;
+      const c = { length: ch.length - 1, cost: chainCost, ui, ends_expected: currentExpected.has(ui) || undefined, from_seed: root, seed_scope: root.startsWith('gopkg:') ? 'package' : undefined, text: chainText(ch), steps: ch };
+      const weak = [];
+      if (c.seed_scope === 'package') weak.push('seed is a whole package');
+      for (let k = 0; k < ch.length; k++) {
+        const st = ch[k], n = merged.get(st.id);
+        if ((st.kind === 'http' || st.kind === 'rpc') && Array.isArray(n.pkgs) && n.pkgs.length > 1) weak.push(`${st.id} is registered in ${n.pkgs.length} packages (${n.pkgs.join(', ')})`);
+        if (chatDispatch.has(idx.get(st.id))) { weak.push(`agent tool: reached only through the agent loop (${st.id.replace('go:' + MODULE + '/', '')} dispatch)`); c.via_chat = true; }
+        if (k + 1 < ch.length && st.edge_kind_to_next === 'renders' && st.dir === '->' && name === 'entry') weak.push('component-render: the function renders its own TUI component');
+      }
+      if (name === 'output') {
+        // wire-mapped: the event was reached through a Go enum -> wire-name mapping (agent.EventDone -> done);
+        // name-only: a Go literal and a JS listener share the name, which may be another protocol (ACP, Electron, Slack)
+        c.event_join = ch.some((st, k) => st.kind === 'event' && k + 1 < ch.length && ch[k + 1].kind === 'event') ? 'wire-mapped' : 'name-only';
+        if (c.event_join === 'name-only') weak.push('event joined by name only (the name may belong to another protocol)');
+      }
+      if (weak.length) c.weak_links = uniqSorted(weak);
+      all.push({ c, type: name, ci, typeRank: CHAIN_TYPES.indexOf(name) });
+      return c;
+    });
+    chainTypeCounts[name]++;
   }
-  const derived = uniqSorted(Object.values(chains).flatMap(l => l.map(x => x.ui)));
-  const uis = uniqSorted([...derived, ...uiSeeds]);
-  entry.ui = uis.length ? uis : '??';
-  entry.ui_evidence = derived.length && uiSeeds.length ? 'derived+curated' : derived.length ? 'derived' : uiSeeds.length ? 'curated' : 'none';
+  // best chain: fewest weak links first, then cheapest, then entry < config < output, then ui id
+  const best = l => l.slice().sort((a, b) => (a.c.weak_links || []).length - (b.c.weak_links || []).length || a.c.cost - b.c.cost || a.typeRank - b.typeRank || cmp(a.c.ui, b.c.ui) || a.ci - b.ci)[0];
+  const exp = all.filter(x => x.c.ends_expected), plain = all.filter(x => !x.c.via_chat), chat = all.filter(x => x.c.via_chat);
+  let pick = null;
+  if (exp.length) { entry.ui_status = 'confirmed'; pick = best(exp); }
+  else if (plain.length) { entry.ui_status = 'derived'; pick = best(plain); }
+  else if (chat.length) { entry.ui_status = 'via_chat'; pick = best(chat); }
+  else entry.ui_status = hasExp ? 'claimed_only' : '??';
+  const derived = uniqSorted(all.map(x => x.c.ui));
+  entry.ui = derived.length ? derived : hasExp ? '??claimed' : '??';
+  if (hasExp && derived.length) {
+    const reached = f.ui_expected.filter(u => derived.includes(u));
+    entry.ui_expected_reached = reached;
+    const unreached = f.ui_expected.filter(u => !derived.includes(u));
+    if (unreached.length) entry.ui_expected_unreached = unreached;
+  }
+  if (pick) { entry.best_chain = `${pick.type}[${pick.ci}]`; entry.chain_text = pick.c.text; }
+  entry.ui_evidence = derived.length && hasExp ? 'derived+curated' : derived.length ? 'derived' : hasExp ? 'curated' : 'none';
   // direct: at least one chain without weak links; weak: every chain has one
-  if (derived.length) entry.ui_quality = Object.values(chains).some(l => l.some(c => !c.weak_links)) ? 'direct' : 'weak';
-  entry.surfaces_reached = uis.length ? uniqSorted(uis.map(surfaceOf)) : undefined;
+  if (derived.length) entry.ui_quality = all.some(x => !x.c.weak_links) ? 'direct' : 'weak';
+  entry.surfaces_reached = derived.length ? uniqSorted(derived.map(surfaceOf)) : undefined;
   entry.chains = Object.keys(chains).length ? chains : undefined;
   entry.tried = Object.keys(tried).length ? tried : undefined;
-  if (!uis.length) featNoChain++;
   chainOut.push(entry);
-}
+});
+const UI_STATUSES = ['confirmed', 'derived', 'via_chat', 'claimed_only', '??'];
+const statusCounts = Object.fromEntries(UI_STATUSES.map(s => [s, chainOut.filter(x => x.ui_status === s).length]));
 const chainsDoc = {
-  about: 'Per feature: up to 3 shortest chains from its seeds to ui:* nodes, per chain type (entry: callers up to a UI; config: seed -> Go field <- cfg key <- frontend writer <- UI; output: seed -> event <- listener -> UI). Steps run seed -> UI; dir "->" means the edge points toward the UI end, "<-" means it points back toward the seed. "ui": "??" means no chain of any type; "tried" says where each chain type stopped.',
-  rules: { max_depth: MAX_DEPTH, entry_reverse_kinds: ['binds', 'dispatch', 'handles', 'invokes', 'registers', 'uses'], config_forward: 'uses/registers/dispatch, depth <= 3, expanding only inside the seed packages (fields of any package may be entered)', output_forward: 'uses/registers/dispatch depth <= 3 to an emits edge; listener side uses/invokes depth <= 3 to a renders edge', skip: 'js:?unresolved placeholder nodes are never traversed; gopkg seeds expand to every declaration in the package' },
-  summary: { features: features.length, with_ui: features.length - featNoChain, flagged_unmapped: featNoChain, ui_evidence: countBy(chainOut, x => x.ui_evidence), ui_quality: countBy(chainOut.filter(x => x.ui_quality), x => x.ui_quality), features_with_chain_type: chainTypeCounts, features_with_missing_seeds: chainOut.filter(x => x.seeds_missing).length },
+  about: 'Per feature: up to 3 cheapest chains from its seeds to ui:* nodes, per chain type (entry: callers up to a UI; config: seed -> Go field <- cfg key <- frontend writer <- UI; output: seed -> event <- listener -> UI). Steps run seed -> UI; dir "->" means the edge points toward the UI end, "<-" means it points back toward the seed. ui_status: confirmed (a chain ends at a ui_expected id), derived (a chain reaches some other UI), via_chat (only chains through agent tool dispatch), claimed_only (ui_expected given, no chain; ui is "??claimed"), ?? (nothing). "tried" says where each chain type without a chain stopped.',
+  rules: {
+    max_depth: MAX_DEPTH,
+    search: `Dijkstra over (node, phase) states; entering node X costs ${COST_UNIT} * (1 + log2(1 + deg(X))) rounded to an integer, deg = X's edges of every kind except contains/implements; ties by node id`,
+    hubs: `go/js symbols with >= ${hubThreshold} distinct uses-callers (the ${HUB_PERCENTILE * 100}th percentile over symbols with a caller, min ${HUB_MIN}), except abstract interface methods and entry points (registered by a bridge node, ipc handler, UI-bound); never expanded unless a start node`,
+    hub_threshold: hubThreshold,
+    target_choice: 'per chain type: ui_expected ends first, then cheapest, then new seed, then new surface; best chain = among expected ends, else non-chat chains, else chat chains: fewest weak links first, then cheapest, then entry < config < output, then ui id',
+    chat_dispatch: chatDispatchIds,
+    entry_reverse_kinds: ['binds', 'dispatch', 'handles', 'invokes', 'matches', 'registers', 'uses'],
+    config_forward: 'uses/registers/dispatch, depth <= 3, expanding only inside the seed packages (fields of any package may be entered)',
+    output_forward: 'uses/registers/dispatch depth <= 3 to an emits edge; listener side uses/invokes depth <= 3 to a renders edge',
+    skip: 'js:?unresolved placeholder nodes are never traversed; gopkg seeds expand to every declaration in the package; ui seeds become ui_expected',
+  },
+  summary: {
+    features: chainOut.length, features_total: features.length, only: onlySet ? [...onlySet].sort(cmp) : undefined,
+    ui_status: statusCounts,
+    with_ui: statusCounts.confirmed + statusCounts.derived + statusCounts.via_chat,
+    flagged_unmapped: statusCounts.claimed_only + statusCounts['??'],
+    ui_evidence: countBy(chainOut, x => x.ui_evidence), ui_quality: countBy(chainOut.filter(x => x.ui_quality), x => x.ui_quality),
+    features_with_chain_type: chainTypeCounts, features_with_missing_seeds: chainOut.filter(x => x.seeds_missing).length,
+    features_with_ui_expected: chainOut.filter(x => x.ui_expected).length,
+    hubs: hubIds.length,
+    mapping: { files: [...(mappingFiles.includes('new-features.json') ? ['new-features.json'] : []), ...partFiles], overlay_entries_applied: overlayCount, new_features: newFeatureCount, features_overlaid: features.filter(f => f._overlays.length).length },
+    input_errors: inputErrors, input_warnings: inputWarnings,
+  },
+  hubs: hubIds,
   features: chainOut,
 };
 const chainsBytes = writeJSON(path.join(OUT, 'chains.json'), chainsDoc, ['features']);
-log(`build: chains.json bytes=${chainsBytes}`, JSON.stringify(chainsDoc.summary));
+log(`build: chains.json bytes=${chainsBytes}`, JSON.stringify({ ...chainsDoc.summary, input_errors: inputErrors.length, input_warnings: inputWarnings.length }));
 
-// ---------------------------------------------------------------- 4. coverage
+// ---------------------------------------------------------------- 5. coverage
 const COV_FWD = kindSet(['uses', 'dispatch', 'registers', 'binds', 'invokes', 'handles']);
 const reachCount = new Int32Array(N);
 const reachers = Array.from({ length: N }, () => null);
 features.forEach((f, fi) => {
   const seen = new Uint8Array(N); const stack = [];
-  for (const s of ownerStarts[fi]) { seen[s] = 1; stack.push(s); }
+  for (const s of prep[fi].owner) { seen[s] = 1; stack.push(s); }
   while (stack.length) {
     const x = stack.pop();
     for (const ei of out[x]) {
@@ -722,28 +926,64 @@ features.forEach((f, fi) => {
   for (let i = 0; i < N; i++) if (seen[i]) { reachCount[i]++; (reachers[i] ||= []).push(fi); }
 });
 const shareLimit = Math.floor(features.length * 0.25);
+const isSymbol = i => isCode(i);
 const covNodes = {}; const byPkg = {};
 const totals = { symbols: 0, owned: 0, shared: 0, orphan: 0 };
+const symPkg = i => (nodeIds[i].startsWith('go:') ? relPkg(pkgOf(nodeIds[i])) : pkgOf(nodeIds[i]));
 for (let i = 0; i < N; i++) {
+  if (!isSymbol(i)) continue;
   const id = nodeIds[i];
-  const isSym = (id.startsWith('go:') && GO_SYM.has(nk(i))) || (id.startsWith('js:') && !isUnresolved(i));
-  if (!isSym) continue;
   totals.symbols++;
-  const p = id.startsWith('go:') ? relPkg(pkgOf(id)) : pkgOf(id);
-  const bp = (byPkg[p] ||= { symbols: 0, owned: 0, shared: 0, orphan: 0 });
+  const bp = (byPkg[symPkg(i)] ||= { symbols: 0, owned: 0, shared: 0, orphan: 0 });
   bp.symbols++;
   if (reachCount[i] === 0) { covNodes[id] = '??'; bp.orphan++; totals.orphan++; }
   else if (reachCount[i] > shareLimit) { covNodes[id] = `shared:${reachCount[i]}`; bp.shared++; totals.shared++; }
   else { covNodes[id] = reachers[i].map(fi => features[fi].id); bp.owned++; totals.owned++; }
 }
 const perFeature = {};
-features.forEach((f, fi) => { perFeature[f.id] = { start_nodes: ownerStarts[fi].length, owns: 0 }; });
-for (let i = 0; i < N; i++) if (reachers[i] && reachCount[i] <= shareLimit) for (const fi of reachers[i]) {
-  const id = nodeIds[i]; if ((id.startsWith('go:') && GO_SYM.has(nk(i))) || (id.startsWith('js:') && !isUnresolved(i))) perFeature[features[fi].id].owns++;
-}
+features.forEach((f, fi) => { perFeature[f.id] = { start_nodes: prep[fi].owner.length, owns: 0 }; });
+for (let i = 0; i < N; i++) if (reachers[i] && reachCount[i] <= shareLimit && isSymbol(i)) for (const fi of reachers[i]) perFeature[features[fi].id].owns++;
 const covBytes = writeJSON(path.join(OUT, 'coverage.json'), {
-  about: 'Per go/js symbol: the features whose seeds reach it forward (uses/dispatch/registers, plus binds/invokes/handles so frontend seeds reach code), "shared:<n>" when more than 25% of features reach it, "??" when no feature does (orphan).',
+  about: 'Per go/js symbol: the features whose seeds (and ui_expected elements) reach it forward (uses/dispatch/registers, plus binds/invokes/handles so frontend seeds reach code), "shared:<n>" when more than 25% of features reach it, "??" when no feature does (orphan).',
   rules: { forward_kinds: ['binds', 'dispatch', 'handles', 'invokes', 'registers', 'uses'], shared_when_reached_by_more_than: shareLimit, features: features.length },
   totals, by_package: byPkg, per_feature: perFeature, nodes: covNodes,
 }, ['by_package', 'per_feature', 'nodes']);
 log(`build: coverage.json bytes=${covBytes}`, JSON.stringify(totals));
+
+// ---------------------------------------------------------------- 6. members
+// Per feature: every node it owns (reached forward from its seeds and
+// ui_expected under the coverage rules, by at most shared_when_reached_by_more_than
+// features), grouped by node kind; gopkg nodes are left out. Orphan go/js
+// symbols are grouped by package.
+// by_kind: {kind: {group: [name]}}: go symbols are grouped by package path
+// (relative to the module) with the name after "go:<pkg>."; js functions by
+// file with the name after "#"; every other node under "" with its full id.
+// So go:<module>/internal/api.Server.mu is by_kind.field["internal/api"] "Server.mu".
+const memberKey = i => {
+  const id = nodeIds[i];
+  if (id.startsWith('go:')) { const p = pkgOf(id); return [relPkg(p), id.slice(3 + p.length + 1)]; }
+  if (id.startsWith('js:')) { const h = id.indexOf('#'); if (h > 0) return [id.slice(3, h), id.slice(h + 1)]; }
+  return ['', id];
+};
+const members = {};
+features.forEach((f, fi) => { members[f.id] = { owns: 0, shared_reached: 0, by_kind: {} }; });
+for (let i = 0; i < N; i++) {
+  if (!reachers[i] || nk(i) === 'gopkg') continue;
+  const shared = reachCount[i] > shareLimit;
+  for (const fi of reachers[i]) {
+    const m = members[features[fi].id];
+    if (shared) { m.shared_reached++; continue; }
+    m.owns++;
+    const [grp, short] = memberKey(i);
+    ((m.by_kind[nk(i)] ||= {})[grp] ||= []).push(short);
+  }
+}
+const orphanPkgs = {};
+for (let i = 0; i < N; i++) if (isSymbol(i) && reachCount[i] === 0) { const o = (orphanPkgs[symPkg(i)] ||= { count: 0, names: [] }); o.count++; o.names.push(memberKey(i)[1]); }
+const memBytes = writeJSON(path.join(OUT, 'members.json'), {
+  about: 'Per feature: the nodes it owns (forward from its seeds and ui_expected under the coverage.json rules, reached by at most shared_when_reached_by_more_than features), grouped by kind; shared_reached counts nodes it reaches that are shared. orphans: go/js symbols no feature reaches, by package.',
+  rules: { forward_kinds: ['binds', 'dispatch', 'handles', 'invokes', 'registers', 'uses'], shared_when_reached_by_more_than: shareLimit, features: features.length, excluded_kinds: ['gopkg'] },
+  totals: { features: features.length, owned_nodes: [...Array(N).keys()].filter(i => reachers[i] && reachCount[i] <= shareLimit && nk(i) !== 'gopkg').length, orphan_symbols: totals.orphan, orphan_packages: Object.keys(orphanPkgs).length },
+  features: members, orphans: orphanPkgs,
+}, ['features', 'orphans']);
+log(`build: members.json bytes=${memBytes}`);

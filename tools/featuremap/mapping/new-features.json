@@ -1,0 +1,1741 @@
+{
+  "about": "Completeness-critic round. features: capabilities owned by no catalog feature (each claim cites the source line it rests on). dead_code: code no feature reaches that has no production caller in the graph AND no non-test caller by ripgrep (only build.mjs reads `features`; the other keys are notes for the next round). existing_feature_gaps: unreached bridge nodes / orphan code that belongs to an existing feature whose part-*.json seeds miss it (not new features; for the owning slice to pick up). site_claim_ties: website claims (site:* nodes have no edges) that no feature source cites, with the feature that implements them.",
+  "features": [
+    {
+      "id": "desktop-ui-zoom",
+      "name": "Desktop page zoom (remembered)",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "Ctrl/Cmd + = / - / 0 zooms the desktop page in half steps (clamped -3..4), announces the new percentage, and the level is saved to userData/zoom.json and restored on every load.",
+      "sources": [
+        {
+          "file": "desktop/src/team.js",
+          "line": 1593,
+          "quote": "window.overkill.zoom(change).then(r => announce(`Zoom ${r.percent}%`))"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 94,
+          "quote": "// Page zoom (Ctrl/Cmd + = / - / 0 in the page), remembered between launches."
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 716,
+          "quote": "register('desktop:zoom', change => { if (!['in', 'out', 'reset'].includes(change)) throw new Error('Unknown zoom.'); return applyZoom(change); });"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/team.js#on:document:keydown@L1588",
+        "preload:overkill.zoom",
+        "ipc:desktop:zoom",
+        "js:desktop/src/main.cjs#ipc:desktop:zoom",
+        "js:desktop/src/main.cjs#applyZoom",
+        "js:desktop/src/main.cjs#zoomFile",
+        "js:desktop/src/main.cjs#makeWindow.on:did-finish-load"
+      ],
+      "ui_expected": [
+        "ui:desktop#document"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "team.js:1588-1594 maps Ctrl/Cmd+=/+ to in, -/_ to out, 0 to reset and calls preload overkill.zoom; main.cjs:101-108 applyZoom steps getZoomLevel by 0.5 clamped to [-3,4], writes {level} to zoom.json and returns the zoom percent; main.cjs:95 re-applies the saved level on did-finish-load. The catalog listed preload:overkill.zoom under desktop-chat-view, but its part overlay dropped it, so no feature owned this.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#on:document:keydown@L1588",
+          "file": "desktop/src/team.js",
+          "line": 1590,
+          "note": "key to in/out/reset mapping"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#applyZoom",
+          "file": "desktop/src/main.cjs",
+          "line": 104,
+          "note": "half-step zoom clamped to -3..4"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#applyZoom",
+          "file": "desktop/src/main.cjs",
+          "line": 106,
+          "note": "persists level to zoom.json"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#makeWindow.on:did-finish-load",
+          "file": "desktop/src/main.cjs",
+          "line": 95,
+          "note": "restores saved level"
+        }
+      ],
+      "history": [
+        {
+          "round": "critic",
+          "by": "critic",
+          "change": "new feature: zoom chain (keydown -> preload -> ipc -> applyZoom) was orphan; catalog seed preload:overkill.zoom was dropped by the desktop-chat-view overlay"
+        }
+      ]
+    },
+    {
+      "id": "desktop-window-hardening",
+      "name": "Desktop window hardening and lifecycle",
+      "category": "security",
+      "tier": "internal",
+      "claim": "The Electron window runs sandboxed with context isolation and no node integration, denies window.open, navigation, webviews and every permission request, cancels any request that is not a bundled file or overkill-ext://, accepts IPC only from its own main frame, keeps a single app instance (a second launch focuses the window), and on quit waits for every owned child (backend, hub, terminals, gateways, remote runs, extensions, OTel) to stop.",
+      "sources": [
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 85,
+          "quote": "sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 89,
+          "quote": "window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 92,
+          "quote": "callback({cancel: !isBundledURL(details.url) && !details.url.startsWith('overkill-ext://')});"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 63,
+          "quote": "throw new Error('Untrusted desktop request.');"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 110,
+          "quote": "if (!app.requestSingleInstanceLock()) app.quit();"
+        },
+        {
+          "file": "desktop/src/main.cjs",
+          "line": 909,
+          "quote": "// Every request must wait for the same owned child shutdown."
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/main.cjs#makeWindow",
+        "js:desktop/src/main.cjs#makeWindow.on:will-navigate",
+        "js:desktop/src/main.cjs#makeWindow.on:will-attach-webview",
+        "js:desktop/src/main.cjs#makeWindow.on:closed",
+        "js:desktop/src/main.cjs#trusted",
+        "js:desktop/src/main.cjs#register",
+        "js:desktop/src/main.cjs#on:second-instance",
+        "js:desktop/src/main.cjs#on:activate",
+        "js:desktop/src/main.cjs#on:window-all-closed",
+        "js:desktop/src/main.cjs#on:before-quit",
+        "js:desktop/src/main.cjs#on:before-quit@L906"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "makeWindow (main.cjs:84-99) sets the webPreferences (85), setWindowOpenHandler deny (86), will-navigate/will-attach-webview preventDefault (87-88), permission request/check handlers false (89-90) and onBeforeRequest cancelling non-bundled URLs (91-93). register (65-67) wraps every ipcMain.handle with trusted (62-64), which rejects senders other than the main frame of the bundled document. requestSingleInstanceLock (110) and second-instance (112) restore/focus the window; before-quit (906-916) blocks quit until Promise.all over the owned services finishes; before-quit (894) stops the teamExtras ACP server. No catalog feature seeds any of these.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/main.cjs#makeWindow",
+          "file": "desktop/src/main.cjs",
+          "line": 86,
+          "note": "window.open denied"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#trusted",
+          "file": "desktop/src/main.cjs",
+          "line": 63,
+          "note": "IPC sender must be the bundled main frame"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#on:second-instance",
+          "file": "desktop/src/main.cjs",
+          "line": 112,
+          "note": "second launch focuses the existing window"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#on:before-quit@L906",
+          "file": "desktop/src/main.cjs",
+          "line": 915,
+          "note": "waits for owned children, then app.quit()"
+        }
+      ],
+      "history": [
+        {
+          "round": "critic",
+          "by": "critic",
+          "change": "new feature: makeWindow, trusted/register and the app lifecycle handlers were orphan (main.cjs#<module> subtree of 70 orphan symbols)"
+        }
+      ]
+    },
+    {
+      "id": "plugin-sdk-go",
+      "name": "Go plugin SDK and reference plugins",
+      "category": "extensions",
+      "tier": "ops",
+      "claim": "examples/plugins/sdk-go is a Go SDK that speaks the plugin JSON-RPC 2.0 stdio protocol (tools, commands, event subscriptions, context providers, host toast/session/config calls); examples/plugins/notes and git-stats are reference plugins built on it.",
+      "sources": [
+        {
+          "file": "examples/plugins/sdk-go/sdk.go",
+          "line": 1,
+          "quote": "// Package sdk provides a thin Go SDK for writing Overkill plugins."
+        },
+        {
+          "file": "examples/plugins/sdk-go/sdk.go",
+          "line": 16,
+          "quote": "// The SDK speaks JSON-RPC 2.0 over stdio. It mirrors the wire format used"
+        },
+        {
+          "file": "docs/src/plugins.md",
+          "line": 21,
+          "quote": "A Go SDK is available at `examples/plugins/sdk-go/`."
+        },
+        {
+          "file": "examples/plugins/notes/main.go",
+          "line": 69,
+          "quote": "p := sdk.New(sdk.Manifest{"
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/sdk-go.New",
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/sdk-go.Plugin.Run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/sdk-go.Plugin.handle",
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/sdk-go.Plugin.Toast",
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/notes.main",
+        "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/git-stats.main"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "sdk.go: New (111), RegisterTool/OnTool (122-123), RegisterCommand/OnCommand (126-127), Subscribe/OnEvent (130-131), OnContext (134), Toast/Session/Config host calls (140-157), Run reads stdio (170) and handle dispatches plugin.initialize/tool.call/command.invoke/event.fire/context.provide (203-). notes/main.go:68 and git-stats/main.go:60 build plugins with sdk.New. The host side (internal/plugin) is the plugins feature; the SDK and examples were mostly orphan (53 of 71 sdk-go symbols, all of notes and git-stats). Host-side caveat: internal/plugin.NewManager has no production caller (see dead_code), so installed plugins are discovered and doctored but never started inside the agent.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/sdk-go.Plugin.handle",
+          "file": "examples/plugins/sdk-go/sdk.go",
+          "line": 209,
+          "note": "registers tools with host.register_tool"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/examples/plugins/notes.main",
+          "file": "examples/plugins/notes/main.go",
+          "line": 75,
+          "note": "registers the /note command"
+        }
+      ],
+      "history": [
+        {
+          "round": "critic",
+          "by": "critic",
+          "change": "new feature: Go plugin SDK + reference plugins documented in docs/src/plugins.md:21-26 were orphan"
+        }
+      ]
+    },
+    {
+      "id": "tui-error-screen",
+      "name": "TUI crash screen with restart",
+      "category": "tui",
+      "tier": "internal",
+      "claim": "The Ink TUI wraps the app in an ErrorBoundary: a render error is logged and replaced by an ErrorScreen that shows the error and restarts the UI on any key.",
+      "sources": [
+        {
+          "file": "tui/src/entry.tsx",
+          "line": 16,
+          "quote": "<ErrorBoundary>"
+        },
+        {
+          "file": "tui/src/components/error-boundary.tsx",
+          "line": 80,
+          "quote": "static getDerivedStateFromError(error: Error): ErrorBoundaryState {"
+        },
+        {
+          "file": "tui/src/components/error-boundary.tsx",
+          "line": 63,
+          "quote": "Press any key to restart..."
+        }
+      ],
+      "seeds": [
+        "js:tui/src/components/error-boundary.tsx#ErrorBoundary",
+        "js:tui/src/components/error-boundary.tsx#ErrorBoundary.getDerivedStateFromError",
+        "js:tui/src/components/error-boundary.tsx#ErrorBoundary.componentDidCatch",
+        "js:tui/src/components/error-boundary.tsx#ErrorBoundary.handleRestart",
+        "js:tui/src/components/error-boundary.tsx#ErrorBoundary.render",
+        "js:tui/src/components/error-boundary.tsx#ErrorScreen",
+        "js:tui/src/components/error-boundary.tsx#ErrorScreen.useInput"
+      ],
+      "ui_expected": [
+        "ui:tui#ErrorScreen"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "entry.tsx:5 imports ErrorBoundary and wraps the tree at 16-26; error-boundary.tsx:80 sets hasError, 84-89 logs via log.error, 91-93 handleRestart clears the error, 95-99 renders ErrorScreen, whose useInput (23) calls onRestart. The JS extractor does not link JSX class components, so the whole file was orphan.",
+      "evidence": [
+        {
+          "node": "js:tui/src/components/error-boundary.tsx#ErrorBoundary.componentDidCatch",
+          "file": "tui/src/components/error-boundary.tsx",
+          "line": 84,
+          "note": "logs the caught error"
+        },
+        {
+          "node": "js:tui/src/components/error-boundary.tsx#ErrorBoundary.render",
+          "file": "tui/src/components/error-boundary.tsx",
+          "line": 97,
+          "note": "renders ErrorScreen with onRestart"
+        }
+      ],
+      "history": [
+        {
+          "round": "critic",
+          "by": "critic",
+          "change": "new feature: TUI ErrorBoundary/ErrorScreen (9/9 symbols orphan)"
+        }
+      ]
+    },
+    {
+      "id": "windows-acceptance-runner",
+      "name": "Windows ordinary-user acceptance runner (CI)",
+      "category": "ops",
+      "tier": "internal",
+      "claim": "scripts/windows-user-runner is a Windows-only launcher for CI acceptance tests: it re-runs a command as a disposable ordinary (non-elevated) account, granting that account the desktop and session namespace, because an elevated runner token breaks Chromium's sandbox.",
+      "sources": [
+        {
+          "file": "scripts/windows-user-runner/main_windows.go",
+          "line": 3,
+          "quote": "// Disposable native acceptance launcher. A real ordinary account is required:"
+        },
+        {
+          "file": "scripts/windows-user-runner/main_windows.go",
+          "line": 39,
+          "quote": "user, password := os.Getenv(\"OVERKILL_ACCEPTANCE_USER\"), os.Getenv(\"OVERKILL_ACCEPTANCE_PASSWORD\")"
+        },
+        {
+          "file": "scripts/windows-user-runner/run.ps1",
+          "line": 19,
+          "quote": "& (Join-Path $env:GITHUB_WORKSPACE '.cache/windows-user-runner.exe') @Command"
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.main",
+        "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.child",
+        "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.grantDesktop",
+        "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.grantSessionNamespace"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "main_windows.go:1 is //go:build windows; run (32-) requires the acceptance account env vars (39-42), child (115) is the --ordinary-child re-entry, grantDesktop (217) and grantSessionNamespace (270) adjust ACLs. Used by scripts/windows-user-runner/run.ps1:19 in CI; not part of the shipped product.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/scripts/windows-user-runner.run",
+          "file": "scripts/windows-user-runner/main_windows.go",
+          "line": 36,
+          "note": "--ordinary-child re-entry"
+        }
+      ],
+      "history": [
+        {
+          "round": "critic",
+          "by": "critic",
+          "change": "new feature (internal/CI): package was 5/5 orphan"
+        }
+      ]
+    }
+  ],
+  "dead_code": [
+    {
+      "file": "internal/flows/store.go",
+      "line": 20,
+      "symbols": "whole package internal/flows (Store, NewStore, Migrate, RegisterProvider/RegisterChannel/ListContributions/ListAll, types.go Kind*/Surface*/Source*)",
+      "why": "No non-test Go file imports github.com/Sahaj-Tech-ltd/overkill/internal/flows (rg on the import path finds none); 60/60 symbols orphan. The web-flows feature uses internal/web.FlowStore instead."
+    },
+    {
+      "file": "internal/providers/fetcher.go",
+      "line": 25,
+      "symbols": "NewModelFetcher, HTTPModelFetcher.Fetch/FetchAndPersist, ModelFetcher, providerEndpoints, modelTOML*",
+      "why": "NewModelFetcher is called only from internal/providers/fetcher_test.go; graph root FetchAndPersist (60-symbol orphan subtree) has no caller. 66/66 symbols orphan."
+    },
+    {
+      "file": "internal/providers/catalog.go",
+      "line": 80,
+      "symbols": "LoadCatalog, ModelCatalog (Get/resolve/merge/List/ByFamily/ByCapability), TOML* types",
+      "why": "LoadCatalog is called only from internal/providers/catalog_test.go; 57/57 symbols orphan."
+    },
+    {
+      "file": "internal/diagnostic/analyzer.go",
+      "line": 19,
+      "symbols": "NewAnalyzer/Analyzer.Analyze/ClassifyError, fileanalyzer.go AnalyzeFile, report.go FormatReport/FormatApproach, diagnostic.go DiagnosticReport/RootCause/Approach/FileInfo",
+      "why": "LLM root-cause analyzer: no non-test caller of NewAnalyzer, AnalyzeFile or FormatReport (rg). Only ladder.go of this package is live (diagnostic-escalator). 67 symbols orphan."
+    },
+    {
+      "file": "internal/journal/claim_confirm.go",
+      "line": 88,
+      "symbols": "NewCompressionQueue, CompressionQueue.Enqueue/Claim/Renew/Confirm/Fail/List/Get/PendingCount",
+      "why": "No caller of NewCompressionQueue outside its definition (rg); 33/33 symbols orphan."
+    },
+    {
+      "file": "internal/journal/observation.go",
+      "line": 93,
+      "symbols": "NewObservation/NewObservationStore/ObservationStore, query.go NewJournalQuery/JournalQuery, vector.go NewVectorEnabledStore/VectorEnabledStore, sse.go:119 DashboardServer.BroadcastObservation",
+      "why": "Closed cluster: every caller of these is another member (graph in-edges only from query.go/vector.go/sse.go:119), and rg finds no production constructor call. The SSE dashboard itself (sse.go Run/handleEvents, BroadcastAlert) is live and owned by daemon-lifecycle/alerts."
+    },
+    {
+      "file": "internal/tools/pty_shell.go",
+      "line": 41,
+      "symbols": "WithBashSecurity, and through it internal/tools/bash Validate/ValidateWith/AllValidators (security.go:79) and validators.go (all 12 validate* funcs, containsZshGlobQualifiers)",
+      "why": "WithBashSecurity has no caller (rg: only the comment at pty_shell.go:31); bash.Validate is referenced only at pty_shell.go:44 inside it. So the bash AST validators never run in production; 54/61 internal/tools/bash symbols orphan."
+    },
+    {
+      "file": "internal/doctor/checks.go",
+      "line": 27,
+      "symbols": "legacy Doctor: NewDoctor, Doctor.Run/RunCheck/RunAndFix/RegisterCheck/tryFix, check* funcs, fixes.go fix*, doctor.go CheckID/Status/CheckResult/Report",
+      "why": "No caller of NewDoctor (rg). `overkill doctor` uses doctor.NewRunner/PrettyPrint (cmd/overkill/doctor.go:56,72) and internal/doctor/checks uses only Cat*/Sev*/Runner/Result/SubsystemCheck from runner.go."
+    },
+    {
+      "file": "internal/config/hierarchy.go",
+      "line": 62,
+      "symbols": "LoadHierarchical, DiscoverLayerSources, merge* (12 funcs)",
+      "why": "No non-test caller (rg); 18/18 symbols orphan."
+    },
+    {
+      "file": "internal/config/configurable.go",
+      "line": 91,
+      "symbols": "Configurable, Field, FieldKind, ValidateField",
+      "why": "No non-test reference to config.Configurable or ValidateField (rg); 28/28 symbols orphan."
+    },
+    {
+      "file": "internal/config/doctor.go",
+      "line": 12,
+      "symbols": "config.Doctor, checkAndCreateDir, loadRaw",
+      "why": "No caller of config.Doctor (rg); 3/3 orphan."
+    },
+    {
+      "file": "internal/personality/personality.go",
+      "line": 39,
+      "symbols": "personality.New and the Personality aggregate (Greeting, BootMessage, ErrorResponse, SuccessResponse, InjectPersonality, LoadSoulFile, Plan...), identity.go LoadIdentity/Identity (only called from New at personality.go:50), eastereggs.go PlanState (only created in New at :59)",
+      "why": "rg finds no `personality.New(` call; the live personality code uses the separate engines (style, relationship, coldstart, fingerprint)."
+    },
+    {
+      "file": "internal/subagent/runner.go",
+      "line": 70,
+      "symbols": "NewAgentRunner/AgentRunner",
+      "why": "No caller of NewAgentRunner (rg); subagents run through childruntime.Factory (cmd/overkill/child_runtime_setup.go:14)."
+    },
+    {
+      "file": "internal/agent/sequential.go",
+      "line": 291,
+      "symbols": "NewSequentialProcessor, SequentialProcessor.Process, ItemProcessor, SequentialResult, NewItemContext/ItemContext",
+      "why": "No caller of NewSequentialProcessor or NewItemContext (rg). QueueState (rpc:sequential.queue) is live; the processor is not. Bears on per-item-modality-routing's claim."
+    },
+    {
+      "file": "internal/agent/suspend.go",
+      "line": 47,
+      "symbols": "NewSuspendedApprover, SuspendedApprover.Approve/persist/cleanup/emit/Close, ListPendingSuspensions",
+      "why": "No caller of NewSuspendedApprover or ListPendingSuspensions (rg); 16/26 symbols orphan."
+    },
+    {
+      "file": "internal/agent/goal_steering.go",
+      "line": 18,
+      "symbols": "GoalSteeringProvider, blockedSteering, budgetLimitedSteering, completeSteering",
+      "why": "No caller of GoalSteeringProvider (rg); 4/4 orphan."
+    },
+    {
+      "file": "internal/agent/flow_resume.go",
+      "line": 57,
+      "symbols": "ResumeFlow, hasFlowCheckpointMeta",
+      "why": "No caller of ResumeFlow (rg)."
+    },
+    {
+      "file": "internal/daemon/jobs.go",
+      "line": 65,
+      "symbols": "NewJobStore, JobStore.migrate/Close, NewWorker, Worker.Start/Stop/dispatch/execute/watchStuckJobs; plus ACP /v1/jobs handlers (internal/acp/server.go:231-234)",
+      "why": "No caller of NewJobStore or NewWorker (rg). acp_cmd.go:81-91 builds acp.Config without JobStore, so server.go:231 never registers /v1/jobs and /v1/jobs/."
+    },
+    {
+      "file": "internal/hooks/builtin.go",
+      "line": 29,
+      "symbols": "NewLoggingHook (12), NewMetricsHook (29), MetricsHook.Counts, NewRateLimitHook (66)",
+      "why": "Called only from tests (rg); 13/13 symbols orphan."
+    },
+    {
+      "file": "internal/introspection/prp.go",
+      "line": 39,
+      "symbols": "WritePRP and helpers",
+      "why": "No caller of WritePRP (rg); 12/12 orphan."
+    },
+    {
+      "file": "internal/pipeline/slicer.go",
+      "line": 245,
+      "symbols": "GeneratePRD, FormatSlice (253), FormatPRD (276), PRD, UserStory",
+      "why": "Called only from tests (rg)."
+    },
+    {
+      "file": "internal/gateway/input_history.go",
+      "line": 26,
+      "symbols": "NewInputHistory, InputHistory.Append/Get/GetHistory/Len",
+      "why": "No caller of NewInputHistory (rg); 12/12 orphan."
+    },
+    {
+      "file": "internal/compaction/importance.go",
+      "line": 304,
+      "symbols": "whole file: Score, Rank, Compact, HierarchicalCompact, EnsureSegmentsValid, FormatEvictionReport, Segment, ImportanceOptions, SummaryWriter",
+      "why": "No caller of HierarchicalCompact/EnsureSegmentsValid/FormatEvictionReport (rg); 36/36 orphan."
+    },
+    {
+      "file": "internal/compaction/seahorse/seahorse.go",
+      "line": 127,
+      "symbols": "NewAssembler, Assembler.Assemble, DefaultCompactOptions, Compactor.CompactLeaf/CompactCondensed",
+      "why": "No caller of NewAssembler or .Assemble( (rg). Bears on seahorse-dag-summarization."
+    },
+    {
+      "file": "internal/walls/testquality.go",
+      "line": 34,
+      "symbols": "NewTestQualityWall, TestQualityWall.Check/CheckWithCoverage/check, qualityDetails, coverage_profile.go parseGoCoverage",
+      "why": "Called only from tests (rg); the product itself says so: internal/api/exclusives.go:297 \"walls.TestQualityWall has no caller\"."
+    },
+    {
+      "file": "internal/session/export.go",
+      "line": 18,
+      "symbols": "NewExportRitual, ExportRitual.Export",
+      "why": "Called only from tests (rg)."
+    },
+    {
+      "file": "internal/session/retention.go",
+      "line": 33,
+      "symbols": "EnforceMax, atomicRetentionStore.enforceMaxSessions, retention_postgres.go PostgresStore.enforceMaxSessions",
+      "why": "No caller of EnforceMax (rg). cfg session.max_sessions is read into SessionConfig.MaxSessions (internal/config/config.go:669) but nothing enforces it."
+    },
+    {
+      "file": "internal/tools/test_agent.go",
+      "line": 30,
+      "symbols": "NewSpiderTestTool (tool:test_generate), NewSpiderValidateTool (80, tool:test_validate)",
+      "why": "No caller of either constructor (rg), so the two agent tools are never registered in any registry."
+    },
+    {
+      "file": "internal/gateway/types.go",
+      "line": 125,
+      "symbols": "Reply.StartTyping (interface method)",
+      "why": "No implementation and no call site: rg 'StartTyping' finds only types.go:122-125."
+    },
+    {
+      "file": "internal/plugin/manager.go",
+      "line": 35,
+      "symbols": "NewManager and the runtime Manager (Start/Stop/Tools/Commands/Subscribers/ContextProviders/InvokeCommand/FireEvent/Provide/Status/Counts), context_provider.go ProvideAndAssemble/AssembleSnippets, command_adapter.go Dispatch/CommandID, tool_adapter.go NewToolAdapter, events.go KnownEvents",
+      "why": "No production constructor of plugin.Manager (rg finds `&Manager{` only at manager.go:40 inside NewManager, and no NewManager caller in internal/plugin's importers cmd/overkill/plugin_cmd.go, plugin_bridge.go, internal/extensions/runtime_backends.go, internal/doctor/checks/plugins.go). Plugins are installed/listed/doctored but never loaded into the agent. The plugins feature seeds plugin.Manager/Manager.Start."
+    },
+    {
+      "file": "internal/speculative/heuristics.go",
+      "line": 45,
+      "symbols": "TestPairHeuristic, PackageNeighborHeuristic (94), DocHeuristic (130), filterExisting",
+      "why": "No caller outside the file (rg)."
+    },
+    {
+      "file": "desktop/src/main.cjs",
+      "line": 389,
+      "symbols": "ipc desktop:soul:read / desktop:soul:write (389-390) and preload overkill.overkillTools.readSoul/writeSoul (preload.cjs:67)",
+      "why": "No renderer calls readSoul/writeSoul (rg over desktop/src non-cjs); the Soul tab uses window.overkillTeam.soulRead instead (team.js:3200). Listed in bridges.json preload_apis_without_renderer_caller."
+    },
+    {
+      "file": "bridge/proto/overkill_grpc.pb.go",
+      "line": 190,
+      "symbols": "RegisterOverkillBridgeServer, UnimplementedOverkillBridgeServer, server-side Descriptor/Get* methods",
+      "why": "Generated gRPC server half: the Python bridge is the server, Go only uses the client. Unreachable in Go but generated - do not hand-delete; regenerate with client-only options if wanted. 238/346 bridge/proto symbols orphan, mostly this."
+    }
+  ],
+  "existing_feature_gaps": [
+    {
+      "feature": "phone-remote-push",
+      "nodes": [
+        "js:desktop/src/remote-page/app.js#* (42/42 orphan)",
+        "http:POST /api/pair",
+        "http:GET /api/stream",
+        "http:GET /api/sessions",
+        "http:POST /api/sessions/{}/send",
+        "http:POST /api/sessions/{}/approve",
+        "http:POST /api/sessions/{}/stop",
+        "http:POST /api/unpair",
+        "ui:remote#composer",
+        "ui:remote#stop",
+        "ui:remote#photo"
+      ],
+      "note": "The phone page served from remote.cjs:34-35 (PAGE_DIR remote-page) is the client half; ui_expected names ui:remote#*-view but no seed reaches app.js."
+    },
+    {
+      "feature": "desktop-extensions",
+      "nodes": [
+        "desktop/src/extension-runtime.cjs (19/19 orphan)",
+        "desktop/src/extension-panel-api.js (12/12)",
+        "ipc:desktop:ext:enable",
+        "ipc:desktop:ext:disable",
+        "ipc:desktop:ext:openFolder",
+        "ipc:desktop:ext:panelMessage",
+        "ipc:desktop:ext:slash"
+      ]
+    },
+    {
+      "feature": "cron-jobs",
+      "nodes": [
+        "rpc:cron.pause",
+        "rpc:cron.resume",
+        "cli:overkill cron pause",
+        "cli:overkill cron resume"
+      ]
+    },
+    {
+      "feature": "session-plans-todos",
+      "nodes": [
+        "rpc:todo.delete"
+      ]
+    },
+    {
+      "feature": "agent-coordination",
+      "nodes": [
+        "tool:agent_cancel",
+        "tool:agent_task_status",
+        "rpc:coordination.events",
+        "ipc:desktop:coordination:cancel",
+        "preload:overkill.cancelPeer"
+      ]
+    },
+    {
+      "feature": "task-graph",
+      "nodes": [
+        "tool:task_note",
+        "tool:task_link_commit",
+        "cli:overkill thread"
+      ]
+    },
+    {
+      "feature": "completion-audits",
+      "nodes": [
+        "tool:audit_search (registered inside childruntime runner.Run, internal/childruntime/runtime.go:129)",
+        "cli:overkill audit"
+      ]
+    },
+    {
+      "feature": "project-skill-evolution",
+      "nodes": [
+        "rpc:evolution.list/generate/review/apply/rollback (desktop calls them as 'evolution.'+operation, main.cjs:797, so no static join)"
+      ]
+    },
+    {
+      "feature": "plugins",
+      "nodes": [
+        "rpc:host.call_tool",
+        "rpc:host.config_get",
+        "rpc:host.context_provider",
+        "rpc:host.register_command",
+        "rpc:host.register_tool",
+        "rpc:host.session_get",
+        "rpc:host.subscribe",
+        "rpc:host.toast"
+      ]
+    },
+    {
+      "feature": "claude-accounts-cli",
+      "nodes": [
+        "rpc:initialize / rpc:ping / rpc:notifications/cancelled handled by internal/claudecode/mcp.go:107-151 (overkill-accounts delegate MCP)"
+      ]
+    },
+    {
+      "feature": "web-ui",
+      "nodes": [
+        "http:ANY /",
+        "http:ANY /static/",
+        "http:ANY /api/info",
+        "http:ANY /api/models",
+        "http:ANY /api/sessions",
+        "http:ANY /api/sessions/",
+        "http:ANY /api/events (internal/web/server.go:99-113)"
+      ]
+    },
+    {
+      "feature": "canvas",
+      "nodes": [
+        "http:ANY /api/canvas/state|push|snapshot|reset (internal/web/canvas.go:28-31)",
+        "desktop/src/canvas.js (6/6 orphan)"
+      ]
+    },
+    {
+      "feature": "agent-to-agent-protocol",
+      "nodes": [
+        "http:GET /v1/info",
+        "http:* /v1/messages[/]",
+        "http:* /v1/sessions[/]",
+        "http:* /v1/tasks[/] (internal/acp/server.go:222-230)"
+      ]
+    },
+    {
+      "feature": "sop-procedures",
+      "nodes": [
+        "http:ANY /sop (internal/automation/sop_webhook.go:57)",
+        "cli:overkill procedure list|run|approve|cancel|pause|resume"
+      ]
+    },
+    {
+      "feature": "gateway-whatsapp",
+      "nodes": [
+        "http:ANY /webhook (internal/gateway/whatsapp/cloud/bot.go:265)"
+      ]
+    },
+    {
+      "feature": "orchestrated-teams",
+      "nodes": [
+        "http:ANY /mcp (desktop/src/team-orchestrator.cjs:90)"
+      ]
+    },
+    {
+      "feature": "behaviour-monitor",
+      "nodes": [
+        "cli:overkill monitor (scan) cmd/overkill/monitor_cmd.go:18"
+      ]
+    },
+    {
+      "feature": "model-routing",
+      "nodes": [
+        "cli:overkill route (preview) cmd/overkill/route_cmd.go:20"
+      ]
+    },
+    {
+      "feature": "headless-browser",
+      "nodes": [
+        "cli:overkill browser (test) cmd/overkill/browser_cmd.go:15"
+      ]
+    },
+    {
+      "feature": "file-checkpoints",
+      "nodes": [
+        "cli:overkill checkpoint cmd/overkill/checkpoint_cmd.go:25"
+      ]
+    },
+    {
+      "feature": "journal-flight-recorder",
+      "nodes": [
+        "cli:overkill journal (narrate) cmd/overkill/journal_narrate.go:47",
+        "http:ANY /dashboard/health"
+      ]
+    },
+    {
+      "feature": "dm-pairing",
+      "nodes": [
+        "cli:overkill pairing cmd/overkill/pairing_cmd.go:16"
+      ]
+    },
+    {
+      "feature": "coordination-peer-ingress",
+      "nodes": [
+        "cli:overkill agent-peers call cmd/overkill/agent_peers_cmd.go:112"
+      ]
+    },
+    {
+      "feature": "model-providers",
+      "nodes": [
+        "cli:overkill model (list) cmd/overkill/model.go:14"
+      ]
+    },
+    {
+      "feature": "config-editor",
+      "nodes": [
+        "cli:overkill config get|set|show|init|migrate|validate",
+        "ipc:desktop:cli:configSet",
+        "ipc:desktop:cli:configShow (team.js:3569)"
+      ]
+    },
+    {
+      "feature": "failed-hypotheses",
+      "nodes": [
+        "cli:overkill failhypo extract|list|search"
+      ]
+    },
+    {
+      "feature": "standing-orders",
+      "nodes": [
+        "cli:overkill orders rm|toggle"
+      ]
+    },
+    {
+      "feature": "routines",
+      "nodes": [
+        "cli:overkill routine enable|disable|rm"
+      ]
+    },
+    {
+      "feature": "git-worktrees",
+      "nodes": [
+        "cli:overkill worktree list|prune|release"
+      ]
+    },
+    {
+      "feature": "extensions-registry",
+      "nodes": [
+        "cli:overkill extensions enable|disable"
+      ]
+    },
+    {
+      "feature": "terminal-drawer",
+      "nodes": [
+        "team.js terminal handlers 4180-4297 (renderTerminalTabs, on:team-terminal-new/remove/close/tabs)",
+        "ipc:desktop:terminal:list",
+        "ipc:desktop:terminal:remove",
+        "preload:overkill.terminal.onEvent"
+      ]
+    },
+    {
+      "feature": "browser-pane",
+      "nodes": [
+        "ipc:desktop:browser:close",
+        "ipc:desktop:browser:state",
+        "team.js renderBrowser and on:team-browser-* (4329-4379)"
+      ]
+    },
+    {
+      "feature": "ai-accounts-team-view",
+      "nodes": [
+        "ipc:desktop:hub:remove|toggles|unqueue|close",
+        "agent-hub.cjs ClaudeSession/CodexSession send/interrupt/decide (425-811)"
+      ]
+    },
+    {
+      "feature": "provider-oauth-login",
+      "nodes": [
+        "ipc:desktop:hub:loginCode|loginCancel|openSignIn|logout",
+        "team.js onLogin/stopLogin/signOut (381-490)"
+      ]
+    },
+    {
+      "feature": "workflows",
+      "nodes": [
+        "ipc:desktop:workflows:get",
+        "ipc:desktop:workflows:remove"
+      ]
+    },
+    {
+      "feature": "webhook-triggers",
+      "nodes": [
+        "ipc:desktop:triggers:remove"
+      ]
+    },
+    {
+      "feature": "pr-agent",
+      "nodes": [
+        "ipc:desktop:prwatch:remove",
+        "ipc:desktop:prwatch:update"
+      ]
+    },
+    {
+      "feature": "remote-runs",
+      "nodes": [
+        "ipc:desktop:remoteruns:remove|removeTarget",
+        "remote-runs.cjs DaytonaBackend/E2BBackend/HttpBackend (258-421)"
+      ]
+    },
+    {
+      "feature": "voice-panel",
+      "nodes": [
+        "ipc:desktop:voice:state"
+      ]
+    },
+    {
+      "feature": "memo-thinking-indicator",
+      "nodes": [
+        "ipc:desktop:chat:memo (harness.js:45)",
+        "desktop/src/harness-core.js createMemo (22/27 orphan)"
+      ]
+    },
+    {
+      "feature": "desktop-chat-palette",
+      "nodes": [
+        "renderer.js paletteActions.actions[*] (833-853)"
+      ]
+    },
+    {
+      "feature": "coordination-usage-reconciliation",
+      "nodes": [
+        "desktop/src/usage-reconciliation.js (15/20)",
+        "tui/src/components/sidebar/coordination-model.ts (35/36; used by coordination-panel.tsx:12 via `new CoordinationModel`, which the JS extractor does not link)"
+      ]
+    },
+    {
+      "feature": "coordination-contracts",
+      "nodes": [
+        "desktop/src/contract-editor.js (10/16)"
+      ]
+    },
+    {
+      "feature": "(structural)",
+      "nodes": [
+        "Name/Description/Schema methods of every tools.Tool implementation (e.g. internal/tools/browser.go 39 orphans, tasks.go, goal.go)"
+      ],
+      "note": "Features reach tools.Tool.Execute via dispatch but never the metadata methods, which the registry calls through the interface; this is most of the 370 internal/tools orphans. Fix belongs in the coverage rules (follow dispatch for all methods of a reached implementation), not in seeds."
+    }
+  ],
+  "site_claim_ties": {
+    "ties": [
+      {
+        "claim": "site:exclusives.live#1-personality-soul/beatrecorder-relationship-milestones",
+        "file": "website/exclusives.live.html",
+        "line": 84,
+        "features": [
+          "beat-recorder",
+          "beat-recorder"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/caveman-mode-auto-escalation-as-token-budget-tightens",
+        "file": "website/exclusives.live.html",
+        "line": 78,
+        "features": [
+          "caveman-mode",
+          "caveman-mode"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/cooking-mode-full-kitchen-brigade-personality",
+        "file": "website/exclusives.live.html",
+        "line": 76,
+        "features": [
+          "cooking-mode",
+          "cooking-mode"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/doom-commander-keen-blake-stone-via-js-dos",
+        "file": "website/exclusives.live.html",
+        "line": 79,
+        "features": [
+          "retro-games-doom"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/frustration-detection-tone-mirroring",
+        "file": "website/exclusives.live.html",
+        "line": 77,
+        "features": [
+          "frustration-detection",
+          "frustration-detection"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/fun-facts-engine-actual-trivia-not-llm-hallucinations",
+        "file": "website/exclusives.live.html",
+        "line": 80,
+        "features": [
+          "fun-facts",
+          "fun-facts"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/memo-thinking-indicator-with-context-matched-elephant-phrase",
+        "file": "website/exclusives.live.html",
+        "line": 75,
+        "features": [
+          "memo-thinking-indicator",
+          "memo-thinking-indicator"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/model-fingerprint-tracker-bootcalibrate",
+        "file": "website/exclusives.live.html",
+        "line": 82,
+        "features": [
+          "model-fingerprint",
+          "model-fingerprint"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/movie-quotes-engine-60-quotes-13-categories",
+        "file": "website/exclusives.live.html",
+        "line": 83,
+        "features": [
+          "movie-quotes",
+          "movie-quotes"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#1-personality-soul/relationship-engine-style-inference-cold-start",
+        "file": "website/exclusives.live.html",
+        "line": 81,
+        "features": [
+          "relationship-engine",
+          "relationship-engine"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#2-situational-awareness/adaptive-modality-selection-per-content-type",
+        "file": "website/exclusives.live.html",
+        "line": 95,
+        "features": [
+          "adaptive-modality",
+          "adaptive-modality"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#2-situational-awareness/pre-action-situational-reflection",
+        "file": "website/exclusives.live.html",
+        "line": 94,
+        "features": [
+          "situational-reflection",
+          "situational-reflection"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/aes-256-gcm-encryption-at-rest-with-auto-generated-master-ke",
+        "file": "website/exclusives.live.html",
+        "line": 110,
+        "features": [
+          "encryption-at-rest"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/impossiblebench-probe",
+        "file": "website/exclusives.live.html",
+        "line": 113,
+        "features": [
+          "impossiblebench-probe"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/injection-scanner-with-encoded-bypass-detection",
+        "file": "website/exclusives.live.html",
+        "line": 109,
+        "features": [
+          "injection-scanner",
+          "injection-scanner"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/ouroboros-wall-time-based-deploy-blocking",
+        "file": "website/exclusives.live.html",
+        "line": 107,
+        "features": [
+          "time-based-deploy-blocking",
+          "time-based-deploy-blocking"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/prompt-rewriter-anti-bloat-sycophancy-reduction",
+        "file": "website/exclusives.live.html",
+        "line": 111,
+        "features": [
+          "prompt-rewriter",
+          "prompt-rewriter"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#3-security-trust/receipt-chain-cryptographic-append-only-audit",
+        "file": "website/exclusives.live.html",
+        "line": 108,
+        "features": [
+          "receipt-chain",
+          "receipt-chain"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#4-multi-agent-orchestration/contract-driven-autonomy-with-acceptance-tests",
+        "file": "website/exclusives.live.html",
+        "line": 127,
+        "features": [
+          "contract-driven-autonomy",
+          "contract-driven-autonomy"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#4-multi-agent-orchestration/filestatetracker-subagent-conflict-detection",
+        "file": "website/exclusives.live.html",
+        "line": 129,
+        "features": [
+          "file-state-tracker"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#4-multi-agent-orchestration/lats-multi-branch-parallel-task-exploration-with-winner-canc",
+        "file": "website/exclusives.live.html",
+        "line": 123,
+        "features": [
+          "lats-parallel-branches",
+          "lats-parallel-branches"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#4-multi-agent-orchestration/playbook-tools-versioned-procedure-templates",
+        "file": "website/exclusives.live.html",
+        "line": 130,
+        "features": [
+          "playbooks",
+          "playbooks"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#5-memory-context/seahorse-hierarchical-dag-summarization",
+        "file": "website/exclusives.live.html",
+        "line": 142,
+        "features": [
+          "seahorse-dag-summarization",
+          "seahorse-dag-summarization"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#6-execution-control/emergency-stop-broadcasting-to-all-in-flight-runs",
+        "file": "website/exclusives.live.html",
+        "line": 152,
+        "features": [
+          "emergency-stop",
+          "emergency-stop"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#7-diagnostics-observability/credit-correlation-analysis",
+        "file": "website/exclusives.live.html",
+        "line": 166,
+        "features": [
+          "credit-correlation-analysis",
+          "credit-correlation-analysis"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#7-diagnostics-observability/diagnostic-escalator-10-tier-error-ladder",
+        "file": "website/exclusives.live.html",
+        "line": 165,
+        "features": [
+          "diagnostic-escalator",
+          "diagnostic-escalator"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#7-diagnostics-observability/driftdetector",
+        "file": "website/exclusives.live.html",
+        "line": 167,
+        "features": [
+          "drift-detector"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#8-speculative-execution-tooling/features-manager-feature-flags-for-prompt-behavior",
+        "file": "website/exclusives.live.html",
+        "line": 180,
+        "features": [
+          "prompt-feature-flags",
+          "prompt-feature-flags"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#8-speculative-execution-tooling/segment-tools-codebase-segmentation-by-labeled-globs",
+        "file": "website/exclusives.live.html",
+        "line": 179,
+        "features": [
+          "codebase-segments",
+          "codebase-segments"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#8-speculative-execution-tooling/speculative-execution-engine",
+        "file": "website/exclusives.live.html",
+        "line": 177,
+        "features": [
+          "speculative-execution",
+          "speculative-execution"
+        ]
+      },
+      {
+        "claim": "site:exclusives.live#9-agent-architecture/two-step-forethought",
+        "file": "website/exclusives.live.html",
+        "line": 194,
+        "features": [
+          "two-step-forethought",
+          "two-step-forethought"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/3-walls-quality-gates",
+        "file": "website/index.html",
+        "line": 176,
+        "features": [
+          "architecture-wall",
+          "ouroboros-adversarial-review",
+          "test-quality-walls"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/dual-state-memory",
+        "file": "website/index.html",
+        "line": 181,
+        "features": [
+          "three-level-compaction",
+          "seahorse-dag-summarization",
+          "cold-memory-archive"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/memo-thinking-engine",
+        "file": "website/index.html",
+        "line": 166,
+        "features": [
+          "memo-thinking-indicator"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/one-line-then-it-asks-you-the-questions",
+        "file": "website/index.html",
+        "line": 201,
+        "features": [
+          "setup-wizards"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/parallel-branches-first-wins",
+        "file": "website/index.html",
+        "line": 186,
+        "features": [
+          "lats-parallel-branches"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/paranoid-by-default",
+        "file": "website/index.html",
+        "line": 171,
+        "features": [
+          "receipt-chain"
+        ]
+      },
+      {
+        "claim": "site:index#32-features-no-other-coding-harness-has/situational-awareness",
+        "file": "website/index.html",
+        "line": 161,
+        "features": [
+          "situational-reflection"
+        ]
+      },
+      {
+        "claim": "site:index#it-has-a-personality-you-just-talk-to-it/it-reaches-you-everywhere",
+        "file": "website/index.html",
+        "line": 113,
+        "features": [
+          "gateway-hub",
+          "cross-channel-continuity"
+        ]
+      },
+      {
+        "claim": "site:index#it-reaches-you-everywhere/it-s-not-afraid-to-say-no",
+        "file": "website/index.html",
+        "line": 122,
+        "features": [
+          "ouroboros-adversarial-review",
+          "architecture-wall",
+          "test-quality-walls"
+        ]
+      },
+      {
+        "claim": "site:index#it-remembers-you-actually/it-has-a-personality-you-just-talk-to-it",
+        "file": "website/index.html",
+        "line": 104,
+        "features": [
+          "relationship-engine",
+          "memory-personality-soul"
+        ]
+      },
+      {
+        "claim": "site:index#it-s-not-afraid-to-say-no/no-narration-just-a-real-session-with-personality",
+        "file": "website/index.html",
+        "line": 133,
+        "features": [
+          "memory-personality-soul",
+          "phone-remote-push"
+        ]
+      },
+      {
+        "claim": "site:index#most-coding-agents-are-chatgpt-with-a-sh/it-remembers-you-actually",
+        "file": "website/index.html",
+        "line": 95,
+        "features": [
+          "beat-recorder",
+          "relationship-engine"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/anthropic",
+        "file": "website/index.html",
+        "line": 244,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/aws",
+        "file": "website/index.html",
+        "line": 246,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/deepseek",
+        "file": "website/index.html",
+        "line": 247,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/google",
+        "file": "website/index.html",
+        "line": 245,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/mistral",
+        "file": "website/index.html",
+        "line": 249,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/openai",
+        "file": "website/index.html",
+        "line": 243,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#one-line-then-it-asks-you-the-questions/xai",
+        "file": "website/index.html",
+        "line": 248,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#start-a-task-in-the-terminal-get-the-res/the-only-frontier-coding-harness-that-s-fully-open-source",
+        "file": "website/index.html",
+        "line": 278,
+        "features": [
+          "open-source-dual-license"
+        ]
+      },
+      {
+        "claim": "site:index#the-only-frontier-coding-harness-that-s/llm-providers",
+        "file": "website/index.html",
+        "line": 289,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index#the-only-frontier-coding-harness-that-s/messaging-gateways",
+        "file": "website/index.html",
+        "line": 288,
+        "features": [
+          "gateway-hub"
+        ]
+      },
+      {
+        "claim": "site:index#the-only-frontier-coding-harness-that-s/telemetry-calls-ever",
+        "file": "website/index.html",
+        "line": 290,
+        "features": [
+          "zero-telemetry"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/104-provider-auto-discovery",
+        "file": "website/index.live.html",
+        "line": 186,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/3-walls-quality-gates",
+        "file": "website/index.live.html",
+        "line": 176,
+        "features": [
+          "architecture-wall",
+          "ouroboros-adversarial-review",
+          "test-quality-walls"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/cross-channel-continuity",
+        "file": "website/index.live.html",
+        "line": 171,
+        "features": [
+          "cross-channel-continuity"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/dual-state-memory",
+        "file": "website/index.live.html",
+        "line": 181,
+        "features": [
+          "three-level-compaction",
+          "seahorse-dag-summarization",
+          "cold-memory-archive"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/memo-thinking-engine",
+        "file": "website/index.live.html",
+        "line": 166,
+        "features": [
+          "memo-thinking-indicator"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/one-line-then-it-asks-you-the-questions",
+        "file": "website/index.live.html",
+        "line": 201,
+        "features": [
+          "setup-wizards"
+        ]
+      },
+      {
+        "claim": "site:index.live#25-features-no-other-coding-harness-has/situational-awareness",
+        "file": "website/index.live.html",
+        "line": 161,
+        "features": [
+          "situational-reflection"
+        ]
+      },
+      {
+        "claim": "site:index.live#it-has-a-personality-you-just-talk-to-it/it-reaches-you-everywhere",
+        "file": "website/index.live.html",
+        "line": 113,
+        "features": [
+          "gateway-hub",
+          "cross-channel-continuity"
+        ]
+      },
+      {
+        "claim": "site:index.live#it-reaches-you-everywhere/it-s-not-afraid-to-say-no",
+        "file": "website/index.live.html",
+        "line": 122,
+        "features": [
+          "ouroboros-adversarial-review",
+          "architecture-wall",
+          "test-quality-walls"
+        ]
+      },
+      {
+        "claim": "site:index.live#it-remembers-you-actually/it-has-a-personality-you-just-talk-to-it",
+        "file": "website/index.live.html",
+        "line": 104,
+        "features": [
+          "relationship-engine",
+          "memory-personality-soul"
+        ]
+      },
+      {
+        "claim": "site:index.live#it-s-not-afraid-to-say-no/no-narration-just-a-real-session-with-personality",
+        "file": "website/index.live.html",
+        "line": 133,
+        "features": [
+          "memory-personality-soul",
+          "phone-remote-push"
+        ]
+      },
+      {
+        "claim": "site:index.live#most-coding-agents-are-chatgpt-with-a-sh/it-remembers-you-actually",
+        "file": "website/index.live.html",
+        "line": 95,
+        "features": [
+          "beat-recorder",
+          "relationship-engine"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/97-more-auto-discovered",
+        "file": "website/index.live.html",
+        "line": 250,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/anthropic",
+        "file": "website/index.live.html",
+        "line": 244,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/aws",
+        "file": "website/index.live.html",
+        "line": 246,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/deepseek",
+        "file": "website/index.live.html",
+        "line": 247,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/google",
+        "file": "website/index.live.html",
+        "line": 245,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/mistral",
+        "file": "website/index.live.html",
+        "line": 249,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/openai",
+        "file": "website/index.live.html",
+        "line": 243,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#one-line-then-it-asks-you-the-questions/xai",
+        "file": "website/index.live.html",
+        "line": 248,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/discord",
+        "file": "website/index.live.html",
+        "line": 263,
+        "features": [
+          "gateway-discord"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/feishu",
+        "file": "website/index.live.html",
+        "line": 268,
+        "features": [
+          "gateway-feishu"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/imessage",
+        "file": "website/index.live.html",
+        "line": 269,
+        "features": [
+          "gateway-imessage"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/matrix",
+        "file": "website/index.live.html",
+        "line": 266,
+        "features": [
+          "gateway-matrix"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/mattermost",
+        "file": "website/index.live.html",
+        "line": 267,
+        "features": [
+          "gateway-mattermost"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/signal",
+        "file": "website/index.live.html",
+        "line": 265,
+        "features": [
+          "gateway-signal"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/slack",
+        "file": "website/index.live.html",
+        "line": 262,
+        "features": [
+          "gateway-slack"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/sms",
+        "file": "website/index.live.html",
+        "line": 270,
+        "features": [
+          "gateway-twilio"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/telegram",
+        "file": "website/index.live.html",
+        "line": 261,
+        "features": [
+          "gateway-telegram"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/the-only-frontier-coding-harness-that-s-fully-open-source",
+        "file": "website/index.live.html",
+        "line": 278,
+        "features": [
+          "open-source-dual-license"
+        ]
+      },
+      {
+        "claim": "site:index.live#start-a-task-in-the-terminal-get-the-res/whatsapp",
+        "file": "website/index.live.html",
+        "line": 264,
+        "features": [
+          "gateway-whatsapp"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-frontier-ai-harness-that-has-a-perso/llm-providers-auto-discovered",
+        "file": "website/index.live.html",
+        "line": 81,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-frontier-ai-harness-that-has-a-perso/messaging-gateways",
+        "file": "website/index.live.html",
+        "line": 80,
+        "features": [
+          "gateway-hub"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-frontier-ai-harness-that-has-a-perso/telemetry-calls-ever",
+        "file": "website/index.live.html",
+        "line": 82,
+        "features": [
+          "zero-telemetry"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-only-frontier-coding-harness-that-s/llm-providers",
+        "file": "website/index.live.html",
+        "line": 289,
+        "features": [
+          "model-providers"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-only-frontier-coding-harness-that-s/messaging-gateways",
+        "file": "website/index.live.html",
+        "line": 288,
+        "features": [
+          "gateway-hub"
+        ]
+      },
+      {
+        "claim": "site:index.live#the-only-frontier-coding-harness-that-s/telemetry-calls-ever",
+        "file": "website/index.live.html",
+        "line": 290,
+        "features": [
+          "zero-telemetry"
+        ]
+      }
+    ],
+    "marketing_counters_no_feature": [
+      {
+        "claim": "site:exclusives#32-things-nobody-else-has/elephant",
+        "file": "website/exclusives.html",
+        "line": 65,
+        "text": "1 elephant"
+      },
+      {
+        "claim": "site:exclusives#32-things-nobody-else-has/genuine-exclusives",
+        "file": "website/exclusives.html",
+        "line": 61,
+        "text": "32 genuine exclusives"
+      },
+      {
+        "claim": "site:exclusives#32-things-nobody-else-has/harnesses-re-checked",
+        "file": "website/exclusives.html",
+        "line": 63,
+        "text": "13 harnesses re-checked"
+      },
+      {
+        "claim": "site:exclusives#32-things-nobody-else-has/papers-gripes",
+        "file": "website/exclusives.html",
+        "line": 62,
+        "text": "100+ papers & gripes"
+      },
+      {
+        "claim": "site:exclusives#32-things-nobody-else-has/retired-now-shared",
+        "file": "website/exclusives.html",
+        "line": 64,
+        "text": "16 retired, now shared"
+      },
+      {
+        "claim": "site:exclusives.live#48-things-nobody-else-has/codebases-audited",
+        "file": "website/exclusives.live.html",
+        "line": 62,
+        "text": "9 codebases audited"
+      },
+      {
+        "claim": "site:exclusives.live#48-things-nobody-else-has/elephant",
+        "file": "website/exclusives.live.html",
+        "line": 64,
+        "text": "1 elephant"
+      },
+      {
+        "claim": "site:exclusives.live#48-things-nobody-else-has/genuine-exclusives",
+        "file": "website/exclusives.live.html",
+        "line": 60,
+        "text": "48 genuine exclusives"
+      },
+      {
+        "claim": "site:exclusives.live#48-things-nobody-else-has/papers-gripes",
+        "file": "website/exclusives.live.html",
+        "line": 61,
+        "text": "100+ papers & gripes"
+      },
+      {
+        "claim": "site:exclusives.live#48-things-nobody-else-has/total-features",
+        "file": "website/exclusives.live.html",
+        "line": 63,
+        "text": "405 total features"
+      },
+      {
+        "claim": "site:index#no-narration-just-a-real-session-with-pe/32-features-no-other-coding-harness-has",
+        "file": "website/index.html",
+        "line": 155,
+        "text": "Re-checked in November 2026 against 13 harnesses, from Claude Code and Codex to Hermes, OpenClaw and Cursor. 32 are still genuine exclusives. Not \"we do it better\", \"nobody else does it at all.\""
+      },
+      {
+        "claim": "site:index#the-frontier-ai-harness-that-has-a-perso/exclusive-features-no-competitor-has",
+        "file": "website/index.html",
+        "line": 79,
+        "text": "32 exclusive features no competitor has"
+      },
+      {
+        "claim": "site:index#the-only-frontier-coding-harness-that-s/exclusive-features",
+        "file": "website/index.html",
+        "line": 287,
+        "text": "32 exclusive features"
+      },
+      {
+        "claim": "site:index.live#no-narration-just-a-real-session-with-pe/25-features-no-other-coding-harness-has",
+        "file": "website/index.live.html",
+        "line": 155,
+        "text": "We audited 12 codebases across 405 features. 43 are genuine exclusives. Not \"we do it better\", \"nobody else does it at all.\""
+      },
+      {
+        "claim": "site:index.live#the-frontier-ai-harness-that-has-a-perso/exclusive-features-no-competitor-has",
+        "file": "website/index.live.html",
+        "line": 79,
+        "text": "43 exclusive features no competitor has"
+      },
+      {
+        "claim": "site:index.live#the-only-frontier-coding-harness-that-s/exclusive-features",
+        "file": "website/index.live.html",
+        "line": 287,
+        "text": "43 exclusive features"
+      }
+    ]
+  }
+}

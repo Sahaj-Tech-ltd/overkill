@@ -36,6 +36,7 @@ type cmdSite struct {
 	altUses  []string // further possible Use values (loop-built commands)
 	useParam int      // Use comes from this parameter of the enclosing func, else -1
 	short    string
+	aliases  []string // cobra Aliases: other names the command answers to
 	runE     ast.Expr
 	from     string
 	innerFn  ast.Node
@@ -88,6 +89,14 @@ func (l *loader) bridgeCobra() {
 			case "Short":
 				if v, ok := l.constString(kv.Value); ok {
 					s.short = v
+				}
+			case "Aliases":
+				if cl, ok := unparen(kv.Value).(*ast.CompositeLit); ok {
+					for _, e := range cl.Elts {
+						if v, ok := l.constString(e); ok && v != "" && !strings.ContainsAny(v, " 	") {
+							s.aliases = append(s.aliases, v)
+						}
+					}
 				}
 			case "RunE":
 				s.runE = kv.Value
@@ -200,12 +209,32 @@ func (l *loader) bridgeCobra() {
 		if run == nil {
 			run = runOverride[in.site]
 		}
-		if run != nil {
-			for _, h := range l.resolveHandler(run, in.site.from) {
-				l.g.edge(id, h, "registers", l.loc(run.Pos()))
+		// an alias (Aliases: []string{"remove", "delete"}) is the same command under another name
+		ids := []string{id}
+		for _, a := range in.site.aliases {
+			if a == name {
+				continue
 			}
-		} else {
-			l.g.edge(id, in.site.from, "registers", at)
+			apath := strings.TrimSuffix(path, name) + a
+			aid := "cli:" + apath
+			if aid == id {
+				continue
+			}
+			an := l.g.ensure(aid, "cli", apath, at)
+			an.prop("alias_of", id)
+			if parentID != "" {
+				l.g.edge(parentID, aid, "contains", at)
+			}
+			ids = append(ids, aid)
+		}
+		for _, cid := range ids {
+			if run != nil {
+				for _, h := range l.resolveHandler(run, in.site.from) {
+					l.g.edge(cid, h, "registers", l.loc(run.Pos()))
+				}
+			} else {
+				l.g.edge(cid, in.site.from, "registers", at)
+			}
 		}
 		kids := sortedKeys(children[k])
 		sort.SliceStable(kids, func(i, j int) bool { return insts[kids[i]].site.order < insts[kids[j]].site.order })

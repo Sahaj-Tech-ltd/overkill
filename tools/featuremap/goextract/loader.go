@@ -110,8 +110,19 @@ func newLoader(g *graph, repo, modPath string, all []*packages.Package) *loader 
 		eventFields: map[*types.Var]bool{},
 		eventEnums:  map[*types.TypeName]bool{},
 	}
+	// Test-support packages (Go convention: a name ending in "test", such as gatewaytest) that
+	// no loaded package imports exist only for _test.go files, which are not loaded.
+	imported := map[string]bool{}
+	for _, p := range all {
+		for path := range p.Imports {
+			imported[path] = true
+		}
+	}
 	for _, p := range all {
 		if !l.isModule(p.PkgPath) || p.TypesInfo == nil || p.Types == nil {
+			continue
+		}
+		if strings.HasSuffix(p.Name, "test") && !imported[p.PkgPath] {
 			continue
 		}
 		l.pkgs = append(l.pkgs, p)
@@ -172,6 +183,8 @@ func (l *loader) run() {
 	l.bridgeCalls()
 	l.bridgeRegisterCalls()
 	l.bridgeMethodTables()
+	l.bridgeRPCClientCalls()
+	l.bridgeEmitCalls()
 	l.bridgeCobra()
 	l.dispatch()
 	l.bridgeTools()

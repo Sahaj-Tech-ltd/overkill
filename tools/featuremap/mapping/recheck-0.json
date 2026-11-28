@@ -1,0 +1,145 @@
+{
+  "slice": 0,
+  "by": "reviewer-2",
+  "decisions": [
+    {
+      "id": "ask-and-compare",
+      "final": "checker",
+      "reason": "Agree with removing preload hub.start/hub.send (generic composer APIs). The feature is renderer-only: submit handler team.js:2500-2523, compareEvent 2468, compareColumns 2457. Chain team-compare-form -binds-> submit handler (2500) is real."
+    },
+    {
+      "id": "automation-panel",
+      "final": "checker",
+      "reason": "showAutoTab runs the AUTO_TABS entry through tab.render(pane) (team.js:3443), which the extractor does not resolve. openAuto (3461) is bound to team-auto-open (3469). Chain team-auto-open -> click handler -> openAuto is real."
+    },
+    {
+      "id": "config-home-switch",
+      "final": "checker",
+      "reason": "ui:desktop#dyn:team.js:homePicker/select exists and binds the change handler (team.js:4582). team-extras.cjs:222 itself labels features/setFeature/soulRead as the home switch section, so those seeds stay. homeDir/homeEnv at 194-195."
+    },
+    {
+      "id": "default-modes-yolo",
+      "final": "new",
+      "reason": "Kept the checker's policies/writePolicies removal and kept the merged ui:desktop#team-mode-* out of ui_expected. Added ui_expected ui:desktop#team-palette-input: the palette's default-mode entries (team.js:2794-2796) dispatch change on team-mode-claude/codex or call hub.setDefaultModes, so the feature is confirmed through a real path instead of derived through the wildcard node (located at the per-session picker, team.js:611). Chain checked: team-palette-input -binds-> input handler (2839) -> renderPalette (2808) -> paletteCommands -invokes-> hub.setDefaultModes (2796). The item callback actually runs from runPalette (2833-2837); the extractor credits the lambda to paletteCommands."
+    },
+    {
+      "id": "extensions-health-panel",
+      "final": "checker",
+      "reason": "showExtTab calls EXT_TABS.find(...).render(pane) (team.js:3628). team-ext-tabs keydown (3637-3642) and team-ext-open (3644) call it. Chain is real."
+    },
+    {
+      "id": "memory-panel",
+      "final": "new",
+      "reason": "Kept the checker's showMemoryTab and soulWrite seeds (showMemoryTab is the tab dispatcher at team.js:3278-3287, called from team-memory-open 3300-3305 and the tab keydown 3293-3298). Removed memCall: it is a graph hub (14+ callers), a one-line wrapper over overkillTools.call (team.js:3188) that the automation panel's autoCall also uses (3313), and preload:overkill.overkillTools.call is already seeded. The chain is unchanged."
+    },
+    {
+      "id": "phone-remote-push",
+      "final": "new",
+      "reason": "Added seeds preload:overkill.remote.state, stop, revoke and push. They were catalog seeds that the mapper dropped, and all of them are phone-only (main.cjs:486-495). remote.push is called by the team-phone-open handler (team.js:3673), remote.stop by the toggle (3681) and remote.revoke by Unpair (3667). LAN toggle index.html:716, read at team.js:3681. There is no QR: the only QR is WhatsApp (3999-4083). claim_check stays partial. ui:remote#* stays unreached because remote.cjs routes are not extracted."
+    },
+    {
+      "id": "session-handoff",
+      "final": "new",
+      "reason": "Kept the checker's removals and also removed answerEntry. answerEntry renders every assistant answer with Copy, Send to… and Save as skill (team.js:1274-1279), so it pulled openSkill and the copy code into this feature. The Send to… button still reaches openHandoff, so the chain is unchanged: answerEntry/button:Send to… -binds-> click handler (1277) -uses-> openHandoff (2435)."
+    },
+    {
+      "id": "session-limits",
+      "final": "checker",
+      "reason": "Policy.cap is the machine-policy lookup, also used for daily caps (agent-hub.cjs:2107). overSessionLimit 2403-2410 and trackSessionLimits 2411-2425 checked. team-limits-open is bound only through SIDE_ACTIONS (team.js:4434, 4441)."
+    },
+    {
+      "id": "session-model-effort-pickers",
+      "final": "new",
+      "reason": "The checker is right that the best chain was false: team.js:614 binds the loop variable select, but the extractor joins it to ui:desktop#team-add-role. A real second entry exists, though. The palette's 'Permission mode: …' entries call changeSetting (team.js:2719), so I added ui_expected ui:desktop#team-palette-input. The best chain is now team-palette-input -> input handler (2839) -> renderPalette (2808) -> paletteCommands -> changeSetting (2719) -> hub.configure (814). claim_note says this covers the mode only. The composer selects team-mode-*/model-*/effort-* stay unreached."
+    },
+    {
+      "id": "side-by-side-view",
+      "final": "checker",
+      "reason": "paletteCommands only adds the split entries (team.js:2722-2723). The Side by side button (590) -> toggleSplit (1052) chain is real. renderTabs is the general tab strip and stays: setSplit calls it, so forward coverage reaches it either way."
+    },
+    {
+      "id": "source-control-panel",
+      "final": "checker",
+      "reason": "oneShot is generic (judgeGoal agent-hub.cjs:2447 and 1854). team-git-commit (team.js:2991-2994) and team-git-pr (3014-3017) have real invokes edges to seeded preloads. They show unreached only because of the 3-chain cap."
+    },
+    {
+      "id": "subagent-activity-grouping",
+      "final": "checker",
+      "reason": "The grouping is real: agent-hub.cjs:596-609 emits kind 'subagent', and team.js:1403-1422 nests the steps inside the Task card. event:session_event has listeners but no emitter in the graph, so there is no output chain. The only entry chain, through the Remote runs Transcript button (team.js:2133-2136), drops subagent events. derived, with the caveat, is the honest result."
+    },
+    {
+      "id": "team-command-palette",
+      "final": "checker",
+      "reason": "team-keys is the Keyboard shortcuts dialog (index.html:340, Ctrl+/ at team.js:1586, openKeys 1581), not the palette. The palette opens with Ctrl+K at team.js:2906-2908. The openPalette chain is real."
+    },
+    {
+      "id": "training-data-export",
+      "final": "checker",
+      "reason": "ui:desktop#team-export-* is produced only by the template at team.js:4465, which binds the two format buttons (index.html:914). Chain -> hub.exportTrajectories (4466) is real. team-export-open is bound only through SIDE_ACTIONS (4438)."
+    },
+    {
+      "id": "web-ui",
+      "final": "checker",
+      "reason": "The derived chain is false. remote-page/app.js:65 is answered by remote.cjs:429 and is joined to internal/web/server.go:108 only because the path is the same. The real client internal/web/static/app.js:31 is not extracted. The seeds are the real server code, so I kept them rather than dropping a true seed to hide the false join."
+    },
+    {
+      "id": "account-roles",
+      "final": "mapper",
+      "reason": "ROLES/labels (agent-hub.cjs:21-22), setRole (101), reviewerFor and leadOptions checked. Chain role-* select -> hub.setRole (team.js:298-300) is real. I tried seeding updateRoleHelp/updateRoleOptions, which reaches team-add-role through its help-text binding (team.js:390). I reverted it because the best chain became that help-text binding instead of setRole."
+    },
+    {
+      "id": "canvas",
+      "final": "mapper",
+      "reason": "canvas_states (internal/web/canvas_store.go:32), overkill.canvas.v1 (canvas_model.go:14), canvas tool (tools/canvas.go:17), canvas.* switch (api/canvas_handlers.go:98-102) and desktop:canvas:saveSnapshot (main.cjs:818) checked. Chain canvas-save -> api.saveCanvasSnapshot (canvas-panel.js:29-33) is real."
+    },
+    {
+      "id": "debate-mode",
+      "final": "mapper",
+      "reason": "Rounds are clamped to 1-6 with default 2 (agent-hub.cjs:2179). Chain checked hop by hop through to the implementation: team-debate-stop (team.js:3156) -> preload -> ipc -> hubCalls.stopDebate (main.cjs:165) -> AgentHub.stopDebate."
+    },
+    {
+      "id": "loop-and-judge-goal",
+      "final": "mapper",
+      "reason": "startGoal caps at 50 turns (agent-hub.cjs:2435) and judgeGoal is a one-shot haiku DONE/CONTINUE call (2443-2450). Chain Stop loop (team.js:1713) -> hubCalls.stopLoop (main.cjs:166) -> stopLoop -> endLoop (2572) checked. loop/goal openers are SIDE_ACTIONS only."
+    },
+    {
+      "id": "orchestrated-teams",
+      "final": "mapper",
+      "reason": "mcp-bridge with bridge URL/token (team-orchestrator.cjs:136-137) and installTeams Object.assign (351) checked. Chain End team (team.js:1866) -> preload hub.stopTeam -> ipc -> hubCalls.stopTeam. The next hop to methods.stopTeam is unresolved (main.cjs:163, mixin), and the preload seeds bridge that gap."
+    },
+    {
+      "id": "remote-runs",
+      "final": "mapper",
+      "reason": "nohup/setsid launch (remote-runs.cjs:143-160) checked. Chain Stop (team.js:2131) -> runCalls.stop (main.cjs:540) -> RemoteRuns.stop checked. team-remoteruns-form has a real path to seeded remoteRuns.start (team.js:2165-2170) but falls past the 3-chain cap."
+    },
+    {
+      "id": "scheduled-prompts",
+      "final": "mapper",
+      "reason": "nextRun (scheduler.cjs:13-25) checked. fire calls listeners('fire')[0] directly (95-97). Chain Run now (team.js:3040) -> scheduleCalls.run (main.cjs:238) -> runNow -> fire (87) checked."
+    },
+    {
+      "id": "terminal-drawer",
+      "final": "mapper",
+      "reason": "Chain team-terminal-form submit (team.js:4263) -> terminalCalls.input (main.cjs:210) -> Terminals.input checked. team-terminal-open-url is bound at team.js:4251 to openInBrowser only, so it is not reachable from the seeds."
+    },
+    {
+      "id": "voice-panel",
+      "final": "mapper",
+      "reason": "normalizeWake (voice.cjs:35) and speak (179) checked. Chain team-voice-toggle (team.js:3781) -> voiceCalls.listen (main.cjs:695) -> Voice.listen checked. The read/autosend/converse/wake inputs are bound in a loop over ids (team.js:3778-3780), which is an extractor gap."
+    },
+    {
+      "id": "workflows",
+      "final": "mapper",
+      "reason": "exec_* (workflows.cjs:579-687), validateWorkflow (82) and WorkflowStore (313) checked. Chain Stop (team.js:1948) -> flowCalls.stop (main.cjs:588) -> WorkflowRunner.stop checked."
+    }
+  ],
+  "systematic_issues": [
+    "Generic shared code seeded as part of one feature. The checker removed hub.start/hub.send, paletteCommands, oneShot, summarize, Policy.cap and policies. Sweeping slice 0 by caller count and hub status found two more, both removed: answerEntry in session-handoff and memCall in memory-panel (memCall is the only hub seed in slice 0). One inconsistency is left alone: usage-limits-failover still seeds AgentHub.policies, which the checker removed from default-modes-yolo as shared storage. It is not in this work list, and it changes no coverage, because setPolicy and setDefaultModes reach policies() forward anyway.",
+    "Wildcard ui nodes. A wildcard is fine as ui_expected only when one template produces it, as with team-export-* at team.js:4465. ui:desktop#team-mode-* merges the default-mode selects (team.js:1890) with the per-session pickers (611), and its file and line point at the per-session one, so it stays out of ui_expected. For default-modes-yolo and session-model-effort-pickers, the palette (team.js:2719, 2794-2796) gives a real alternative entry, team-palette-input. I used that instead.",
+    "Tab-panel dispatcher seeds (showMemoryTab, showAutoTab, showExtTab, openAuto) work around the unresolved tab.render(pane) calls (team.js:3286, 3443, 3628). The checker applied them to all three tab panels in the slice, and there are no others. They are real, but the resulting best chains prove only that the panel opens, not that the backend is wired. The tab renderers stay seeded so coverage still holds the backend.",
+    "Many best chains are two hops (ui -binds-> handler -invokes-> preload seed), because feature-specific preload APIs are seeded. That is valid, but the chain does not show the backend. For the sampled features I checked preload -> ipc -> main handler -> implementation with _path.mjs. All of them join, except hubCalls.startTeam/stopTeam/teams (main.cjs:162-163, mixin), where the preload seed is what bridges the gap.",
+    "ui_expected_unreached mixes up two cases: no path at all, and a path that was found but not kept, because chains.json keeps 3 chains per type. For example, team-remoteruns-form (team.js:2165-2170 invokes seeded remoteRuns.start) and team-git-commit/team-git-pr (team.js:2991-2994, 3014-3017) have real paths but show as unreached. Read unreached ids against graph edges before calling them gaps.",
+    "New extractor gap: team.js:3778-3780 binds team-voice-read, autosend, converse, voice and wake in a loop over an [id, key, prop] array, the same pattern as SIDE_ACTIONS (team.js:4430-4441). None of them gets a binds edge.",
+    "Palette chains credit each item's run callback to paletteCommands (via renderPalette, team.js:2808). At runtime the callback runs from runPalette (team.js:2833-2837, on Enter or mousedown). The UI end, team-palette-input, is correct, but the middle hop is the documented 'code inside function literals is credited to the enclosing declaration' gap."
+  ]
+}

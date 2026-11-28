@@ -106,12 +106,30 @@ func (l *loader) resolveHandler(expr ast.Expr, from string) []string {
 		return []string{from}
 	}
 	callee := map[*ast.Ident]bool{}
-	var refs, callees []string
+	var refs, callees, litUses []string
 	lit := false
+	// A function literal registered from inside a package init function: init only wires
+	// commands up (and touches rootCmd, which reaches every command), so the handler is the
+	// literal itself, represented by the module symbols its body uses.
+	inInit := strings.HasSuffix(from, ".init") || strings.Contains(from, ".init@")
 	ast.Inspect(expr, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.FuncLit:
 			lit = true
+			if inInit {
+				seen := map[string]bool{}
+				ast.Inspect(x.Body, func(m ast.Node) bool {
+					if id, ok := m.(*ast.Ident); ok {
+						if obj := l.info.Uses[id]; obj != nil {
+							if to := l.objID(obj); strings.HasPrefix(to, "go:") && !seen[to] {
+								seen[to] = true
+								litUses = append(litUses, to)
+							}
+						}
+					}
+					return true
+				})
+			}
 			return false
 		case *ast.CallExpr:
 			if id := identOf(unparen(x.Fun)); id != nil {
@@ -137,6 +155,8 @@ func (l *loader) resolveHandler(expr ast.Expr, from string) []string {
 	switch {
 	case len(refs) > 0:
 		return refs
+	case lit && len(litUses) > 0:
+		return litUses
 	case lit:
 		return []string{from}
 	case len(callees) > 0:

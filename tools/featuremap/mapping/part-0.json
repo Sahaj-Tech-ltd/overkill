@@ -1,0 +1,2923 @@
+{
+  "slice": 0,
+  "features": [
+    {
+      "id": "account-roles",
+      "seeds": [
+        "preload:overkill.hub.setRole",
+        "ipc:desktop:hub:setRole",
+        "js:desktop/src/main.cjs#hubCalls.setRole",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setRole",
+        "js:desktop/src/agent-hub.cjs#AccountStore.setRole",
+        "js:desktop/src/agent-hub.cjs#validRole",
+        "js:desktop/src/agent-hub.cjs#AgentHub.roles",
+        "js:desktop/src/agent-hub.cjs#AgentHub.reviewerFor",
+        "js:desktop/src/agent-hub.cjs#AgentHub.leadOptions"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-add-role",
+        "ui:desktop#role-*"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "ROLES (desktop/src/agent-hub.cjs:21-22) gives '' the label 'Any job' plus Lead builder, Helper builder, Reviewer and red team, and Codex Operator. reviewerFor (agent-hub.cjs:2367-2371) picks reviewer-role accounts first; leadOptions (agent-hub.cjs:1598-1606) gives a lead (role main or none) the overkill-accounts delegate MCP over sub/no-role helpers; reviewer sessions start read-only (agent-hub.cjs:1239).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AccountStore.setRole",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 101,
+          "note": "validates the role per provider and allows one lead builder"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.reviewerFor",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2370,
+          "note": "review routing ranks reviewer-role accounts first"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.leadOptions",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1600,
+          "note": "lead gets delegate MCP to helper-role accounts"
+        },
+        {
+          "node": "js:desktop/src/team.js#renderAccounts.on:roleSelect:change",
+          "file": "desktop/src/team.js",
+          "line": 300,
+          "note": "per-account role select calls hub.setRole"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: re-derived ROLES/labels (agent-hub.cjs:21-22), setRole (101), reviewerFor (2367-2371), leadOptions (1598-1606) and the role-* select -> hub.setRole binding (team.js:298-300). team-add-role stays unreached: its own handler is updateRoleHelp (team.js:390, help text only) and the role is saved by hub.add (team.js:397, ai-accounts-team-view); seeding updateRoleHelp would make that help-text binding the best chain instead of the setRole one"
+        }
+      ]
+    },
+    {
+      "id": "ai-accounts-team-view",
+      "seeds": [
+        "js:desktop/src/agent-hub.cjs#AccountStore",
+        "js:desktop/src/agent-hub.cjs#AgentHub.addAccount",
+        "js:desktop/src/agent-hub.cjs#AgentHub.login",
+        "js:desktop/src/agent-hub.cjs#AgentHub.logout",
+        "js:desktop/src/agent-hub.cjs#AgentHub.status",
+        "js:desktop/src/agent-hub.cjs#accountStatus",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startSession",
+        "js:desktop/src/agent-hub.cjs#AgentHub.listSessions",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.start",
+        "js:desktop/src/agent-hub.cjs#CodexSession.start",
+        "preload:overkill.hub.add",
+        "preload:overkill.hub.login",
+        "preload:overkill.hub.start",
+        "preload:overkill.hub.sessions"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-view",
+        "ui:desktop#team-button",
+        "ui:desktop#team-account-list",
+        "ui:desktop#team-add",
+        "ui:desktop#team-add-form",
+        "ui:desktop#team-login",
+        "ui:desktop#team-tabs",
+        "ui:desktop#team-pick-workspace"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "AgentHub.login runs each CLI's own sign-in (`claude auth login`, desktop/src/agent-hub.cjs:1108); ClaudeSession.start spawns `claude -p --input-format stream-json` (agent-hub.cjs:454-460) and CodexSession.start spawns `codex app-server` (agent-hub.cjs:698-699), each with the account's own config dir (accountEnv). Accounts live in AccountStore (agent-hub.cjs:61), shared with `overkill claude`.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.login",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1108,
+          "note": "spawns the CLI sign-in flow for the account"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#ClaudeSession.start",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 455,
+          "note": "drives Claude Code over stream-json"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#CodexSession.start",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 699,
+          "note": "drives Codex app-server"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#hubCalls.start",
+          "file": "desktop/src/main.cjs",
+          "line": 146,
+          "note": "IPC handler starting a session in the chosen workspace"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "ask-and-compare",
+      "seeds": [
+        "js:desktop/src/team.js#on:team-compare-form:submit",
+        "js:desktop/src/team.js#openCompare",
+        "js:desktop/src/team.js#compareColumns",
+        "js:desktop/src/team.js#compareEvent"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-compare",
+        "ui:desktop#team-compare-open",
+        "ui:desktop#team-compare-form",
+        "ui:desktop#team-compare-ask",
+        "ui:desktop#team-compare-accounts",
+        "ui:desktop#team-compare-results"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Renderer-only: the submit handler (desktop/src/team.js:2500-2523) needs at least two signed-in accounts, starts a session where none is open (hub.start), sends the same prompt to each (hub.send); compareEvent (team.js:2468-2479) fills one column per answer on turn_end and compareColumns renders them side by side.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#on:team-compare-form:submit",
+          "file": "desktop/src/team.js",
+          "line": 2518,
+          "note": "starts/sends one prompt to every picked account"
+        },
+        {
+          "node": "js:desktop/src/team.js#compareEvent",
+          "file": "desktop/src/team.js",
+          "line": 2472,
+          "note": "records each answer when its turn ends"
+        },
+        {
+          "node": "js:desktop/src/team.js#compareColumns",
+          "file": "desktop/src/team.js",
+          "line": 2457,
+          "note": "renders one column per account"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seeds preload:overkill.hub.send and preload:overkill.hub.start: generic session APIs used by every composer, not specific to compare"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's removal of hub.start/hub.send (generic composer APIs). Submit handler team.js:2500-2523 (needs 2 accounts, hub.start then hub.send per account), compareEvent 2468-2479, compareColumns 2457. Best chain team-compare-form -binds-> submit handler (team.js:2500) is real"
+        }
+      ]
+    },
+    {
+      "id": "attachments",
+      "seeds": [
+        "preload:overkill.hub.saveImage",
+        "ipc:desktop:hub:saveImage",
+        "js:desktop/src/main.cjs#hubCalls.saveImage",
+        "js:desktop/src/attachments.cjs#saveImage",
+        "js:desktop/src/attachments.cjs#imageType",
+        "js:desktop/src/agent-hub.cjs#validImages",
+        "js:desktop/src/team.js#addFiles",
+        "js:desktop/src/team.js#renderAttachments",
+        "js:desktop/src/team.js#buildPanel.on:panel:drop",
+        "js:desktop/src/team.js#buildPanel.on:textarea:paste"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:buildPanel/picker",
+        "ui:desktop#dyn:team.js:buildPanel/button",
+        "ui:desktop#team-input-*",
+        "ui:desktop#team-panel-*"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The paperclip, paste and drop handlers feed addFiles (desktop/src/team.js:622-628, 715-720, 730); images go through saveImage, which checks the file signature and a 10 MB cap (desktop/src/attachments.cjs:11-36), and text files are inlined into the message (team.js:674-676). Other file types are refused (team.js:748); the hub only accepts images from its attachments folder (agent-hub.cjs:136-147).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/attachments.cjs#saveImage",
+          "file": "desktop/src/attachments.cjs",
+          "line": 25,
+          "note": "writes pasted/dropped images under a random name after a signature check"
+        },
+        {
+          "node": "js:desktop/src/team.js#addFiles",
+          "file": "desktop/src/team.js",
+          "line": 730,
+          "note": "classifies dropped/pasted/picked files as image or text"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#validImages",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 145,
+          "note": "only app-written images may be attached to a message"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "automation-panel",
+      "seeds": [
+        "js:desktop/src/team.js#AUTO_TABS[setup].render",
+        "js:desktop/src/team.js#AUTO_TABS[alarms].render",
+        "js:desktop/src/team.js#AUTO_TABS[cron].render",
+        "js:desktop/src/team.js#AUTO_TABS[routines].render",
+        "js:desktop/src/team.js#AUTO_TABS[sops].render",
+        "preload:overkill.daemon.start",
+        "js:desktop/src/daemon.cjs#Daemon.start",
+        "ipc:desktop:tools:call",
+        "tool:alarm_set",
+        "preload:overkill.cli.cronList",
+        "js:desktop/src/main.cjs#cliCalls.cronList",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.routines",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.procedures",
+        "js:desktop/src/team.js#showAutoTab",
+        "js:desktop/src/team.js#openAuto"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-auto",
+        "ui:desktop#team-auto-open",
+        "ui:desktop#team-auto-tabs",
+        "ui:desktop#team-auto-panel"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "AUTO_TABS (desktop/src/team.js:3321-3437): Setup starts the database and `overkill daemon start` (desktop/src/daemon.cjs:18) with its live log; Alarms call the alarm_set/alarm_list/alarm_cancel tools (team.js:3348-3350); Scheduled uses `overkill cron` (desktop/src/main.cjs:414-432); Routines and Procedures use `overkill routine` / `overkill procedure` (desktop/src/team-extras.cjs:244-290). AUTO_TABS renderers are reached only through showAutoTab's dynamic tab.render(pane) (desktop/src/team.js:3443); openAuto (3461) is bound to team-auto-open (3469).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/daemon.cjs#Daemon.start",
+          "file": "desktop/src/daemon.cjs",
+          "line": 18,
+          "note": "runs `overkill daemon start` as a child"
+        },
+        {
+          "node": "js:desktop/src/team.js#AUTO_TABS[alarms].render",
+          "file": "desktop/src/team.js",
+          "line": 3349,
+          "note": "alarm list/set/cancel through Overkill tools"
+        },
+        {
+          "node": "js:desktop/src/team-extras.cjs#createTeamExtras.calls.routines",
+          "file": "desktop/src/team-extras.cjs",
+          "line": 245,
+          "note": "routine list via the CLI"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#cliCalls.cronList",
+          "file": "desktop/src/main.cjs",
+          "line": 414,
+          "note": "cron jobs via `overkill cron list --json`"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "added seeds showAutoTab and openAuto (tab dispatcher, team.js:3435-3443, opened from team-auto-open at 3469) so the chain can reach the panel's own open button instead of only a button inside one tab"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's showAutoTab/openAuto seeds. showAutoTab calls the AUTO_TABS entry via tab.render(pane) (team.js:3443), which the extractor does not resolve; openAuto (3461) is bound at 3469. Best chain team-auto-open -binds-> click handler -uses-> openAuto is real"
+        }
+      ]
+    },
+    {
+      "id": "best-of-n",
+      "seeds": [
+        "preload:overkill.hub.startBestOf",
+        "preload:overkill.hub.bestOfState",
+        "preload:overkill.hub.pickBestOf",
+        "preload:overkill.hub.discardBestOf",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startBestOf",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onBestOfEvent",
+        "js:desktop/src/agent-hub.cjs#AgentHub.pickBestOf",
+        "js:desktop/src/agent-hub.cjs#AgentHub.discardBestOf",
+        "js:desktop/src/agent-hub.cjs#AgentHub.mergeWorktree",
+        "js:desktop/src/worktrees.cjs#Worktrees.merge"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-bestof",
+        "ui:desktop#team-bestof-open",
+        "ui:desktop#team-bestof-setup",
+        "ui:desktop#team-bestof-discard",
+        "ui:desktop#dyn:team.js:paintBestOf/button:Use this one"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startBestOf (desktop/src/agent-hub.cjs:2471-2497) takes 2-4 accounts, refuses reviewers, starts each in its own worktree and sends the same task; pickBestOf (agent-hub.cjs:2514-2527) merges the chosen worktree branch and removes the others.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startBestOf",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2475,
+          "note": "2-4 builder accounts, one worktree each"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.pickBestOf",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2520,
+          "note": "merges the winner and removes the other worktrees"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "bot-group-chat",
+      "seeds": [
+        "preload:overkill.hub.startRoom",
+        "preload:overkill.hub.roomSay",
+        "preload:overkill.hub.stopRoom",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startRoom",
+        "js:desktop/src/agent-hub.cjs#AgentHub.roomSay",
+        "js:desktop/src/agent-hub.cjs#AgentHub.roomSend",
+        "js:desktop/src/agent-hub.cjs#AgentHub.mentions",
+        "js:desktop/src/agent-hub.cjs#AgentHub.roomPrompt",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onRoomEvent",
+        "js:desktop/src/agent-hub.cjs#AgentHub.stopRoom"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-room",
+        "ui:desktop#team-room-open",
+        "ui:desktop#team-room-setup",
+        "ui:desktop#team-room-say",
+        "ui:desktop#team-room-stop",
+        "ui:desktop#team-room-log"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startRoom (desktop/src/agent-hub.cjs:2193-2206) joins 2-8 sessions (bots or accounts) with maxHops default 6, cap 12; mentions (2209-2213) routes a message to @named members or everyone, and onRoomEvent (2236-2248) passes replies that @mention others on until the hop limit, then pauses.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startRoom",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2202,
+          "note": "room with a hop limit"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.mentions",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2209,
+          "note": "@mention routing"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.onRoomEvent",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2243,
+          "note": "forwards @mentions until maxHops"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "browser-pane",
+      "seeds": [
+        "ipc:desktop:browser-event",
+        "preload:overkill.browser.navigate",
+        "preload:overkill.browser.capture",
+        "js:desktop/src/browser-pane.cjs#BrowserPane",
+        "js:desktop/src/browser-pane.cjs#BrowserPane.ensure",
+        "js:desktop/src/browser-pane.cjs#BrowserPane.navigate",
+        "js:desktop/src/browser-pane.cjs#BrowserPane.capture",
+        "js:desktop/src/browser-pane.cjs#BrowserPane.setBounds",
+        "js:desktop/src/main.cjs#browserCalls.capture",
+        "js:desktop/src/team.js#on:team-browser-ask:click",
+        "slash:desktop:/browser"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-browser",
+        "ui:desktop#team-browser-toggle",
+        "ui:desktop#team-browser-ask",
+        "ui:desktop#team-browser-address",
+        "ui:desktop#team-browser-bar",
+        "ui:desktop#team-browser-back"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "BrowserPane is an Electron view beside the team view (desktop/src/browser-pane.cjs:31). Ask for changes (desktop/src/team.js:4368-4377) captures a screenshot (browser-pane.cjs:140-153) into the composer; on send the page title and URL are appended to the message (team.js:672-673).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#on:team-browser-ask:click",
+          "file": "desktop/src/team.js",
+          "line": 4372,
+          "note": "screenshot attached to the selected session"
+        },
+        {
+          "node": "js:desktop/src/browser-pane.cjs#BrowserPane.capture",
+          "file": "desktop/src/browser-pane.cjs",
+          "line": 140,
+          "note": "saves a PNG where the hub accepts attachments"
+        },
+        {
+          "node": "js:desktop/src/team.js#buildPanel.on:form:submit",
+          "file": "desktop/src/team.js",
+          "line": 672,
+          "note": "appends the screenshot URL to the outgoing text"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "canvas",
+      "seeds": [
+        "tool:canvas",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.CanvasTool.Execute",
+        "rpc:canvas.state",
+        "rpc:canvas.apply",
+        "rpc:canvas.reset",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleCanvas",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.CanvasStore.Migrate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.CanvasStore.Apply",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.CatalogCanvasV1",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleCanvasPush",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.captureCanvasSnapshot",
+        "preload:overkill.canvasState",
+        "preload:overkill.saveCanvasSnapshot",
+        "js:desktop/src/canvas-snapshot.cjs#captureCanvasSnapshot",
+        "js:desktop/src/canvas-panel.js#window.createCanvasPanel"
+      ],
+      "ui_expected": [
+        "ui:desktop#canvas-panel",
+        "ui:desktop#canvas-toggle",
+        "ui:desktop#canvas-surface",
+        "ui:desktop#canvas-save",
+        "ui:desktop#canvas-refresh"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "CanvasStore keeps one JSONB overkill.canvas.v1 document per session in PostgreSQL canvas_states (internal/web/canvas_store.go:18-41, internal/web/canvas_model.go:14); the agent draws through the canvas tool (internal/tools/canvas.go:17) and canvas.* RPCs (internal/api/canvas_handlers.go:98-102). Desktop reads it in its canvas panel and exports PNG (desktop/src/main.cjs:814-830); overkill web serves /api/canvas/* and a chromedp PNG snapshot (internal/web/canvas_snapshot.go:120).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.CanvasStore.Migrate",
+          "file": "internal/web/canvas_store.go",
+          "line": 32,
+          "note": "canvas_states JSONB table in Postgres"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.CatalogCanvasV1",
+          "file": "internal/web/canvas_model.go",
+          "line": 14,
+          "note": "catalog id overkill.canvas.v1"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.CanvasTool.Execute",
+          "file": "internal/tools/canvas.go",
+          "line": 83,
+          "note": "agent tool: state/reset/apply"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#ipc:desktop:canvas:saveSnapshot",
+          "file": "desktop/src/main.cjs",
+          "line": 818,
+          "note": "desktop PNG export of a rendered surface"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: canvas_states migration (internal/web/canvas_store.go:32), overkill.canvas.v1 (canvas_model.go:14), canvas tool (tools/canvas.go:17), canvas.* switch (api/canvas_handlers.go:98-102), desktop:canvas:saveSnapshot (main.cjs:818). Best chain canvas-save -> api.saveCanvasSnapshot (canvas-panel.js:29-33) is real"
+        }
+      ]
+    },
+    {
+      "id": "claude-code-plugins",
+      "seeds": [
+        "preload:overkill.hub.plugins",
+        "preload:overkill.hub.pluginAction",
+        "ipc:desktop:hub:plugins",
+        "js:desktop/src/main.cjs#hubCalls.pluginAction",
+        "js:desktop/src/agent-hub.cjs#AgentHub.plugins",
+        "js:desktop/src/agent-hub.cjs#AgentHub.pluginAction",
+        "js:desktop/src/agent-hub.cjs#AgentHub.pluginCli",
+        "js:desktop/src/agent-hub.cjs#AgentHub.pluginAccount"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-plugins",
+        "ui:desktop#team-ccplugins-open",
+        "ui:desktop#team-plugins-account",
+        "ui:desktop#team-plugins-add",
+        "ui:desktop#dyn:team.js:paintPlugins/btn:Install",
+        "ui:desktop#dyn:team.js:paintPlugins/btn:Update",
+        "ui:desktop#dyn:team.js:paintPlugins/btn:Uninstall"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "pluginAction (desktop/src/agent-hub.cjs:1382-1421) runs the chosen Claude Code account's own `claude plugin` install/update/uninstall/enable/disable and `plugin marketplace add/remove/update`; plugins (1368-1380) lists installed, available and marketplaces per account.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.pluginAction",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1391,
+          "note": "switch over install/update/uninstall/enable/disable/marketplace-*"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.plugins",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1368,
+          "note": "lists plugins and marketplaces for one account"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "codex-review",
+      "seeds": [
+        "preload:overkill.hub.review",
+        "preload:overkill.hub.findings",
+        "preload:overkill.hub.autoReview",
+        "js:desktop/src/agent-hub.cjs#AgentHub.review",
+        "js:desktop/src/agent-hub.cjs#AgentHub.reviewerFor",
+        "js:desktop/src/agent-hub.cjs#AgentHub.sendFindings",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setAutoReview",
+        "js:desktop/src/agent-hub.cjs#CodexSession.review",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onSessionEvent",
+        "slash:desktop:/check",
+        "slash:desktop:/redteam",
+        "js:desktop/src/team.js#runReview"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-auto-review",
+        "ui:desktop#dyn:team.js:buildPanel/button:Check with Codex",
+        "ui:desktop#dyn:team.js:buildPanel/button:Red-team with Codex",
+        "ui:desktop#dyn:team.js:buildPanel/button:Send findings to lead"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "review (desktop/src/agent-hub.cjs:2352-2366) gives the lead's uncommitted changes to a reviewer in check or red-team mode; reviewerFor (2367-2378) prefers reviewer-role and Codex accounts but falls back to Claude Code. With auto-review on, onSessionEvent starts a review after a lead turn and sends findings back, at most 2 rounds (agent-hub.cjs:2628-2631).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.review",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2357,
+          "note": "check vs redteam target for a Codex reviewer"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.onSessionEvent",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2631,
+          "note": "automatic review after lead turns, 2-round cap"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.sendFindings",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2379,
+          "note": "hands reviewer findings to the lead"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "config-home-switch",
+      "seeds": [
+        "preload:overkillTeam.homes",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.homes",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.homeDir",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.homeEnv",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.features",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.setFeature",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.soulRead",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.configShow",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.configSet",
+        "js:desktop/src/team.js#homePicker",
+        "js:desktop/src/team.js#homePicker.on:select:change"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:homePicker/select"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "calls.homes returns the chat home and the team (CLI/daemon/tools) home (desktop/src/team-extras.cjs:221); homeEnv sets OVERKILL_HOME per call (team-extras.cjs:194-195). homePicker (desktop/src/team.js:4576-4583) is an 'Applies to' select, remembered per panel, used by the soul, feature-flag and config tabs (team.js:3200, 3542, 3553). The catalog's openFolder seed only opens app-managed folders (team-extras.cjs:327) and is not this feature. The select is built at runtime, but the extractor does give it a node, ui:desktop#dyn:team.js:homePicker/select (team.js:4582), which binds homePicker.on:select:change.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team-extras.cjs#createTeamExtras.calls.homes",
+          "file": "desktop/src/team-extras.cjs",
+          "line": 221,
+          "note": "the two configuration homes"
+        },
+        {
+          "node": "js:desktop/src/team-extras.cjs#createTeamExtras.homeEnv",
+          "file": "desktop/src/team-extras.cjs",
+          "line": 195,
+          "note": "OVERKILL_HOME for the picked home"
+        },
+        {
+          "node": "js:desktop/src/team.js#homePicker",
+          "file": "desktop/src/team.js",
+          "line": 4576,
+          "note": "per-panel home select"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "added ui_expected ui:desktop#dyn:team.js:homePicker/select: the node exists (team.js:4582) and binds the change handler, contrary to the mapper's note that no ui node exists"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's ui_expected. homePicker builds the select (team.js:4576-4583) and binds change at 4582; team-extras.cjs:222 labels features/setFeature/soulRead as the home switch section, homeDir/homeEnv at 194-195. Best chain is real"
+        }
+      ]
+    },
+    {
+      "id": "debate-mode",
+      "seeds": [
+        "preload:overkill.hub.startDebate",
+        "preload:overkill.hub.stopDebate",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startDebate",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onDebateEvent",
+        "js:desktop/src/agent-hub.cjs#AgentHub.endDebate",
+        "js:desktop/src/agent-hub.cjs#AgentHub.stopDebate",
+        "js:desktop/src/agent-hub.cjs#AgentHub.debateView"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-debate",
+        "ui:desktop#team-debate-open",
+        "ui:desktop#team-debate-form",
+        "ui:desktop#team-debate-rounds",
+        "ui:desktop#team-debate-stop",
+        "ui:desktop#team-debate-log"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startDebate (desktop/src/agent-hub.cjs:2173-2186) takes two idle sessions and 1-6 rounds (default 2); onDebateEvent (2253-2277) alternates replies and, after the last round, asks the first agent to summarise agreement and disagreement. It does not run until they agree.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startDebate",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2179,
+          "note": "round count clamped 1-6"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.onDebateEvent",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2263,
+          "note": "alternates turns, then a summary turn"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: rounds clamp 1-6 default 2 (agent-hub.cjs:2179). Best chain team-debate-stop (team.js:3156) -> preload hub.stopDebate -> ipc -> hubCalls.stopDebate (main.cjs:165) -> AgentHub.stopDebate checked hop by hop"
+        }
+      ]
+    },
+    {
+      "id": "default-modes-yolo",
+      "seeds": [
+        "preload:overkill.hub.setDefaultModes",
+        "preload:overkill.hub.modeChoices",
+        "js:desktop/src/main.cjs#hubCalls.setDefaultModes",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setDefaultModes",
+        "js:desktop/src/agent-hub.cjs#validDefaultModes",
+        "js:desktop/src/agent-hub.cjs#AgentHub.modeChoices"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-mode-claude",
+        "ui:desktop#team-mode-codex",
+        "ui:desktop#team-palette-input"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "setDefaultModes (desktop/src/agent-hub.cjs:2081-2097) stores a Claude Code and a Codex permission mode in policies.json defaultModes, checked against CLAUDE_MODES/CODEX_MODES (agent-hub.cjs:407, 414); startSession applies them (agent-hub.cjs:1220); a machine-policy permissionMode lock refuses changes (2089). The catalog seed hub.toggles is about auto-review/auto-skills/safety hooks (agent-hub.cjs:1543-1552), not modes. The chain ends at ui:desktop#team-mode-*, a merged node: the template `team-mode-${provider}` (team.js:1890) is collapsed into the same wildcard as the per-session mode pickers (team.js:611), so the real ids team-mode-claude/team-mode-codex (desktop/src/index.html:186-187) get no binds edge. The palette has three default-mode entries (desktop/src/team.js:2794-2796): two dispatch a change on team-mode-claude/team-mode-codex and one calls hub.setDefaultModes directly, so ui:desktop#team-palette-input is expected as a real entry.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.setDefaultModes",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2081,
+          "note": "validates and saves defaultModes"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startSession",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1220,
+          "note": "reads defaultModes for new sessions"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seeds AgentHub.policies/writePolicies (shared policies.json storage, also used by auto-resume at agent-hub.cjs:1891-1904 and per-account caps at 2062-2076); noted the team-mode-* wildcard merge"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "added ui_expected ui:desktop#team-palette-input: palette default-mode entries at team.js:2794-2796 reach hub.setDefaultModes; the merged ui:desktop#team-mode-* wildcard stays out of ui_expected"
+        }
+      ]
+    },
+    {
+      "id": "desktop-extensions",
+      "seeds": [
+        "js:desktop/src/extensions.cjs#ExtensionHost",
+        "js:desktop/src/extensions.cjs#ExtensionHost.discover",
+        "js:desktop/src/extensions.cjs#validateManifest",
+        "js:desktop/src/extensions.cjs#ExtensionHost.startChild",
+        "js:desktop/src/extensions.cjs#sandboxAvailable",
+        "js:desktop/src/extensions.cjs#ExtensionHost.runCommand",
+        "js:desktop/src/extensions.cjs#ExtensionHost.runSlash",
+        "js:desktop/src/extensions.cjs#ExtensionHost.panels",
+        "js:desktop/src/extensions.cjs#ExtensionHost.trustWorkspace",
+        "js:desktop/src/extensions.cjs#createProtocolHandler",
+        "preload:overkill.extensions.run",
+        "preload:overkill.extensions.status",
+        "js:desktop/src/main.cjs#extCalls.run"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-extensions",
+        "ui:desktop#team-deskext-open",
+        "ui:desktop#team-extensions-list",
+        "ui:desktop#team-extensions-trust",
+        "ui:desktop#team-extensions-reload",
+        "ui:desktop#dyn:team.js:paintDeskExt/btn:Run"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "extension.json folders contribute commands, slash commands and panels in sandboxed iframes (desktop/src/extensions.cjs:2-11). main.js runs under Node's --permission flags only when the runtime supports them (sandboxAvailable, extensions.cjs:179, 309-310); otherwise it runs without them, with only the per-call permission checks, so 'under Node's permission model' holds only where available.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/extensions.cjs#ExtensionHost.startChild",
+          "file": "desktop/src/extensions.cjs",
+          "line": 310,
+          "note": "adds --permission only when sandbox is available"
+        },
+        {
+          "node": "js:desktop/src/extensions.cjs#sandboxAvailable",
+          "file": "desktop/src/extensions.cjs",
+          "line": 179,
+          "note": "detects --permission support"
+        },
+        {
+          "node": "js:desktop/src/extensions.cjs#validateManifest",
+          "file": "desktop/src/extensions.cjs",
+          "line": 58,
+          "note": "checks extension.json contributions and permissions"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "dev-server-check",
+      "seeds": [
+        "preload:overkill.devCheck.get",
+        "preload:overkill.devCheck.set",
+        "preload:overkill.devCheck.run",
+        "js:desktop/src/main.cjs#devCalls.set",
+        "js:desktop/src/main.cjs#devCalls.run",
+        "js:desktop/src/main.cjs#runDevCheck",
+        "js:desktop/src/main.cjs#devFor",
+        "js:desktop/src/main.cjs#on:event@L281",
+        "js:desktop/src/browser-pane.cjs#BrowserPane.check"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-devcheck",
+        "ui:desktop#team-devcheck-open",
+        "ui:desktop#team-devcheck-form",
+        "ui:desktop#team-devcheck-url",
+        "ui:desktop#team-devcheck-auto",
+        "ui:desktop#team-devcheck-run",
+        "ui:desktop#team-devcheck-problems"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "BrowserPane.check (desktop/src/browser-pane.cjs:103-137) loads the URL and collects console errors, failed loads and HTTP 4xx/5xx with a screenshot. With auto on, the hub listener in main.cjs (desktop/src/main.cjs:281-296) runs it after any turn that changed files and sends problems back, at most 3 rounds in a row.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/browser-pane.cjs#BrowserPane.check",
+          "file": "desktop/src/browser-pane.cjs",
+          "line": 103,
+          "note": "console errors, failed requests, 4xx/5xx"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#on:event@L281",
+          "file": "desktop/src/main.cjs",
+          "line": 291,
+          "note": "runs after a turn with file changes, 3-round cap"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "extensions-health-panel",
+      "seeds": [
+        "js:desktop/src/team.js#EXT_TABS[installed].render",
+        "js:desktop/src/team.js#EXT_TABS[store].render",
+        "js:desktop/src/team.js#EXT_TABS[plugins].render",
+        "js:desktop/src/team.js#EXT_TABS[health].render",
+        "js:desktop/src/team.js#EXT_TABS[settings].render",
+        "js:desktop/src/team.js#EXT_TABS[services].render",
+        "js:desktop/src/team.js#EXT_TABS[tools].render",
+        "js:desktop/src/team.js#EXT_TABS[updates].render",
+        "preload:overkill.cli.doctor",
+        "preload:overkill.cli.extensions",
+        "preload:overkill.cli.skillSearch",
+        "preload:overkill.cli.updateCheck",
+        "preload:overkill.overkillTools.list",
+        "js:desktop/src/main.cjs#cliCalls.doctor",
+        "js:desktop/src/team.js#showExtTab"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-ext",
+        "ui:desktop#team-ext-open",
+        "ui:desktop#team-ext-tabs",
+        "ui:desktop#team-ext-panel"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "EXT_TABS (desktop/src/team.js:3491-3630) has Installed, Skill store, Plugins, Health, Backend settings, Backup & services and Agent tools and Updates tabs, backed by `overkill extensions/skill/plugin/doctor/update` CLI calls (desktop/src/main.cjs:399-412), team-extras config/ACP/backup calls and the Overkill tool list. EXT_TABS renderers are reached only through showExtTab (desktop/src/team.js:3628), which the team-ext-open handler calls (3644).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/main.cjs#cliCalls.doctor",
+          "file": "desktop/src/main.cjs",
+          "line": 403,
+          "note": "`overkill doctor --json` for the Health tab"
+        },
+        {
+          "node": "js:desktop/src/team.js#EXT_TABS[health].render",
+          "file": "desktop/src/team.js",
+          "line": 3528,
+          "note": "health check tab"
+        },
+        {
+          "node": "js:desktop/src/team.js#EXT_TABS[tools].render",
+          "file": "desktop/src/team.js",
+          "line": 3611,
+          "note": "agent tool list"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "added seed showExtTab (tab dispatcher, team.js:3628, called by the team-ext-open handler at 3644)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's showExtTab seed. showExtTab calls EXT_TABS.find(...).render(pane) (team.js:3628); team-ext-tabs keydown handler calls it (3637-3642), team-ext-open at 3644. Best chain is real"
+        }
+      ]
+    },
+    {
+      "id": "fan-out",
+      "seeds": [
+        "preload:overkill.hub.startFanOut",
+        "preload:overkill.hub.fanOutState",
+        "preload:overkill.hub.stopFanOut",
+        "preload:overkill.hub.fanOutMarkdown",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startFanOut",
+        "js:desktop/src/agent-hub.cjs#AgentHub.pumpFanOut",
+        "js:desktop/src/agent-hub.cjs#AgentHub.runFanOutItem",
+        "js:desktop/src/agent-hub.cjs#AgentHub.finishFanOutItem",
+        "js:desktop/src/agent-hub.cjs#AgentHub.fanOutMarkdown",
+        "js:desktop/src/agent-hub.cjs#AgentHub.stopFanOut"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-fanout",
+        "ui:desktop#team-fanout-open",
+        "ui:desktop#team-fanout-setup",
+        "ui:desktop#team-fanout-table",
+        "ui:desktop#team-fanout-copy",
+        "ui:desktop#team-fanout-stop"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startFanOut (desktop/src/agent-hub.cjs:1940-1967) needs {{item}} in the prompt, takes up to 50 items (12 with worktrees) across the picked accounts with concurrency 1-6; fanOutMarkdown (2030-2035) returns the results as a Markdown table.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startFanOut",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1947,
+          "note": "{{item}} required, 50-item cap"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.fanOutMarkdown",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2030,
+          "note": "Markdown table of results"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "file-change-review",
+      "seeds": [
+        "preload:overkill.hub.changeDiff",
+        "preload:overkill.hub.undoChanges",
+        "preload:overkill.hub.rewind",
+        "preload:overkill.hub.rewindPreview",
+        "js:desktop/src/agent-hub.cjs#AgentHub.recordChanges",
+        "js:desktop/src/agent-hub.cjs#AgentHub.changeDiff",
+        "js:desktop/src/agent-hub.cjs#AgentHub.undoChanges",
+        "js:desktop/src/agent-hub.cjs#AgentHub.previewRewind",
+        "js:desktop/src/agent-hub.cjs#AgentHub.rewindFiles",
+        "js:desktop/src/agent-hub.cjs#AgentHub.addCheckpoint",
+        "js:desktop/src/snapshots.cjs#Snapshots.revert",
+        "js:desktop/src/snapshots.cjs#Snapshots.patch",
+        "js:desktop/src/team.js#renderChanges"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:renderChanges/button:View changes",
+        "ui:desktop#dyn:team.js:renderChanges/button:Undo",
+        "ui:desktop#dyn:team.js:onSessionEvent/button:Restore files to here",
+        "ui:desktop#dyn:team.js:rewindTo/button:Undo restore"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "recordChanges (desktop/src/agent-hub.cjs:1713-1722) emits a changes card per turn from workspace snapshots; changeDiff shows the patch, undoChanges reverts all or one file with conflict checks (1743-1762), and previewRewind/rewindFiles restore files to a message checkpoint with an undo point (1693-1712). The catalog seeds hub.files (file search, desktop/src/main.cjs:155) and hub.reveal are not part of this.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.recordChanges",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1713,
+          "note": "per-turn changes event"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.undoChanges",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1752,
+          "note": "per-file or whole undo"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.rewindFiles",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1699,
+          "note": "restore files to before a message"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "find-in-transcript",
+      "seeds": [
+        "js:desktop/src/team.js#openFind",
+        "js:desktop/src/team.js#runFind",
+        "js:desktop/src/team.js#paintFind",
+        "js:desktop/src/team.js#stepFind",
+        "js:desktop/src/team.js#closeFind",
+        "js:desktop/src/team.js#clearFind",
+        "js:desktop/src/team.js#on:document:keydown@L2904"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:openFind/s.findInput",
+        "ui:desktop#dyn:team.js:openFind/button:↑",
+        "ui:desktop#dyn:team.js:openFind/button:↓",
+        "ui:desktop#dyn:team.js:openFind/button:×"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The document keydown handler opens the find bar on Ctrl/Cmd+F when the team view is showing (desktop/src/team.js:2909-2912); openFind (team.js:2881-2901) builds the bar, runFind/paintFind highlight matches with CSS highlights, Enter/Shift+Enter step through them.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#on:document:keydown@L2904",
+          "file": "desktop/src/team.js",
+          "line": 2909,
+          "note": "Ctrl+F opens the find bar"
+        },
+        {
+          "node": "js:desktop/src/team.js#openFind",
+          "file": "desktop/src/team.js",
+          "line": 2881,
+          "note": "find bar with prev/next/close"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "loop-and-judge-goal",
+      "seeds": [
+        "preload:overkill.hub.startLoop",
+        "preload:overkill.hub.startGoal",
+        "preload:overkill.hub.stopLoop",
+        "preload:overkill.hub.loopState",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startLoop",
+        "js:desktop/src/agent-hub.cjs#AgentHub.loopSend",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onLoopEvent",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startGoal",
+        "js:desktop/src/agent-hub.cjs#AgentHub.judgeGoal",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onGoalTurn",
+        "js:desktop/src/agent-hub.cjs#AgentHub.endLoop",
+        "slash:desktop:/loop",
+        "slash:desktop:/goal"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-loop",
+        "ui:desktop#team-loop-open",
+        "ui:desktop#team-goal-open",
+        "ui:desktop#team-loop-form",
+        "ui:desktop#team-loop-mode",
+        "ui:desktop#dyn:team.js:renderLoop/button:Stop loop"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startLoop sends follow-ups until a stop word, turn cap or failure (desktop/src/agent-hub.cjs:2538-2541); startGoal (2430-2442) runs up to 50 turns and judgeGoal (2443-2450) asks a one-shot Haiku judge DONE/CONTINUE, whose note becomes the next follow-up (onGoalTurn, 2452-2465).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.judgeGoal",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2446,
+          "note": "one-shot haiku judge"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.onGoalTurn",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2464,
+          "note": "sends back what is missing"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: startGoal max 50 (agent-hub.cjs:2435), judgeGoal one-shot haiku (2443-2450). Best chain Stop loop button (team.js:1713) -> hub.stopLoop -> hubCalls.stopLoop (main.cjs:166) -> AgentHub.stopLoop -> endLoop (2572) checked. team-loop-open/team-goal-open are bound only through SIDE_ACTIONS (team.js:4432)"
+        }
+      ]
+    },
+    {
+      "id": "machine-policy",
+      "seeds": [
+        "js:desktop/src/policy.cjs#loadPolicy",
+        "js:desktop/src/policy.cjs#readPolicyFile",
+        "js:desktop/src/policy.cjs#validate",
+        "js:desktop/src/policy.cjs#lockdownRules",
+        "js:desktop/src/policy.cjs#policyPath",
+        "js:desktop/src/policy.cjs#Policy",
+        "js:desktop/src/policy.cjs#Policy.allows",
+        "js:desktop/src/policy.cjs#Policy.cap",
+        "js:desktop/src/policy.cjs#Policy.locked",
+        "js:desktop/src/policy.cjs#Policy.workspaceAllowed",
+        "js:desktop/src/policy.cjs#Policy.summary",
+        "preload:overkill.policy",
+        "ipc:desktop:policy",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setMachinePolicy",
+        "js:desktop/src/agent-hub.cjs#AgentHub.refuseLocked"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-extensions-policy"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "loadPolicy reads the admin policy.json (ProgramData/Overkill, /Library/Application Support/Overkill or /etc/overkill, desktop/src/policy.cjs:41-46); a missing file means no limits and an unreadable or invalid file returns lockdownRules (policy.cjs:104-111). Policy covers allowed providers/runtimes/workspaces/extensions, daily and session dollar caps and lockedSettings (policy.cjs:22-36, 149-218). The catalog seeds hub.policies/setPolicy are the per-account usage caps (agent-hub.cjs:2049-2079), not this.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/policy.cjs#loadPolicy",
+          "file": "desktop/src/policy.cjs",
+          "line": 108,
+          "note": "fails closed on a broken file"
+        },
+        {
+          "node": "js:desktop/src/policy.cjs#Policy.allows",
+          "file": "desktop/src/policy.cjs",
+          "line": 157,
+          "note": "provider/runtime/extension allow lists"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.startSession",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1208,
+          "note": "policy checks before a session starts"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "memory-panel",
+      "seeds": [
+        "js:desktop/src/team.js#MEMORY_TABS[soul].render",
+        "js:desktop/src/team.js#MEMORY_TABS[orders].render",
+        "js:desktop/src/team.js#MEMORY_TABS[learnings].render",
+        "js:desktop/src/team.js#MEMORY_TABS[playbooks].render",
+        "js:desktop/src/team.js#MEMORY_TABS[segments].render",
+        "js:desktop/src/team.js#MEMORY_TABS[tags].render",
+        "js:desktop/src/team.js#MEMORY_TABS[tasks].render",
+        "js:desktop/src/team.js#MEMORY_TABS[failed].render",
+        "js:desktop/src/team.js#MEMORY_TABS[journal].render",
+        "preload:overkill.overkillTools.call",
+        "ipc:desktop:tools:call",
+        "preload:overkillTeam.soulRead",
+        "tool:standing_order_list",
+        "tool:learnings_search",
+        "tool:failhypo_search",
+        "js:desktop/src/team.js#showMemoryTab",
+        "preload:overkillTeam.soulWrite"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-memory",
+        "ui:desktop#team-memory-open",
+        "ui:desktop#team-memory-tabs",
+        "ui:desktop#team-memory-panel"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "MEMORY_TABS (desktop/src/team.js:3195-3279) has Soul, Standing orders, Learnings, Playbooks, Notes, Tags, Tasks, Journal, Auto-memory and Failed ideas tabs; they call Overkill tools through desktop:tools:call, which only allows a fixed panel set (desktop/src/main.cjs:345-351), plus soulRead/soulWrite for soul.md (desktop/src/team-extras.cjs:225-226). The tab renderers are only called through showMemoryTab's dynamic `tab.render(pane)` (desktop/src/team.js:3286), which the extractor does not resolve, so showMemoryTab (called by the team-memory-open handler, team.js:3300-3305) is seeded to reach the panel.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/main.cjs#ipc:desktop:tools:call",
+          "file": "desktop/src/main.cjs",
+          "line": 346,
+          "note": "allow-listed Overkill tools for the panels"
+        },
+        {
+          "node": "js:desktop/src/team.js#MEMORY_TABS[orders].render",
+          "file": "desktop/src/team.js",
+          "line": 3205,
+          "note": "standing orders via standing_order_* tools"
+        },
+        {
+          "node": "js:desktop/src/team.js#MEMORY_TABS[soul].render",
+          "file": "desktop/src/team.js",
+          "line": 3196,
+          "note": "soul.md read/write"
+        },
+        {
+          "node": "js:desktop/src/team.js#showMemoryTab",
+          "file": "desktop/src/team.js",
+          "line": 3278,
+          "note": "tab dispatcher: finds the MEMORY_TABS entry and calls tab.render(pane) at 3286; called by team-memory-open (3304) and the tab buttons (3290)"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "added seeds showMemoryTab, memCall, preload:overkillTeam.soulWrite: the MEMORY_TABS render seeds have no caller in the graph because tab.render(pane) at team.js:3286 is a dynamic call, so the feature was claimed_only although team-memory-open opens it"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "removed seed memCall: a one-line hub wrapper over overkillTools.call (team.js:3188), also used by the automation panel's autoCall (team.js:3313); preload:overkill.overkillTools.call is already seeded"
+        }
+      ]
+    },
+    {
+      "id": "named-bots",
+      "seeds": [
+        "preload:overkill.hub.bots",
+        "preload:overkill.hub.saveBot",
+        "preload:overkill.hub.removeBot",
+        "preload:overkill.hub.startBot",
+        "js:desktop/src/agent-hub.cjs#AgentHub.bots",
+        "js:desktop/src/agent-hub.cjs#AgentHub.saveBot",
+        "js:desktop/src/agent-hub.cjs#AgentHub.removeBot",
+        "js:desktop/src/agent-hub.cjs#AgentHub.startBot",
+        "js:desktop/src/agent-hub.cjs#AgentHub.getBot",
+        "js:desktop/src/agent-hub.cjs#botPrompt",
+        "js:desktop/src/agent-hub.cjs#AgentHub.toolsServer"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-bots",
+        "ui:desktop#team-bots-open",
+        "ui:desktop#team-bots-form",
+        "ui:desktop#team-bot-persona",
+        "ui:desktop#team-bot-model",
+        "ui:desktop#team-bot-effort",
+        "ui:desktop#dyn:team.js:renderBots/button:Start"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "saveBot (desktop/src/agent-hub.cjs:1820-1836) stores name, account, persona, model and effort in bots.json; startBot starts a session with botPrompt as the persona (1021, 1843). The bot's own Overkill memory is `overkill tools-mcp --session bot-<name>` (toolsServer, 1069-1071), which only exists while Overkill tools are on.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.saveBot",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1820,
+          "note": "persona/model/effort per bot"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.toolsServer",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1071,
+          "note": "separate tools-mcp session per bot"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "orchestrated-teams",
+      "seeds": [
+        "cli:overkill mcp-bridge",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.mcpBridgeCmd",
+        "preload:overkill.hub.startTeam",
+        "preload:overkill.hub.stopTeam",
+        "preload:overkill.hub.teams",
+        "js:desktop/src/team-orchestrator.cjs#installTeams",
+        "js:desktop/src/team-orchestrator.cjs#methods.startTeam",
+        "js:desktop/src/team-orchestrator.cjs#methods.teamTool",
+        "js:desktop/src/team-orchestrator.cjs#methods.startWorker",
+        "js:desktop/src/team-orchestrator.cjs#methods.waitForReports",
+        "js:desktop/src/team-orchestrator.cjs#methods.stopTeam",
+        "js:desktop/src/team-orchestrator.cjs#TeamBridge",
+        "js:desktop/src/team-orchestrator.cjs#TeamBridge.onRequest",
+        "js:desktop/src/team-orchestrator.cjs#orchestratorInstructions"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-orch",
+        "ui:desktop#team-orch-open",
+        "ui:desktop#team-orch-form",
+        "ui:desktop#team-orch-lead",
+        "ui:desktop#team-orch-workers",
+        "ui:desktop#dyn:team.js:paintTeamStrip/button:End team"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startTeam (desktop/src/team-orchestrator.cjs:117-149) gives the lead session an MCP server `overkill mcp-bridge` that relays to a loopback TeamBridge with a per-team token (team-orchestrator.cjs:74-89, 137); teamTool (184-) serves list_team, start_worker, message_worker, wait_for_reports etc., and workers are ordinary live sessions on other accounts. The methods are mixed into AgentHub by installTeams (team-orchestrator.cjs:351).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team-orchestrator.cjs#methods.startTeam",
+          "file": "desktop/src/team-orchestrator.cjs",
+          "line": 137,
+          "note": "lead gets the mcp-bridge server"
+        },
+        {
+          "node": "js:desktop/src/team-orchestrator.cjs#methods.teamTool",
+          "file": "desktop/src/team-orchestrator.cjs",
+          "line": 184,
+          "note": "team MCP tools"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.mcpBridgeCmd",
+          "file": "cmd/overkill/mcp_bridge_cmd.go",
+          "line": 24,
+          "note": "stdio relay CLI"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: mcp-bridge server with bridge URL/token (team-orchestrator.cjs:136-137), installTeams Object.assign (351). Best chain End team (team.js:1866) -> preload hub.stopTeam -> ipc -> hubCalls.stopTeam; the next hop to methods.stopTeam is unresolved (main.cjs:163, mixin), which the preload seeds bridge"
+        }
+      ]
+    },
+    {
+      "id": "phone-remote-push",
+      "seeds": [
+        "preload:overkill.remote.start",
+        "preload:overkill.remote.links",
+        "preload:overkill.remote.setPush",
+        "preload:overkill.remote.testPush",
+        "preload:overkill.remote.rotate",
+        "js:desktop/src/remote.cjs#RemoteControl",
+        "js:desktop/src/remote.cjs#RemoteControl.start",
+        "js:desktop/src/remote.cjs#RemoteControl.pair",
+        "js:desktop/src/remote.cjs#RemoteControl.pairingUrls",
+        "js:desktop/src/remote.cjs#RemoteControl.authorized",
+        "js:desktop/src/remote.cjs#RemoteControl.sendPush",
+        "js:desktop/src/remote.cjs#RemoteControl.rotateToken",
+        "js:desktop/src/remote.cjs#RemoteControl.onHubEvent",
+        "js:desktop/src/main.cjs#remoteCalls.start",
+        "preload:overkill.remote.state",
+        "preload:overkill.remote.stop",
+        "preload:overkill.remote.revoke",
+        "preload:overkill.remote.push"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-phone",
+        "ui:desktop#team-phone-open",
+        "ui:desktop#team-phone-toggle",
+        "ui:desktop#team-phone-lan",
+        "ui:desktop#team-phone-links",
+        "ui:desktop#team-phone-rotate",
+        "ui:desktop#team-push-form",
+        "ui:desktop#team-push-test",
+        "ui:remote#pair-view",
+        "ui:remote#list-view",
+        "ui:remote#session-view"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "Remote control and ntfy push are real (desktop/src/remote.cjs:1-16, 163-184), with a LAN toggle (team-phone-lan, desktop/src/index.html:716, read at desktop/src/team.js:3681). There is no QR code: the panel lists the pairing links (pairingUrls, remote.cjs:282) with a Copy link button (team.js:3661-3664); the only QR in the app is WhatsApp gateway pairing (team.js:3999-4003).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/remote.cjs#RemoteControl.pairingUrls",
+          "file": "desktop/src/remote.cjs",
+          "line": 282,
+          "note": "pairing is a URL with the token in the fragment"
+        },
+        {
+          "node": "js:desktop/src/team.js#paintPhone",
+          "file": "desktop/src/team.js",
+          "line": 3663,
+          "note": "links shown as text with Copy link, no QR"
+        },
+        {
+          "node": "js:desktop/src/remote.cjs#RemoteControl.sendPush",
+          "file": "desktop/src/remote.cjs",
+          "line": 168,
+          "note": "ntfy push"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "claim_note: fixed the LAN toggle line ref (team.js:3679 is the dialog cancel handler; the toggle is index.html:716, read at team.js:3681)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "added seeds preload:overkill.remote.state/stop/revoke/push (catalog seeds the mapper dropped; all phone-only, main.cjs:486-495). The team-phone-open handler calls remote.push (team.js:3673), so team-phone-open now has a real path; chains.json keeps only 3 entry chains, so it can still be listed unreached"
+        }
+      ]
+    },
+    {
+      "id": "pr-agent",
+      "seeds": [
+        "preload:overkill.prWatch.add",
+        "preload:overkill.prWatch.list",
+        "preload:overkill.prWatch.poll",
+        "js:desktop/src/pr-watch.cjs#PrWatcher",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.add",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.tick",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.pollPr",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.pollRepo",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.checksEvent",
+        "js:desktop/src/pr-watch.cjs#PrWatcher.reviewEvent",
+        "js:desktop/src/main.cjs#prCalls.add",
+        "js:desktop/src/main.cjs#on:trigger"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-prwatch",
+        "ui:desktop#team-prwatch-open",
+        "ui:desktop#team-prwatch-form",
+        "ui:desktop#team-prwatch-kind",
+        "ui:desktop#team-prwatch-account",
+        "ui:desktop#dyn:team.js:paintPrWatches/button:Check now"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "PrWatcher polls with gh: pollPr reports failing checks, new review feedback and merge conflicts (desktop/src/pr-watch.cjs:307-388, conflict at 346), pollRepo reports new PRs (454-); main.cjs's trigger listener sends each event to the watch's account session, starting one if needed (desktop/src/main.cjs:245-252).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/pr-watch.cjs#PrWatcher.pollPr",
+          "file": "desktop/src/pr-watch.cjs",
+          "line": 346,
+          "note": "red CI, review comments, conflicts"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#on:trigger",
+          "file": "desktop/src/main.cjs",
+          "line": 251,
+          "note": "hands the event to the account session"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "question-plan-cards",
+      "seeds": [
+        "preload:overkill.hub.answer",
+        "preload:overkill.hub.reviewPlan",
+        "js:desktop/src/agent-hub.cjs#AgentHub.answer",
+        "js:desktop/src/agent-hub.cjs#AgentHub.reviewPlan",
+        "js:desktop/src/agent-hub.cjs#questionView",
+        "js:desktop/src/agent-hub.cjs#validAnswers",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.handle",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.answer",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.reviewPlan",
+        "js:desktop/src/agent-hub.cjs#CodexSession.handle",
+        "js:desktop/src/agent-hub.cjs#CodexSession.answer",
+        "js:desktop/src/team.js#renderQuestion",
+        "js:desktop/src/team.js#renderPlanReview"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:renderQuestion/send",
+        "ui:desktop#dyn:team.js:renderQuestion/skip",
+        "ui:desktop#dyn:team.js:renderQuestion/other",
+        "ui:desktop#dyn:team.js:renderPlanReview/approveAsk",
+        "ui:desktop#dyn:team.js:renderPlanReview/approveAuto",
+        "ui:desktop#dyn:team.js:renderPlanReview/keep"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "ClaudeSession.handle turns AskUserQuestion into a question card and ExitPlanMode into a plan review (desktop/src/agent-hub.cjs:556-562); CodexSession.handle maps item/tool/requestUserInput (agent-hub.cjs:850); questionView normalises both (288-300) and the renderer draws them (desktop/src/team.js:1636, 1674). The catalog seed hub.decide is the tool-approval card, a different feature.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#ClaudeSession.handle",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 556,
+          "note": "AskUserQuestion / ExitPlanMode"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#CodexSession.handle",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 850,
+          "note": "Codex requestUserInput"
+        },
+        {
+          "node": "js:desktop/src/team.js#renderPlanReview",
+          "file": "desktop/src/team.js",
+          "line": 1674,
+          "note": "plan approval card"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "remote-runs",
+      "seeds": [
+        "preload:overkill.remoteRuns.start",
+        "preload:overkill.remoteRuns.continue",
+        "preload:overkill.remoteRuns.stop",
+        "preload:overkill.remoteRuns.saveTarget",
+        "preload:overkill.remoteRuns.history",
+        "js:desktop/src/remote-runs.cjs#RemoteRuns",
+        "js:desktop/src/remote-runs.cjs#RemoteRuns.start",
+        "js:desktop/src/remote-runs.cjs#RemoteRuns.launch",
+        "js:desktop/src/remote-runs.cjs#RemoteRuns.pollRun",
+        "js:desktop/src/remote-runs.cjs#launchScript",
+        "js:desktop/src/remote-runs.cjs#SshBackend",
+        "js:desktop/src/remote-runs.cjs#DaytonaBackend",
+        "js:desktop/src/remote-runs.cjs#E2BBackend",
+        "js:desktop/src/main.cjs#runCalls.start"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-remoteruns",
+        "ui:desktop#team-remoteruns-open",
+        "ui:desktop#team-remoteruns-form",
+        "ui:desktop#team-remoteruns-target-form",
+        "ui:desktop#dyn:team.js:paintRemoteRuns/btn:Stop",
+        "ui:desktop#dyn:team.js:paintRemoteRuns/btn:Transcript",
+        "ui:desktop#dyn:team.js:paintRemoteRuns/btn:Continue"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "launchScript detaches the CLI with nohup/setsid on the remote (desktop/src/remote-runs.cjs:145-160) so it keeps running while the PC is off; targets are SSH, Daytona or E2B (remote-runs.cjs:269, 315, 362) and the app polls out.jsonl by offset (pollRun, 640). Modal is explicitly unsupported (remote-runs.cjs:13-15).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/remote-runs.cjs#launchScript",
+          "file": "desktop/src/remote-runs.cjs",
+          "line": 147,
+          "note": "nohup/setsid detached run"
+        },
+        {
+          "node": "js:desktop/src/remote-runs.cjs#E2BBackend",
+          "file": "desktop/src/remote-runs.cjs",
+          "line": 362,
+          "note": "cloud sandbox backend"
+        },
+        {
+          "node": "js:desktop/src/remote-runs.cjs#RemoteRuns.pollRun",
+          "file": "desktop/src/remote-runs.cjs",
+          "line": 640,
+          "note": "polls remote output"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: nohup/setsid launch (remote-runs.cjs:143-160). Best chain Stop (team.js:2131) -> preload remoteRuns.stop -> ipc -> runCalls.stop (main.cjs:540) -> RemoteRuns.stop checked. team-remoteruns-form has a real path (team.js:2165-2170 invokes the seeded remoteRuns.start) but is past the 3-chain cap"
+        }
+      ]
+    },
+    {
+      "id": "remote-runtimes",
+      "seeds": [
+        "preload:overkill.hub.runtimes",
+        "preload:overkill.hub.saveRuntime",
+        "preload:overkill.hub.removeRuntime",
+        "preload:overkill.hub.testRuntime",
+        "js:desktop/src/agent-hub.cjs#runtimeLaunch",
+        "js:desktop/src/agent-hub.cjs#checkRuntime",
+        "js:desktop/src/agent-hub.cjs#AgentHub.runtimes",
+        "js:desktop/src/agent-hub.cjs#AgentHub.saveRuntime",
+        "js:desktop/src/agent-hub.cjs#AgentHub.removeRuntime",
+        "js:desktop/src/agent-hub.cjs#AgentHub.testRuntime",
+        "js:desktop/src/agent-hub.cjs#AgentHub.getRuntime"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-runtimes",
+        "ui:desktop#team-runtimes-open",
+        "ui:desktop#team-runtimes-form",
+        "ui:desktop#team-rt-type",
+        "ui:desktop#dyn:team.js:renderRuntimes/button:Test",
+        "ui:desktop#dyn:team.js:renderRuntimes/button:Start"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "runtimeLaunch (desktop/src/agent-hub.cjs:192-204) runs the CLI over `ssh`, `docker exec` into a running container, or `docker run --rm` of a fresh container that mounts the workspace and the account's sign-in; checkRuntime validates the three types (205-222) and testRuntime runs `--version` there (1805-1811).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#runtimeLaunch",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 192,
+          "note": "ssh / docker-exec / docker-run launch"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.testRuntime",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1805,
+          "note": "checks the CLI answers on the runtime"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "resume-after-usage-limit",
+      "seeds": [
+        "preload:overkill.hub.setAutoResume",
+        "preload:overkill.hub.cancelResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setAutoResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.scheduleResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.fireResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.resetTime",
+        "js:desktop/src/agent-hub.cjs#AgentHub.clearResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.cancelResume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.onSessionEvent",
+        "js:desktop/src/agent-hub.cjs#limitHit"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-auto-resume",
+        "ui:desktop#dyn:team.js:renderResume/button:Cancel"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "When a turn ends on a usage limit and no failover account takes over, scheduleResume (desktop/src/agent-hub.cjs:1903-1917) waits until the reported reset plus 60 s, or retries every 30 minutes (up to 12 tries), then fireResume tells the session to continue (1925-1935). Triggered from onSessionEvent (agent-hub.cjs:2612-2616).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.scheduleResume",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1912,
+          "note": "reset time or 30-minute retry"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.fireResume",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1931,
+          "note": "continue prompt after reset"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.onSessionEvent",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2613,
+          "note": "failover first, then resume"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "saved-prompts",
+      "seeds": [
+        "preload:overkill.prompts.list",
+        "preload:overkill.prompts.save",
+        "preload:overkill.prompts.remove",
+        "ipc:desktop:prompts:save",
+        "js:desktop/src/prompts.cjs#PromptLibrary",
+        "js:desktop/src/prompts.cjs#PromptLibrary.save",
+        "js:desktop/src/prompts.cjs#PromptLibrary.list",
+        "js:desktop/src/prompts.cjs#PromptLibrary.remove",
+        "js:desktop/src/prompts.cjs#expand",
+        "js:desktop/src/team.js#expandPrompt",
+        "js:desktop/src/team.js#buildPanel.on:form:submit"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-prompts",
+        "ui:desktop#team-prompts-open",
+        "ui:desktop#team-prompts-form",
+        "ui:desktop#team-prompts-from-box",
+        "ui:desktop#team-prompts-list",
+        "ui:desktop#dyn:team.js:renderPrompts/button:Delete"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "PromptLibrary stores named prompts in prompts.json, refusing built-in command names (desktop/src/prompts.cjs:9-11, 34-51). The composer submit handler expands `/name args` with expandPrompt, replacing $ARGUMENTS or appending the arguments (desktop/src/team.js:668-670, 2626-2629).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#expandPrompt",
+          "file": "desktop/src/team.js",
+          "line": 2628,
+          "note": "$ARGUMENTS substitution"
+        },
+        {
+          "node": "js:desktop/src/team.js#buildPanel.on:form:submit",
+          "file": "desktop/src/team.js",
+          "line": 670,
+          "note": "runs /name as a saved prompt"
+        },
+        {
+          "node": "js:desktop/src/prompts.cjs#PromptLibrary.save",
+          "file": "desktop/src/prompts.cjs",
+          "line": 34,
+          "note": "name validation and storage"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "scheduled-prompts",
+      "seeds": [
+        "preload:overkill.schedules.add",
+        "preload:overkill.schedules.list",
+        "preload:overkill.schedules.enable",
+        "preload:overkill.schedules.run",
+        "js:desktop/src/scheduler.cjs#Scheduler",
+        "js:desktop/src/scheduler.cjs#Scheduler.add",
+        "js:desktop/src/scheduler.cjs#Scheduler.tick",
+        "js:desktop/src/scheduler.cjs#Scheduler.fire",
+        "js:desktop/src/scheduler.cjs#Scheduler.start",
+        "js:desktop/src/scheduler.cjs#nextRun",
+        "js:desktop/src/main.cjs#scheduleCalls.add",
+        "js:desktop/src/main.cjs#on:fire"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-schedules",
+        "ui:desktop#team-schedules-open",
+        "ui:desktop#team-schedules-form",
+        "ui:desktop#team-schedule-repeat",
+        "ui:desktop#dyn:team.js:renderSchedules/button:Run now",
+        "ui:desktop#dyn:team.js:renderSchedules/button:Delete"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The desktop's own Scheduler (desktop/src/scheduler.cjs:1-4, 13-25) fires once, every N minutes or daily at HH:MM while the app is open; its fire listener in main.cjs sends the prompt to the account's open session in that workspace or starts one (desktop/src/main.cjs:217-229).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/scheduler.cjs#nextRun",
+          "file": "desktop/src/scheduler.cjs",
+          "line": 13,
+          "note": "once / interval / daily"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#on:fire",
+          "file": "desktop/src/main.cjs",
+          "line": 222,
+          "note": "sends the prompt to a session"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: nextRun once/interval/daily (scheduler.cjs:13-25); fire calls listeners('fire')[0] directly (scheduler.cjs:95-97). Best chain Run now (team.js:3040) -> preload schedules.run -> ipc -> scheduleCalls.run (main.cjs:238) -> Scheduler.runNow -> fire (87) checked"
+        }
+      ]
+    },
+    {
+      "id": "security-scan",
+      "seeds": [
+        "preload:overkill.hub.securityScan",
+        "preload:overkillTeam.securityLast",
+        "js:desktop/src/agent-hub.cjs#AgentHub.securityScan",
+        "js:desktop/src/security-scan.cjs#scan",
+        "js:desktop/src/security-scan.cjs#gitleaksFindings",
+        "js:desktop/src/security-scan.cjs#semgrepFindings",
+        "js:desktop/src/security-scan.cjs#npmFindings",
+        "js:desktop/src/security-scan.cjs#govulnFindings",
+        "js:desktop/src/security-scan.cjs#findingsMarkdown",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.securityLast",
+        "js:desktop/src/agent-hub.cjs#AgentHub.reviewerFor"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-security",
+        "ui:desktop#team-security-open",
+        "ui:desktop#team-security-form",
+        "ui:desktop#team-security-audits",
+        "ui:desktop#team-security-review",
+        "ui:desktop#team-security-findings",
+        "ui:desktop#team-security-send"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "scan (desktop/src/security-scan.cjs:81-) runs gitleaks with --redact over the workspace (91), semgrep with the workspace's own rules, and npm/govulncheck audits only when asked; AgentHub.securityScan (desktop/src/agent-hub.cjs:1328-1341) optionally hands the findings to a reviewer account for a security red-team.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/security-scan.cjs#scan",
+          "file": "desktop/src/security-scan.cjs",
+          "line": 91,
+          "note": "gitleaks --redact, semgrep, opt-in audits"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.securityScan",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1332,
+          "note": "optional reviewer red-team"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "session-handoff",
+      "seeds": [
+        "js:desktop/src/team.js#openHandoff",
+        "js:desktop/src/team.js#handOff"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-handoff",
+        "ui:desktop#team-handoff-list",
+        "ui:desktop#dyn:team.js:openHandoff/button:handoff-target",
+        "ui:desktop#dyn:team.js:answerEntry/button:Send to…"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Each answer has Send to… (desktop/src/team.js:1277) and the palette has 'Send the last answer to another session' (team.js:2782); handOff (team.js:2426-2433) quotes the answer into the target session's message box (starting a new session if picked) for the person to add instructions and send.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#handOff",
+          "file": "desktop/src/team.js",
+          "line": 2429,
+          "note": "quotes the answer into the target composer"
+        },
+        {
+          "node": "js:desktop/src/team.js#answerEntry",
+          "file": "desktop/src/team.js",
+          "line": 1277,
+          "note": "Send to… button on each answer"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seeds preload:overkill.hub.start (generic) and paletteCommands (the palette's command list, owned by team-command-palette; it only adds one handoff entry at team.js:2782)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "removed seed answerEntry: it renders every assistant answer with Copy, Send to… and Save as skill (team.js:1274-1279), so it pulled openSkill and the copy code into this feature; the Send to… button still reaches openHandoff"
+        }
+      ]
+    },
+    {
+      "id": "session-limits",
+      "seeds": [
+        "preload:overkill.hub.sessionLimits",
+        "preload:overkill.hub.setSessionLimits",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setSessionLimits",
+        "js:desktop/src/agent-hub.cjs#AgentHub.sessionLimits",
+        "js:desktop/src/agent-hub.cjs#AgentHub.overSessionLimit",
+        "js:desktop/src/agent-hub.cjs#AgentHub.trackSessionLimits",
+        "slash:desktop:/limits",
+        "js:desktop/src/team.js#openLimits"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-limits",
+        "ui:desktop#team-limits-open",
+        "ui:desktop#team-limits-form",
+        "ui:desktop#team-limits-usd",
+        "ui:desktop#team-limits-tools"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "trackSessionLimits (desktop/src/agent-hub.cjs:2411-2425) counts tool calls and turn cost and interrupts the turn when the session's dollar budget or tool-call cap is passed; overSessionLimit (2403-2410) refuses new messages until the limit is raised (used at 1616, 1673) and applies the machine policy's session cap.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.trackSessionLimits",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2423,
+          "note": "stops the turn at the limit"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.overSessionLimit",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2403,
+          "note": "refuses new turns over the limit"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seed Policy.cap: the machine-policy cap lookup (owned by machine-policy), also used for daily account caps at agent-hub.cjs:2107"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's removal of Policy.cap (machine-policy lookup, also daily caps at agent-hub.cjs:2107). overSessionLimit 2403-2410, trackSessionLimits interrupt 2411-2425. Best chain team-limits-form submit -> hub.setSessionLimits is real; team-limits-open is bound only through SIDE_ACTIONS (team.js:4434, 4441)"
+        }
+      ]
+    },
+    {
+      "id": "session-model-effort-pickers",
+      "seeds": [
+        "js:desktop/src/agent-hub.cjs#Session.options",
+        "js:desktop/src/agent-hub.cjs#Session.checkSetting",
+        "js:desktop/src/agent-hub.cjs#Session.emitOptions",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.onInitialized",
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.configure",
+        "js:desktop/src/agent-hub.cjs#CodexSession.loadModels",
+        "js:desktop/src/agent-hub.cjs#CodexSession.configure",
+        "js:desktop/src/agent-hub.cjs#CodexSession.turnSettings",
+        "js:desktop/src/agent-hub.cjs#AgentHub.configure",
+        "js:desktop/src/agent-hub.cjs#AgentHub.sessionOptions",
+        "preload:overkill.hub.configure",
+        "preload:overkill.hub.options",
+        "js:desktop/src/team.js#renderOptions",
+        "js:desktop/src/team.js#changeSetting"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-mode-*",
+        "ui:desktop#team-model-*",
+        "ui:desktop#team-effort-*",
+        "ui:desktop#team-palette-input"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Claude Code's model and effort lists come from its initialize response (desktop/src/agent-hub.cjs:447-452) and Codex's from `model/list` (681-690); changes go to the CLI via set_model / set_permission_mode / apply_flag_settings (437-446) or the next Codex turn settings (691-697). The composer's three selects are built per session (desktop/src/team.js:611-614) and filled by renderOptions (782-800). The extractor binds the per-session select change handler (team.js:614, loop variable `select`) to the add-account role select ui:desktop#team-add-role, so the composer selects ui:desktop#team-mode-*/team-model-*/team-effort-* (team.js:611-613) get renders edges but no binds edge and stay unreached. The palette also changes this session's permission mode (desktop/src/team.js:2719 calls changeSetting), so ui:desktop#team-palette-input is expected as a second, real entry; it covers the mode only, not model or effort.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#ClaudeSession.onInitialized",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 448,
+          "note": "models and efforts reported by Claude Code"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#CodexSession.loadModels",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 685,
+          "note": "Codex model/list"
+        },
+        {
+          "node": "js:desktop/src/team.js#renderOptions",
+          "file": "desktop/src/team.js",
+          "line": 782,
+          "note": "fills mode/model/effort selects"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "claim_note: flagged the derived chain end ui:desktop#team-add-role as an extractor mis-bind (team.js:614)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "added ui_expected ui:desktop#team-palette-input: the palette's 'Permission mode: …' entries call changeSetting (team.js:2719), a real path that replaces the false best chain through ui:desktop#team-add-role (team.js:614 mis-bind)"
+        }
+      ]
+    },
+    {
+      "id": "side-by-side-view",
+      "seeds": [
+        "js:desktop/src/team.js#setSplit",
+        "js:desktop/src/team.js#toggleSplit",
+        "js:desktop/src/team.js#renderTabs"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:buildPanel/button:Side by side",
+        "ui:desktop#team-panels"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Each session has a Side by side button (desktop/src/team.js:590) and the palette lists 'Show <account> beside this session' / 'Back to a single session' (team.js:2722-2723); setSplit/toggleSplit (1046-1058) pick a partner and renderTabs toggles the split layout on team-panels (1010-1023).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#setSplit",
+          "file": "desktop/src/team.js",
+          "line": 1046,
+          "note": "chooses the partner session"
+        },
+        {
+          "node": "js:desktop/src/team.js#renderTabs",
+          "file": "desktop/src/team.js",
+          "line": 1010,
+          "note": "split class on the panels container"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seed paletteCommands (owned by team-command-palette; it only adds the split entries at team.js:2722-2723)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's removal of paletteCommands. Side by side button team.js:590 -> toggleSplit 1052; setSplit 1046. renderTabs (general tab strip) stays: setSplit calls it, so coverage reaches it either way"
+        }
+      ]
+    },
+    {
+      "id": "source-control-panel",
+      "seeds": [
+        "preload:overkill.git.status",
+        "preload:overkill.git.diff",
+        "preload:overkill.git.discard",
+        "preload:overkill.git.commit",
+        "preload:overkill.git.draftMessage",
+        "preload:overkill.git.pull",
+        "preload:overkill.git.push",
+        "preload:overkill.git.pr",
+        "js:desktop/src/git-panel.cjs#GitPanel",
+        "js:desktop/src/git-panel.cjs#GitPanel.status",
+        "js:desktop/src/git-panel.cjs#GitPanel.commit",
+        "js:desktop/src/git-panel.cjs#GitPanel.createPr",
+        "js:desktop/src/main.cjs#gitCalls.draftMessage"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-git",
+        "ui:desktop#team-git-open",
+        "ui:desktop#team-git-commit",
+        "ui:desktop#team-git-draft",
+        "ui:desktop#team-git-pull",
+        "ui:desktop#team-git-push",
+        "ui:desktop#team-git-pr",
+        "ui:desktop#dyn:team.js:refreshGit/button:Discard"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "GitPanel (desktop/src/git-panel.cjs:22-131) does status, diff, discard, commit, pull, push and `gh pr create`; draftMessage feeds the diff to a one-shot model call for a commit message (desktop/src/main.cjs:323-327). It works on the workspace or the selected session's worktree (main.cjs:314).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-panel.cjs#GitPanel.createPr",
+          "file": "desktop/src/git-panel.cjs",
+          "line": 117,
+          "note": "gh pr create"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#gitCalls.draftMessage",
+          "file": "desktop/src/main.cjs",
+          "line": 326,
+          "note": "drafted commit message"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seed AgentHub.oneShot: generic one-shot model call also used by judgeGoal (agent-hub.cjs:2447) and at agent-hub.cjs:1854; gitCalls.draftMessage stays as the feature-specific caller"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's removal of AgentHub.oneShot (generic one-shot call). team-git-commit and team-git-pr do have real paths (team.js:2991-2994, 3014-3017 invoke git.commit/git.pr); they show unreached only because chains.json keeps 3 entry chains"
+        }
+      ]
+    },
+    {
+      "id": "subagent-activity-grouping",
+      "seeds": [
+        "js:desktop/src/agent-hub.cjs#ClaudeSession.handle",
+        "js:desktop/src/team.js#onSessionEvent"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "ClaudeSession.handle turns messages with parent_tool_use_id into kind 'subagent' events (desktop/src/agent-hub.cjs:598-609); the renderer's onSessionEvent nests them as a step list inside the Task tool card that started them (desktop/src/team.js:1403-1422). Both live inside larger functions, so the enclosing declarations are seeded; the step list is created at runtime and has no ui node. The derived chain (ClaudeSession.handle <- remote-runs claudeParser <- RemoteRuns.history <- Remote runs Transcript button) is a real code path but does not show this feature: the Transcript button prints only message/text_final/tool/error events and drops subagent events (desktop/src/team.js:2136). The real path is the hub-event push into onSessionEvent, which reaches no ui node.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#ClaudeSession.handle",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 602,
+          "note": "emits subagent steps keyed by parent tool id"
+        },
+        {
+          "node": "js:desktop/src/team.js#onSessionEvent",
+          "file": "desktop/src/team.js",
+          "line": 1405,
+          "note": "nests steps in the parent Task card"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seed summarize (generic input summariser with 8 call sites in agent-hub.cjs, e.g. 569, 629, 834); noted that the derived Remote runs Transcript chain does not show sub-agent grouping (team.js:2136)"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: grouping is real (agent-hub.cjs:596-609 emits kind 'subagent'; team.js:1403-1422 nests the steps in the Task card). event:session_event has listeners but no emitter in the graph, so no output chain; the only entry chain (via the Remote runs Transcript button, team.js:2133-2136) does not show subagent events. Status stays derived with that caveat in claim_note"
+        }
+      ]
+    },
+    {
+      "id": "team-command-palette",
+      "seeds": [
+        "js:desktop/src/team.js#openPalette",
+        "js:desktop/src/team.js#paletteCommands",
+        "js:desktop/src/team.js#paletteCommands.add",
+        "js:desktop/src/team.js#renderPalette",
+        "js:desktop/src/team.js#runPalette",
+        "js:desktop/src/team.js#closePalette",
+        "js:desktop/src/team.js#on:document:keydown@L2904"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-palette",
+        "ui:desktop#team-palette-open",
+        "ui:desktop#team-palette-input",
+        "ui:desktop#team-palette-list"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Ctrl/Cmd+K (or Ctrl+Shift+P) opens the palette (desktop/src/team.js:2906-2908); paletteCommands (2702-2788) lists sessions, start actions, session actions, every panel, saved prompts, extension commands and the CLI slash commands, with fuzzy search.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#paletteCommands",
+          "file": "desktop/src/team.js",
+          "line": 2784,
+          "note": "panels, session actions, saved prompts, extension commands"
+        },
+        {
+          "node": "js:desktop/src/team.js#on:document:keydown@L2904",
+          "file": "desktop/src/team.js",
+          "line": 2906,
+          "note": "Ctrl+K shortcut"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "removed seed openKeys and ui_expected team-keys/team-keys-open: that is the separate Keyboard shortcuts dialog (desktop/src/index.html:340-357, opened by Ctrl+/ at team.js:1581-1586), not the Ctrl+K palette"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's removal of openKeys/team-keys (Keyboard shortcuts dialog, index.html:340, Ctrl+/ at team.js:1586). Ctrl+K at team.js:2906-2908, openPalette bound to team-palette-open. Best chain is real"
+        }
+      ]
+    },
+    {
+      "id": "team-session-history",
+      "seeds": [
+        "preload:overkill.hub.history",
+        "preload:overkill.hub.historySearch",
+        "preload:overkill.hub.historyUpdate",
+        "preload:overkill.hub.resume",
+        "js:desktop/src/agent-hub.cjs#AgentHub.history",
+        "js:desktop/src/agent-hub.cjs#AgentHub.claudeHistory",
+        "js:desktop/src/agent-hub.cjs#AgentHub.codexHistory",
+        "js:desktop/src/agent-hub.cjs#AgentHub.searchHistory",
+        "js:desktop/src/agent-hub.cjs#AgentHub.updateHistory",
+        "js:desktop/src/agent-hub.cjs#AgentHub.resumeSession",
+        "js:desktop/src/agent-hub.cjs#AgentHub.saveHistoryMeta"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-history",
+        "ui:desktop#team-history-search",
+        "ui:desktop#team-history-archived",
+        "ui:desktop#dyn:team.js:historyRow/open",
+        "ui:desktop#dyn:team.js:historyRow/button:Rename",
+        "ui:desktop#dyn:team.js:historyRow/button:subtle hist-archive"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "history (desktop/src/agent-hub.cjs:1423-1444) lists every account's Claude Code transcripts and Codex threads for the workspace; searchHistory (1459), updateHistory (1479, rename and archive in a side metadata file) and resumeSession (1523) cover search, rename, archive and resume.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.updateHistory",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1479,
+          "note": "rename / archive"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.resumeSession",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1523,
+          "note": "resume a past session"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "team-worktree-sessions",
+      "seeds": [
+        "preload:overkill.hub.worktreeStatus",
+        "preload:overkill.hub.worktreeMerge",
+        "preload:overkill.hub.worktreeRemove",
+        "js:desktop/src/agent-hub.cjs#AgentHub.worktreeStatus",
+        "js:desktop/src/agent-hub.cjs#AgentHub.mergeWorktree",
+        "js:desktop/src/agent-hub.cjs#AgentHub.removeWorktree",
+        "js:desktop/src/worktrees.cjs#Worktrees.create",
+        "js:desktop/src/worktrees.cjs#Worktrees.merge",
+        "js:desktop/src/worktrees.cjs#Worktrees.remove",
+        "js:desktop/src/worktrees.cjs#Worktrees.status",
+        "slash:desktop:/worktree"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-worktree",
+        "ui:desktop#team-worktree-open",
+        "ui:desktop#team-worktree-merge",
+        "ui:desktop#team-worktree-remove"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "startSession with worktree:true creates a new branch in its own git worktree (desktop/src/agent-hub.cjs:1213-1214, desktop/src/worktrees.cjs:38); mergeWorktree and removeWorktree (agent-hub.cjs:2317-2335) merge it back or remove it.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/worktrees.cjs#Worktrees.create",
+          "file": "desktop/src/worktrees.cjs",
+          "line": 38,
+          "note": "new branch + worktree"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.mergeWorktree",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2317,
+          "note": "merge back"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "telemetry-export",
+      "seeds": [
+        "preload:overkill.telemetry.get",
+        "preload:overkill.telemetry.save",
+        "preload:overkill.telemetry.stats",
+        "js:desktop/src/otel.cjs#OtelExporter",
+        "js:desktop/src/otel.cjs#OtelExporter.onHubEvent",
+        "js:desktop/src/otel.cjs#OtelExporter.turn",
+        "js:desktop/src/otel.cjs#OtelExporter.tool",
+        "js:desktop/src/otel.cjs#OtelExporter.endTurn",
+        "js:desktop/src/otel.cjs#OtelExporter.metricsBody",
+        "js:desktop/src/otel.cjs#OtelExporter.post",
+        "js:desktop/src/otel.cjs#validateConfig",
+        "js:desktop/src/main.cjs#startTelemetry",
+        "js:desktop/src/main.cjs#telemetryCalls.save"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-telemetry",
+        "ui:desktop#team-telemetry-open",
+        "ui:desktop#team-telemetry-form",
+        "ui:desktop#team-telemetry-endpoint",
+        "ui:desktop#team-telemetry-enabled"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "OtelExporter listens to hub events and builds a span per turn and per tool call plus metrics (desktop/src/otel.cjs:120-210), posting OTLP/HTTP JSON to <endpoint>/v1/traces and /v1/metrics (otel.cjs:35-36, 243).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/otel.cjs#validateConfig",
+          "file": "desktop/src/otel.cjs",
+          "line": 35,
+          "note": "/v1/traces and /v1/metrics endpoints"
+        },
+        {
+          "node": "js:desktop/src/otel.cjs#OtelExporter.toolSpan",
+          "file": "desktop/src/otel.cjs",
+          "line": 152,
+          "note": "one span per tool call"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "terminal-drawer",
+      "seeds": [
+        "ipc:desktop:terminal-event",
+        "preload:overkill.terminal.run",
+        "preload:overkill.terminal.input",
+        "preload:overkill.terminal.kill",
+        "preload:overkill.terminal.output",
+        "js:desktop/src/terminal.cjs#Terminals",
+        "js:desktop/src/terminal.cjs#Terminals.run",
+        "js:desktop/src/terminal.cjs#Terminals.input",
+        "js:desktop/src/terminal.cjs#Terminals.kill",
+        "js:desktop/src/main.cjs#terminalCalls.run",
+        "slash:desktop:/terminal",
+        "js:desktop/src/team.js#setTerminalOpen"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-terminal",
+        "ui:desktop#team-terminal-toggle",
+        "ui:desktop#team-terminal-form",
+        "ui:desktop#team-terminal-input",
+        "ui:desktop#team-terminal-send",
+        "ui:desktop#team-terminal-open-url",
+        "ui:desktop#team-terminal-stop"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Terminals runs one shell command per tab in the workspace with streamed output, input and a tree kill, without a pty (desktop/src/terminal.cjs:1-4, 27); the drawer can send the output to the session and open a URL found in it (desktop/src/team.js:4202-4206).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/terminal.cjs#Terminals.run",
+          "file": "desktop/src/terminal.cjs",
+          "line": 27,
+          "note": "spawns the command with streamed output"
+        },
+        {
+          "node": "js:desktop/src/team.js#setTerminalOpen",
+          "file": "desktop/src/team.js",
+          "line": 4181,
+          "note": "drawer toggle"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: Best chain team-terminal-form submit (team.js:4263) -> preload terminal.input -> ipc -> terminalCalls.input (main.cjs:210) -> Terminals.input checked"
+        }
+      ]
+    },
+    {
+      "id": "training-data-export",
+      "seeds": [
+        "preload:overkill.hub.exportTrajectories",
+        "js:desktop/src/main.cjs#hubCalls.exportTrajectories",
+        "js:desktop/src/agent-hub.cjs#AgentHub.exportTrajectories",
+        "js:desktop/src/trajectories.cjs#redact",
+        "js:desktop/src/trajectories.cjs#claudeMessages",
+        "js:desktop/src/trajectories.cjs#codexMessages",
+        "js:desktop/src/trajectories.cjs#toRecord",
+        "js:desktop/src/trajectories.cjs#usable"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-export",
+        "ui:desktop#team-export-open",
+        "ui:desktop#team-export-openai",
+        "ui:desktop#team-export-sharegpt",
+        "ui:desktop#team-export-*"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "exportTrajectories (desktop/src/agent-hub.cjs:1295-1323) reads each account's Claude Code transcripts and Codex threads for the workspace and writes OpenAI-chat or ShareGPT JSONL (desktop/src/trajectories.cjs:91-103); every message passes through redact (trajectories.cjs:23-27, 39-80). The two format buttons are bound through the template `team-export-${format}` (desktop/src/team.js:4465), which the extractor turns into the wildcard ui:desktop#team-export-* (used only there), so team-export-openai/sharegpt (desktop/src/index.html:914) get no binds edge; team-export-open is bound through the SIDE_ACTIONS map (team.js:4438, 4441), which the extractor does not resolve either.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/trajectories.cjs#redact",
+          "file": "desktop/src/trajectories.cjs",
+          "line": 23,
+          "note": "secret patterns replaced with [REDACTED]"
+        },
+        {
+          "node": "js:desktop/src/trajectories.cjs#toRecord",
+          "file": "desktop/src/trajectories.cjs",
+          "line": 91,
+          "note": "openai or sharegpt record"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#hubCalls.exportTrajectories",
+          "file": "desktop/src/main.cjs",
+          "line": 173,
+          "note": "save dialog writes the .jsonl"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "added ui_expected ui:desktop#team-export-*: the format buttons are bound via the template team-export-${format} at team.js:4465, and the wildcard node is used only there"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: kept checker's ui:desktop#team-export-* (only produced by the template at team.js:4465, which binds the two format buttons index.html:914). Best chain -> hub.exportTrajectories (team.js:4466) is real"
+        }
+      ]
+    },
+    {
+      "id": "transcript-export",
+      "seeds": [
+        "preload:overkill.saveText",
+        "ipc:desktop:saveText",
+        "js:desktop/src/main.cjs#ipc:desktop:saveText",
+        "js:desktop/src/team.js#exportTranscript",
+        "js:desktop/src/team.js#exportHtml",
+        "js:desktop/src/team.js#transcriptMarkdown",
+        "js:desktop/src/team.js#transcriptHtml",
+        "slash:desktop:/export",
+        "slash:desktop:/export-html"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:buildPanel/button:Export"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "exportTranscript and exportHtml (desktop/src/team.js:1287-1320) render the conversation as Markdown or a web page and save it through desktop:saveText, which opens a save dialog (desktop/src/main.cjs:730-737); /export and /export-html run them (team.js:832-833).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/team.js#transcriptHtml",
+          "file": "desktop/src/team.js",
+          "line": 1298,
+          "note": "web page export"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#ipc:desktop:saveText",
+          "file": "desktop/src/main.cjs",
+          "line": 730,
+          "note": "save dialog"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "usage-limits-failover",
+      "seeds": [
+        "preload:overkill.hub.usage",
+        "preload:overkill.hub.policies",
+        "preload:overkill.hub.setPolicy",
+        "js:desktop/src/agent-hub.cjs#AgentHub.usageLedger",
+        "js:desktop/src/agent-hub.cjs#AgentHub.addToLedger",
+        "js:desktop/src/agent-hub.cjs#AgentHub.todaySpend",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setPolicy",
+        "js:desktop/src/agent-hub.cjs#AgentHub.policies",
+        "js:desktop/src/agent-hub.cjs#AgentHub.accountCaps",
+        "js:desktop/src/agent-hub.cjs#AgentHub.checkCap",
+        "js:desktop/src/agent-hub.cjs#AgentHub.warnCap",
+        "js:desktop/src/agent-hub.cjs#AgentHub.failover"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-usage",
+        "ui:desktop#team-usage-open",
+        "ui:desktop#team-usage-days",
+        "ui:desktop#team-usage-policies",
+        "ui:desktop#dyn:team.js:paintPolicies/usd",
+        "ui:desktop#dyn:team.js:paintPolicies/tok",
+        "ui:desktop#dyn:team.js:paintPolicies/fo"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "A daily ledger per account (desktop/src/agent-hub.cjs:2280-2310) feeds the Usage panel; setPolicy stores per-account daily dollar/token caps and a failover account (2059-2079); checkCap refuses new work over the cap (2110-2116) and failover moves a limit-hit session to the failover account with its recent history (2154-2170).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.checkCap",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2110,
+          "note": "daily cap enforcement"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.failover",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2154,
+          "note": "continues on another account"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "voice-panel",
+      "seeds": [
+        "preload:overkill.voice.start",
+        "preload:overkill.voice.listen",
+        "preload:overkill.voice.speak",
+        "preload:overkill.voice.stop",
+        "js:desktop/src/voice.cjs#Voice",
+        "js:desktop/src/voice.cjs#Voice.start",
+        "js:desktop/src/voice.cjs#Voice.listen",
+        "js:desktop/src/voice.cjs#Voice.speak",
+        "js:desktop/src/voice.cjs#normalizeWake",
+        "js:desktop/src/voice.cjs#stripMarkdown",
+        "js:desktop/src/main.cjs#voiceCalls.start"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-voice",
+        "ui:desktop#team-voice-open",
+        "ui:desktop#team-voice-toggle",
+        "ui:desktop#team-voice-wake",
+        "ui:desktop#team-voice-read",
+        "ui:desktop#team-voice-converse",
+        "ui:desktop#team-voice-autosend"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Voice drives a PowerShell System.Speech helper (voice-sapi.ps1) for wake word and dictation and speaks replies (desktop/src/voice.cjs:1-4, 60-216; macOS speak falls back to `say`); the panel's converse option makes it hands-free (desktop/src/team.js:3702, 3763).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/voice.cjs#normalizeWake",
+          "file": "desktop/src/voice.cjs",
+          "line": 35,
+          "note": "wake phrase, default 'hey overkill'"
+        },
+        {
+          "node": "js:desktop/src/voice.cjs#Voice.speak",
+          "file": "desktop/src/voice.cjs",
+          "line": 179,
+          "note": "read replies aloud"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: normalizeWake (voice.cjs:35), speak (179). Best chain team-voice-toggle (team.js:3781) -> preload voice.listen -> ipc -> voiceCalls.listen (main.cjs:695) -> Voice.listen checked. team-voice-read/autosend/converse/wake are bound in a loop over ids (team.js:3778-3780), which the extractor does not resolve"
+        }
+      ]
+    },
+    {
+      "id": "web-flows",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.NewFlowStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore.Migrate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore.create",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore.apply",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore.list",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.flowRoutes",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleFlowsCreate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleFlowsList",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleFlowsAction",
+        "http:ANY /api/flows",
+        "http:ANY /api/flows/"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "FlowStore.Migrate creates the PostgreSQL web_task_flows table (internal/web/flow_store.go:31) and flowRoutes serves authenticated list/create/get/action routes (internal/web/flows.go:300-311). Records are caller-reported: resume only changes the stored state and no client panel exists (docs/web-flows.md:3-15). The desktop desktop:flows IPC is the separate flow.list RPC.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.FlowStore.Migrate",
+          "file": "internal/web/flow_store.go",
+          "line": 31,
+          "note": "web_task_flows table"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.flowRoutes",
+          "file": "internal/web/flows.go",
+          "line": 300,
+          "note": "/api/flows routes"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "web-ui",
+      "seeds": [
+        "cli:overkill web",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runWeb",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.NewServer",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.Start",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.auth",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.tokenFromRequest",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleBrowserAuth",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.isLoopbackAddr",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleIndex",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleSend",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleEvents",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.handleSessions",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Assets",
+        "http:ANY /api/auth",
+        "http:ANY /api/send"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "overkill web serves the embedded browser UI (internal/web/static) on 127.0.0.1:8420 by default, with --listen for the LAN (cmd/overkill/web.go:35-44); every API needs the bearer token or the HttpOnly cookie set by /api/auth (internal/web/server.go:171-205), and Start refuses a non-loopback bind without a token. The static SPA is not extracted, so no ui node exists for it. The derived chain is false: it joins desktop/src/remote-page/app.js:65 (the phone remote page, served by desktop/src/remote.cjs, which answers GET /api/sessions at remote.cjs:429) to internal/web's /api/sessions route (internal/web/server.go:108) by path only. The real browser client is internal/web/static/app.js (it calls /api/sessions at app.js:31), which is not extracted.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.webCmd",
+          "file": "cmd/overkill/web.go",
+          "line": 38,
+          "note": "phone/LAN access documented in the command"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.Server.auth",
+          "file": "internal/web/server.go",
+          "line": 171,
+          "note": "constant-time token check"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/web.isLoopbackAddr",
+          "file": "internal/web/server.go",
+          "line": 211,
+          "note": "loopback detection for the token rule"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-1",
+          "change": "claim_note: flagged the derived ui:remote chain as a false path-only http match between the desktop remote page and internal/web"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: the derived chain is false (remote-page/app.js:65 is served by remote.cjs:429, joined to internal/web/server.go:108 by path only); the real client internal/web/static/app.js:31 is not extracted. Seeds are the real web server; left as is so the false join stays visible as an extractor gap"
+        }
+      ]
+    },
+    {
+      "id": "webhook-triggers",
+      "seeds": [
+        "preload:overkill.triggers.add",
+        "preload:overkill.triggers.list",
+        "preload:overkill.triggers.update",
+        "preload:overkill.triggers.rotate",
+        "js:desktop/src/triggers.cjs#Triggers",
+        "js:desktop/src/triggers.cjs#Triggers.handle",
+        "js:desktop/src/triggers.cjs#Triggers.fire",
+        "js:desktop/src/triggers.cjs#Triggers.limited",
+        "js:desktop/src/triggers.cjs#Triggers.rotateToken",
+        "js:desktop/src/triggers.cjs#Triggers.start",
+        "js:desktop/src/triggers.cjs#safeEqual",
+        "js:desktop/src/main.cjs#startTriggers",
+        "js:desktop/src/main.cjs#runPrompt",
+        "js:desktop/src/main.cjs#runWorkflow"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-triggers",
+        "ui:desktop#team-triggers-form",
+        "ui:desktop#team-triggers-list",
+        "ui:desktop#team-trig-secret",
+        "ui:desktop#dyn:team.js:paintTriggers/btn:New URL",
+        "ui:desktop#dyn:team.js:paintTriggers/btn:Copy URL"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Triggers listens on 127.0.0.1 at /hook/<id>/<token> (desktop/src/triggers.cjs:1-17); handle checks the token in constant time, an optional X-Hub-Signature-256 HMAC, a 1 MB body cap and a per-trigger rate limit (triggers.cjs:161-197), then fire starts a workflow or sends a prompt (runWorkflow/runPrompt, desktop/src/main.cjs:551-564). rotateToken issues a new URL.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/triggers.cjs#Triggers.handle",
+          "file": "desktop/src/triggers.cjs",
+          "line": 182,
+          "note": "GitHub signature and rate limit"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#runPrompt",
+          "file": "desktop/src/main.cjs",
+          "line": 557,
+          "note": "prompt target"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "workflows",
+      "seeds": [
+        "preload:overkill.workflows.run",
+        "preload:overkill.workflows.save",
+        "preload:overkill.workflows.stop",
+        "js:desktop/src/workflows.cjs#WorkflowRunner",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.run",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.runStep",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_prompt",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_fanout",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_parallel",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_judge",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_shell",
+        "js:desktop/src/workflows.cjs#WorkflowRunner.exec_if",
+        "js:desktop/src/workflows.cjs#validateWorkflow",
+        "js:desktop/src/workflows.cjs#WorkflowStore.save"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-workflows",
+        "ui:desktop#team-workflows-open",
+        "ui:desktop#team-workflows-editor",
+        "ui:desktop#team-workflows-save",
+        "ui:desktop#team-workflows-run",
+        "ui:desktop#team-workflows-runs",
+        "ui:desktop#dyn:team.js:paintFlows/btn:Run",
+        "ui:desktop#dyn:team.js:paintFlowRuns/btn:Stop"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "WorkflowRunner executes saved JSON workflows with prompt, fanout, parallel, judge (re-sends work until it passes), shell and if steps across accounts (desktop/src/workflows.cjs:579-700) and emits run updates for the live step tree (main.cjs:550; team.js:1941-1942). WorkflowStore keeps project and user workflows (workflows.cjs:313-370).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/workflows.cjs#WorkflowRunner.exec_judge",
+          "file": "desktop/src/workflows.cjs",
+          "line": 594,
+          "note": "judge step loops until pass"
+        },
+        {
+          "node": "js:desktop/src/workflows.cjs#WorkflowRunner.exec_shell",
+          "file": "desktop/src/workflows.cjs",
+          "line": 687,
+          "note": "shell step (opt-in)"
+        },
+        {
+          "node": "js:desktop/src/workflows.cjs#validateWorkflow",
+          "file": "desktop/src/workflows.cjs",
+          "line": 82,
+          "note": "schema check of saved JSON"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-2",
+          "change": "no change: exec_prompt/judge/fanout/parallel/if/shell (workflows.cjs:579-687), validateWorkflow (82), WorkflowStore (313). Best chain Stop (team.js:1948) -> preload workflows.stop -> ipc -> flowCalls.stop (main.cjs:588) -> WorkflowRunner.stop checked"
+        }
+      ]
+    },
+    {
+      "id": "workspace-rules",
+      "seeds": [
+        "preload:overkill.readRules",
+        "preload:overkill.writeRules",
+        "ipc:desktop:rules:read",
+        "ipc:desktop:rules:write",
+        "js:desktop/src/main.cjs#rulesPath",
+        "js:desktop/src/main.cjs#ipc:desktop:rules:read",
+        "js:desktop/src/main.cjs#ipc:desktop:rules:write",
+        "js:desktop/src/team.js#openRules"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-rules",
+        "ui:desktop#team-rules-open",
+        "ui:desktop#team-rules-form",
+        "ui:desktop#team-rules-text",
+        "ui:desktop#team-rules-save"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "rulesPath allows only CLAUDE.md and AGENTS.md at the workspace root and refuses non-regular files (desktop/src/main.cjs:706-714); read/write cap them at 512 KB (main.cjs:717-728); openRules shows the editor (desktop/src/team.js:1538).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/main.cjs#rulesPath",
+          "file": "desktop/src/main.cjs",
+          "line": 708,
+          "note": "only CLAUDE.md / AGENTS.md at the root"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#ipc:desktop:rules:write",
+          "file": "desktop/src/main.cjs",
+          "line": 724,
+          "note": "writes the file"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-0",
+          "change": "initial"
+        }
+      ]
+    }
+  ]
+}

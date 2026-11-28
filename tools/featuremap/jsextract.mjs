@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Frontend extractor for the Overkill feature map (desktop/, tui/, website/).
+// Frontend extractor for the Overkill feature map (desktop/, tui/, internal/web/static/, ide/vscode/, website/).
 //
 // Dependency-free (node built-ins only). Reads the source with a small hand-written
 // tokenizer (strings, comments, template literals with nested ${}, regex literals and
@@ -9,7 +9,7 @@
 // and the final nodes/edges are sorted and de-duplicated. Same commit -> same bytes.
 //
 // Usage: node tools/featuremap/jsextract.mjs [--root <repo>] [--out docs/featuremap/raw]
-// Writes <out>/desktop.json, <out>/tui.json, <out>/website.json, <out>/frontend-stats.json
+// Writes <out>/desktop.json, <out>/tui.json, <out>/web.json, <out>/ide.json, <out>/website.json, <out>/frontend-stats.json
 //
 // Edge conventions (see docs in the stats file "conventions" block):
 //   ui -binds-> jsfunc            element wired to a handler (addEventListener, on*, JSX on*, keys)
@@ -17,7 +17,7 @@
 //   jsfunc -invokes-> preload     renderer calls window.overkill.x.y(...)
 //   preload -invokes-> ipc        preload API forwards to ipcRenderer.invoke('channel')
 //   ipc -handles-> jsfunc         main-process handler registered for the channel
-//   jsfunc -invokes-> rpc|http|cli|slash
+//   jsfunc -invokes-> rpc|http|cli|slash|tool   (-launches-> cli for long-lived spawn/fork children)
 //   slash -registers-> jsfunc     command-table handler; http -registers-> jsfunc for local servers
 //   jsfunc -emits/listens-> event|ipc
 //   jsfunc -writes_cfg-> cfg      TOML template keys, config.update patches, settings tables
@@ -731,6 +731,32 @@ function pass1(F) {
       analyzeExpr(name, nameIdx, d.expr[0], d.expr[1]);
     }
   }
+  // const X = useCallback(fn, deps) / useEvent(fn): X is fn.
+  // const X = useMemo(() => new C(...), deps): X is an instance of C.
+  // const X = opts.run || ((args) => ...): X is the fallback function (the default the code ships).
+  function hookOrDefault(name, nameIdx, a, b) {
+    let k = a;
+    if (isId(k, 'React') && isP(k + 1, '.')) k += 2;
+    if (isId(k) && (T[k].v === 'useCallback' || T[k].v === 'useEvent' || T[k].v === 'useMemo') && isP(k + 1, '(') && T[k + 1].m === b) {
+      const args = H.splitArgs(k + 1); if (!args.length) return;
+      const [fa, fb] = args[0];
+      if (T[k].v === 'useMemo') {
+        if (isP(fa, '(') && T[fa].m === fa + 1 && isP(fa + 2, '=>')) { let s = fa + 3; if (isP(s, '(') && T[s].m === fb) s++; const nc = newCallee(s, fb); if (nc) addAlias(name, { type: 'new', chain: nc, idx: nameIdx }); }
+        return;
+      }
+      if (!F.defAt.has(fa) && (isArrowAt(fa) || isId(fa, 'function') || (isId(fa, 'async') && (isId(fa + 1, 'function') || isArrowAt(fa))))) parseValue(fa, { local: name, binding: true });
+      return;
+    }
+    for (let j = a; j <= b; j++) {
+      const t = T[j];
+      if ((t.t === 'p' && '([{'.includes(t.v) && !(isP(j - 1, '||') || isP(j - 1, '??'))) || t.t === 'tplstart') { if (t.m != null) j = t.m; continue; }
+      if ((isP(j, '||') || isP(j, '??')) && j < b) {
+        let s = j + 1, e = b;
+        while (isP(s, '(') && T[s].m === e) { s++; e--; }
+        if (!F.defAt.has(s) && (isArrowAt(s) || isId(s, 'function') || isId(s, 'async'))) { const r = parseValue(s, { local: name, binding: true }); if (r.desc?.def) return; }
+      }
+    }
+  }
   function recordPattern(po, pc, vs, ve) {
     if (!isP(po, '{')) return;
     const pairs = [];
@@ -749,7 +775,11 @@ function pass1(F) {
     const rq = requireAt(a);
     if (rq && rq.end === ve) { for (const [key, local, li] of pairs) F.imports.set(local, { spec: rq.spec, name: key, idx: li }); return; }
     const pcn = H.pureChain(a, ve);
-    if (pcn) for (const [key, local, li] of pairs) addAlias(local, { type: 'chain', chain: [...pcn, key], idx: li });
+    if (pcn) { for (const [key, local, li] of pairs) addAlias(local, { type: 'chain', chain: [...pcn, key], idx: li }); return; }
+    // const {sendMessage, cancelMessage} = useChat(...): members of the object the function returns
+    let e = a; while (e <= ve && (isId(e) || isP(e, '.') || isP(e, '?.'))) e++;
+    if (F.isTS && isP(e, '<')) { const g = skipAngle(e); if (g > 0) e = g; }
+    if (e > a && isP(e, '(') && T[e].m === ve) { let ce = e - 1; while (ce > a && !isId(ce)) ce--; const cc = H.pureChain(a, ce); if (cc) for (const [key, local, li] of pairs) addAlias(local, { type: 'callmember', chain: cc, key, idx: li }); }
   }
   function parseDeclarators(i) {
     let k = i + 1;
@@ -767,6 +797,7 @@ function pass1(F) {
       const vs = k + 1;
       if (name) {
         const r = parseValue(vs, { local: name, binding: true });
+        if (r.desc && r.desc.expr) hookOrDefault(name, nameIdx, r.desc.expr[0], r.desc.expr[1]);
         recordBinding(name, nameIdx, vs, r);
         k = r.end + 1;
       } else {
@@ -877,6 +908,8 @@ function pass1(F) {
     }
     if (funcLike) { const r = parseValue(vs, { local: chain.join('.'), binding: chain.length === 1 }); return; }
     if (chain.length === 1) { const e = scanExprEnd(vs); analyzeExpr(head, s, vs, e); }
+    // obj.prop = el('select', {...}): an alias under the dotted name, for element receivers (s.pickMode.addEventListener)
+    else if (chain.length === 2 && head !== 'window' && head !== 'document' && head !== 'globalThis' && head !== 'self') { const e = scanExprEnd(vs); analyzeExpr(chain.join('.'), s, vs, e); }
   }
   function innermostClass(i) {
     let best = null;
@@ -1023,6 +1056,11 @@ function resolveRef(F, name, i, depth = 0) {
     rec ||= al[0];
     if (rec.type === 'chain') { if (rec.chain.length === 1 && rec.chain[0] === name) return null; return resolveChain(F, rec.chain, rec.idx, depth + 1); }
     if (rec.type === 'new') { const c = resolveChain(F, rec.chain, rec.idx, depth + 1); if (c && c.type === 'class') return { type: 'instance', def: c.def }; if (c && c.type === 'external') return c; return null; }
+    if (rec.type === 'callmember') {
+      const c = resolveChain(F, rec.chain, rec.idx, depth + 1);
+      if (c && c.type === 'def' && c.def.retObj) return memberOf({ type: 'obj', def: c.def.retObj }, rec.key, depth + 1);
+      return null;
+    }
     if (rec.type === 'call') {
       const c = resolveChain(F, rec.chain, rec.idx, depth + 1);
       if (c && c.type === 'def') return { type: 'callresult', def: c.def };
@@ -1052,6 +1090,7 @@ function descToTarget(F, desc, depth = 0, idx = null) {
   if (desc.ref) return resolveRef(F, desc.ref, desc.idx ?? idx ?? F.toks.length - 1, depth + 1);
   if (desc.reexport) { const m = resolveSpec(F.rel, desc.reexport); if (!m) return { type: 'external' }; return resolveExport(m, desc.name, depth + 1); }
   if (desc.str !== undefined) return { type: 'str', v: desc.str };
+  if (desc.chain) return resolveChain(FILES.get(desc.srcFile) || F, desc.chain, desc.idx ?? idx ?? F.toks.length - 1, depth + 1);
   return null;
 }
 function memberOf(tgt, name, depth = 0) {
@@ -1112,6 +1151,157 @@ function resolveChain(F, chain, i, depth = 0) {
   return tgt;
 }
 
+// ---------------------------------------------------------------- forwarders
+const RPC_CALLS = new Set(['call', 'streamCall', 'callStream', 'stream']);
+// the def a call at token i (callee name token) resolves to, or null
+function calleeDefAt(F, i, ch) {
+  const { T, isP } = F.H;
+  const member = isP(i - 1, '.') || isP(i - 1, '?.');
+  let r = null;
+  if (!member) r = resolveRef(F, T[i].v, i);
+  else { ch ||= F.H.chainBack(i); if (!ch.dynamic) r = resolveChain(F, ch.segs, i); }
+  return r && r.type === 'def' ? r.def : null;
+}
+// receivers of backend RPC calls: anything in the TUI; *backend / *client / this in a Backend/Client class elsewhere
+function rpcRecvOK(F, segs, i) {
+  if (surfaceOfFile(F.rel) === 'tui') return true;
+  const s = segs.slice(0, -1); if (!s.length) return false;
+  const last = s[s.length - 1];
+  if (/backend$/i.test(last) || /client$/i.test(last)) return true;
+  if (last === 'this') { const c = F.cont[i]; return !!(c && c.kind === 'class' && /Backend|Client/.test(c.local)); }
+  return false;
+}
+// X.call({name: ...}) on an agent-tools receiver (otools, overkillTools, tools): the name's token range,
+// lit=true when it is not a bare identifier (then a literal or expression to evaluate)
+function toolCallName(F, i, ch, args) {
+  const { T, isP, isId, scanExprEnd } = F.H;
+  if (!(isP(i - 1, '.') && T[i].v === 'call' && args[0] && isP(args[0][0], '{') && T[args[0][0]].m === args[0][1])) return null;
+  ch ||= F.H.chainBack(i);
+  const recv = ch.segs.length > 1 ? ch.segs[ch.segs.length - 2] : null;
+  if (!recv || !/tools$/i.test(recv)) return null;
+  const [a, b] = args[0];
+  for (let k = a + 1; k < b; k++) {
+    if (isId(k, 'name') && (isP(k - 1, '{') || isP(k - 1, ','))) {
+      if (isP(k + 1, ',') || isP(k + 1, '}')) return { a: k, b: k, ident: 'name', lit: false };
+      if (isP(k + 1, ':')) { const e = scanExprEnd(k + 2); return { a: k + 2, b: e, ident: e === k + 2 && isId(k + 2) ? T[k + 2].v : null, lit: !(e === k + 2 && isId(k + 2)) }; }
+    }
+    const tk = T[k]; if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
+  }
+  return null;
+}
+// F.forwarders: def -> [{kind: 'rpc'|'tool', index}] for functions that pass parameter `index` on as
+// an RPC method name or agent tool name, directly or through another forwarder.
+function computeForwarders() {
+  for (const F of FILES.values()) F.forwarders = new Map();
+  const add = (F, d, kind, index) => { if (!F.forwarders.has(d)) F.forwarders.set(d, []); const l = F.forwarders.get(d); if (l.some(x => x.kind === kind && x.index === index)) return false; l.push({ kind, index }); return true; };
+  for (let round = 0; round < 5; round++) {
+    let changed = false;
+    for (const F of FILES.values()) {
+      const { T, isP, isId, splitArgs, callOpenAfter } = F.H;
+      for (const d of F.defs) {
+        if (!FUNCISH.has(d.kind)) continue;
+        const ps = d.params || paramNames(F, d);
+        if (!ps.length) continue;
+        const pIdx = (a, b) => (a === b && isId(a) && ps.includes(T[a].v) ? ps.indexOf(T[a].v) : -1);
+        for (let k = d.bodyStart ?? d.start; k <= d.end; k++) {
+          if (!isId(k)) continue;
+          const open = callOpenAfter(k); if (open < 0 || T[open].m == null) continue;
+          const args = splitArgs(open); if (!args.length) continue;
+          const member = isP(k - 1, '.') || isP(k - 1, '?.');
+          const ch = member ? F.H.chainBack(k) : null;
+          if (member && RPC_CALLS.has(T[k].v) && !ch.dynamic && rpcRecvOK(F, ch.segs, k)) { const p = pIdx(args[0][0], args[0][1]); if (p >= 0 && add(F, d, 'rpc', p)) changed = true; }
+          const tn = toolCallName(F, k, ch, args);
+          if (tn && tn.ident && ps.includes(tn.ident) && add(F, d, 'tool', ps.indexOf(tn.ident))) changed = true;
+          const cd = calleeDefAt(F, k, ch);
+          const fws = cd && cd !== d ? FILES.get(cd.file).forwarders.get(cd) : null;
+          if (fws) for (const fw of fws) if (args[fw.index]) { const p = pIdx(args[fw.index][0], args[fw.index][1]); if (p >= 0 && add(F, d, fw.kind, p)) changed = true; }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+}
+
+// ---------------------------------------------------------------- prototype mixins
+// Object.assign(C.prototype, OBJ) adds OBJ's functions to class C. When C is a parameter of the
+// enclosing function (installTeams(Hub) { Object.assign(Hub.prototype, methods) }), every call
+// of that function (installTeams(AgentHub), require('./x.cjs').installTeams(AgentHub)) mixes
+// OBJ into the class passed. Existing members win.
+function computeMixins() {
+  const installers = new Map(); // def -> [{index, obj}]
+  const mix = (cls, obj) => { for (const e of obj.entries || []) { const t = descToTarget(FILES.get(obj.file), e.desc, 0, e.keyIdx); if (t && t.type === 'def' && !cls.members.has(e.key)) cls.members.set(e.key, t.def); } };
+  for (const F of FILES.values()) {
+    const { T, n, isP, isId, splitArgs } = F.H;
+    for (let k = 0; k < n; k++) {
+      if (!(isId(k, 'Object') && isP(k + 1, '.') && isId(k + 2, 'assign') && isP(k + 3, '('))) continue;
+      const args = splitArgs(k + 3); if (args.length < 2) continue;
+      const [a, b] = args[0];
+      if (!(b === a + 2 && isId(a) && isP(a + 1, '.') && isId(b, 'prototype'))) continue;
+      const objT = args[1][0] === args[1][1] && isId(args[1][0]) ? resolveRef(F, T[args[1][0]].v, args[1][0]) : null;
+      if (!objT || objT.type !== 'obj') continue;
+      const c = resolveRef(F, T[a].v, a);
+      if (c && c.type === 'class') { mix(c.def, objT.def); continue; }
+      const d = F.site[k]; const ps = d ? (d.params || paramNames(F, d)) : [];
+      if (d && ps.includes(T[a].v)) { if (!installers.has(d)) installers.set(d, []); installers.get(d).push({ index: ps.indexOf(T[a].v), obj: objT.def }); }
+    }
+  }
+  if (!installers.size) return;
+  for (const F of FILES.values()) {
+    const { T, n, isP, isId, splitArgs } = F.H;
+    for (let k = 0; k < n; k++) {
+      if (!(isId(k) && isP(k + 1, '(') && T[k + 1].m != null)) continue;
+      let d = null;
+      if (isP(k - 1, '.') && isP(k - 2, ')') && T[k - 2].m != null && isId(T[k - 2].m - 1, 'require') && T[T[k - 2].m + 1]?.t === 'str') {
+        const mod = resolveSpec(F.rel, T[T[k - 2].m + 1].v); const r = mod ? resolveExport(mod, T[k].v) : null; if (r && r.type === 'def') d = r.def;
+      } else d = calleeDefAt(F, k, null);
+      if (!d || !installers.has(d)) continue;
+      const args = splitArgs(k + 1);
+      for (const ins of installers.get(d)) {
+        const arg = args[ins.index]; if (!arg || arg[0] !== arg[1] || !isId(arg[0])) continue;
+        const c = resolveRef(F, T[arg[0]].v, arg[0]);
+        if (c && c.type === 'class') mix(c.def, ins.obj);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- overkill CLI launches
+const LAUNCH_RE = /^(spawn|execFile|fork)(Sync|Impl|Process)?$/;
+const EXE_RE = /^(overkill)?executable$/i;
+// spawn/execFile(...)(EXE, ARGS, ...) at token k with EXE naming the overkill executable: {args: [a, b]} or null
+function launchArgs(F, k) {
+  const { T, isP, isId, splitArgs, pureChain } = F.H;
+  if (!(isId(k) && LAUNCH_RE.test(T[k].v) && isP(k + 1, '(') && T[k + 1].m != null)) return null;
+  const args = splitArgs(k + 1); if (args.length < 2) return null;
+  const pc = pureChain(args[0][0], args[0][1]);
+  if (!pc || !EXE_RE.test(pc[pc.length - 1])) return null;
+  return { args: args[1], long: /^(spawn|fork)(Impl|Process)?$/.test(T[k].v) };
+}
+// the overkill sub-command words an argument list expression can hold: ['cron', 'add', ...] ->
+// [['cron', 'add']]. Elements are evaluated (ternaries give alternatives); the words stop at
+// the first flag or unknown element. A ternary of two lists and a const bound to a list
+// literal are followed.
+function cliWordLists(F, a, b, env, depth = 0) {
+  const { T, isP, isId, splitArgs } = F.H;
+  if (a > b || depth > 4) return [];
+  while (isP(a, '(') && T[a].m === b) { a++; b--; }
+  let q = -1, c = -1;
+  for (let k = a; k <= b; k++) { const t = T[k]; if ((t.t === 'p' && '([{'.includes(t.v)) || t.t === 'tplstart') { if (t.m != null) k = t.m; continue; } if (isP(k, '?') && q < 0) q = k; else if (isP(k, ':') && q >= 0 && c < 0) c = k; }
+  if (q > a && c > q) return [...cliWordLists(F, q + 1, c - 1, env, depth + 1), ...cliWordLists(F, c + 1, b, env, depth + 1)];
+  if (a === b && isId(a)) { const d = lookupBinding(F, T[a].v, a); if (d && d.kind === 'array' && d.start != null && T[d.start].m === d.end) return cliWordLists(F, d.start, d.end, env, depth + 1); return []; }
+  if (!(isP(a, '[') && T[a].m === b)) return [];
+  const els = splitArgs(a); // works on '[' too: same bracket matching
+  let lists = [[]];
+  for (const [ea, eb] of els) {
+    if (isP(ea, '...')) break;
+    const vals = evalStrings(F, ea, eb, env);
+    if (!vals || !vals.length || vals.some(v => v.includes('\u0001') || v.startsWith('-') || !/^[A-Za-z0-9][\w.:-]*$/.test(v))) break;
+    const next = []; for (const l of lists) for (const v of vals) next.push([...l, v]);
+    lists = next.slice(0, 16);
+  }
+  return lists.filter(l => l.length);
+}
+
 // ---------------------------------------------------------------- pass 1b/1c: builders, loops, synthetic handlers
 function paramNames(F, d) {
   const { T, isP, isId } = F.H; const out = [];
@@ -1129,19 +1319,27 @@ function paramNames(F, d) {
 }
 function computeBuildersAndGetters(F) {
   const { T, n, isP, isId } = F.H;
-  F.builders = new Map(); F.getters = new Set(); F.registrars = new Set(); F.fetchers = new Set(); F.cliRunners = new Set();
+  F.builders = new Map(); F.getters = new Map(); F.registrars = new Set(); F.fetchers = new Set(); F.cliRunners = new Set();
   const funcDefs = F.defs.filter(d => FUNCISH.has(d.kind));
   const containsTok = (d, pred) => { for (let k = d.bodyStart ?? d.start; k <= d.end; k++) if (pred(k)) return true; return false; };
   for (const d of funcDefs) {
     const params = paramNames(F, d); d.params = params;
     if (containsTok(d, k => isId(k, 'createElement') || isId(k, 'createElementNS'))) F.builders.set(d, { level: 1 });
-    if (params.length && containsTok(d, k => isId(k, 'getElementById') && isP(k + 1, '(') && isId(k + 2, params[0]) && isP(k + 3, ')'))) F.getters.add(d);
+    // getters: (id) => document.getElementById(id)  |  (sel) => document.querySelector(sel)
+    if (params.length && containsTok(d, k => isId(k, 'getElementById') && isP(k + 1, '(') && isId(k + 2, params[0]) && isP(k + 3, ')'))) F.getters.set(d, 'id');
+    else if (params.length && containsTok(d, k => isId(k, 'querySelector') && isP(k - 1, '.') && isP(k + 1, '(') && isId(k + 2, params[0]) && isP(k + 3, ')'))) F.getters.set(d, 'sel');
     if (params.length && containsTok(d, k => isId(k, 'ipcMain') && isP(k + 1, '.') && (isId(k + 2, 'handle') || isId(k + 2, 'on')) && isP(k + 3, '(') && isId(k + 4, params[0]))) F.registrars.add(d);
     if (params.length && containsTok(d, k => isId(k, 'fetch') && !isP(k - 1, '.') && isP(k + 1, '(') && isId(k + 2, params[0]))) F.fetchers.add(d);
   }
-  // level-2 builders: call a level-1 builder by bare name
-  const lvl1 = new Set([...F.builders.keys()].map(d => d.local));
-  for (const d of funcDefs) if (!F.builders.has(d) && containsTok(d, k => isId(k) && lvl1.has(T[k].v) && isP(k + 1, '(') && !isP(k - 1, '.'))) F.builders.set(d, { level: 2 });
+  // level-n builders: call a builder of a lower level by bare name (el -> button -> busyButton)
+  const byName = new Map();
+  for (let level = 2; level <= 5; level++) {
+    const known = new Set([...F.builders.keys()].map(d => d.local));
+    let added = false;
+    for (const d of funcDefs) if (!F.builders.has(d) && containsTok(d, k => isId(k) && known.has(T[k].v) && isP(k + 1, '(') && !isP(k - 1, '.'))) { F.builders.set(d, { level }); added = true; }
+    if (!added) break;
+  }
+  for (const d of F.builders.keys()) if (!byName.has(d.local)) byName.set(d.local, d);
   for (const [d, info] of F.builders) {
     info.handlerParams = new Map();
     const ps = d.params || [];
@@ -1153,29 +1351,113 @@ function computeBuildersAndGetters(F) {
       }
     }
   }
+  // a builder passing its own parameter (or an inline function that calls it) into another
+  // builder's handler slot takes that slot's event: busyButton(label, run) -> button(label, '', async () => { ... await run(); })
+  for (let round = 0; round < 4; round++) {
+    let changed = false;
+    for (const [d, info] of F.builders) {
+      const ps = d.params || [];
+      if (!ps.length) continue;
+      for (let k = d.bodyStart ?? d.start; k <= d.end; k++) {
+        if (!(isId(k) && isP(k + 1, '(') && !isP(k - 1, '.') && T[k + 1].m != null && byName.has(T[k].v))) continue;
+        const B = byName.get(T[k].v); if (B === d) continue;
+        const binfo = F.builders.get(B); if (!binfo.handlerParams.size) continue;
+        const args = F.H.splitArgs(k + 1);
+        for (const [pi, evt] of binfo.handlerParams) {
+          const arg = args[pi]; if (!arg) continue;
+          let p = -1;
+          if (arg[0] === arg[1] && isId(arg[0]) && ps.includes(T[arg[0]].v)) p = ps.indexOf(T[arg[0]].v);
+          else for (let j = arg[0]; j <= arg[1]; j++) if (isId(j) && !isP(j - 1, '.') && isP(j + 1, '(') && ps.includes(T[j].v)) { p = ps.indexOf(T[j].v); break; }
+          if (p >= 0 && !info.handlerParams.has(p)) { info.handlerParams.set(p, evt); changed = true; }
+        }
+      }
+    }
+    if (!changed) break;
+  }
 }
 
-// collection resolution for loops: returns [{key, desc}] or null
-function resolveCollection(F, a, b, i) {
+// collection resolution for loops. Each item is {key, desc, vals}: `key` is the string a
+// single loop variable takes (Object.entries/keys keys, string array elements), `desc` the
+// value (Object.entries value, Object.values value, array element), `vals` the positional
+// descs a destructuring pattern takes (`for (const [k, v] of Object.entries(X))`,
+// `for (const [id, key] of [['a', 'b'], ...])`). Returns null when the collection is unknown.
+// env: the loop variables already bound by enclosing loops (a collection such as
+// `spec.fields` depends on the outer `spec`).
+function resolveCollection(F, a, b, i, env = null) {
   const { T, isP, isId, pureChain } = F.H;
   if (isId(a, 'Object') && isP(a + 1, '.') && (isId(a + 2, 'entries') || isId(a + 2, 'keys') || isId(a + 2, 'values')) && isP(a + 3, '(') && T[a + 3].m === b) {
-    const inner = resolveObjectExpr(F, a + 4, b - 1, i);
+    const mode = T[a + 2].v;
+    const inner = resolveObjectExpr(F, a + 4, b - 1, i, env);
     if (!inner) return null;
-    if (inner.type === 'obj' && inner.def.entries) return inner.def.entries.map(e => ({ key: e.key, desc: e.desc, line: e.line, file: inner.def.file, keyIdx: e.keyIdx }));
+    if (inner.type === 'obj' && inner.def.entries) return inner.def.entries.map(e => {
+      const kd = { str: e.key, line: e.line, file: inner.def.file };
+      const vd = e.desc ? { ...e.desc, srcFile: inner.def.file, keyIdx: e.keyIdx } : null;
+      if (mode === 'entries') return { key: e.key, desc: vd, vals: [kd, vd], line: e.line, file: inner.def.file, keyIdx: e.keyIdx };
+      if (mode === 'keys') return { key: e.key, desc: kd, vals: null, line: e.line, file: inner.def.file };
+      return { key: vd && vd.str !== undefined ? vd.str : undefined, desc: vd, vals: arrayVals(vd), line: e.line, file: inner.def.file };
+    });
     return null;
   }
-  const t = resolveObjectExpr(F, a, b, i);
-  if (t && t.type === 'obj' && t.def.strings) return t.def.strings.map(s => ({ key: s.v, desc: { str: s.v }, line: s.line, file: t.def.file }));
+  const t = resolveObjectExpr(F, a, b, i, env);
+  if (t && t.type === 'obj' && t.def.kind === 'array') {
+    if (t.def.strings) return t.def.strings.map(s => ({ key: s.v, desc: { str: s.v, line: s.line, file: t.def.file }, vals: null, line: s.line, file: t.def.file }));
+    if (t.def.elements && t.def.elements.length) return t.def.elements.map(e => {
+      const d = e.desc ? { ...e.desc, srcFile: t.def.file } : null;
+      return { key: d && d.str !== undefined ? d.str : undefined, desc: d, vals: arrayVals(d), line: e.line, file: t.def.file };
+    });
+  }
   return null;
 }
-function resolveObjectExpr(F, a, b, i) {
+// the positional element descs of an array value (for destructuring loop variables)
+function arrayVals(desc) {
+  if (!desc) return null;
+  if (desc.items) return desc.items;
+  if (desc.def && desc.def.kind === 'array' && desc.def.elements) return desc.def.elements.map(e => (e.desc ? { ...e.desc, srcFile: desc.def.file } : null));
+  return null;
+}
+// desc of one inline expression token range (inline array elements are not parsed in pass 1)
+function inlineDesc(F, a, b) {
+  const { T, isP, isId, pureChain } = F.H;
+  if (a > b) return null;
+  if (a === b && T[a].t === 'str') return { str: T[a].v, line: T[a].line, file: F.rel };
+  if (F.defAt && F.defAt.has(a)) return { def: F.defAt.get(a) };
+  if (a === b && isId(a) && !KEYWORDS.has(T[a].v)) return { ref: T[a].v, idx: a, srcFile: F.rel };
+  const pc = pureChain(a, b); if (pc) return { chain: pc, idx: a, srcFile: F.rel };
+  if (isP(a, '[') && T[a].m === b) { const r = resolveObjectExpr(F, a, b, a); if (r && r.def.elements) return { items: r.def.elements.map(e => e.desc), def: r.def }; return null; }
+  if (isP(a, '{') && T[a].m === b) { const r = resolveObjectExpr(F, a, b, a); if (r) return { def: r.def }; return null; }
+  return { expr: [a, b], srcFile: F.rel };
+}
+function resolveObjectExpr(F, a, b, i, env = null) {
   const { T, isP, isId, pureChain } = F.H;
   if (isP(a, '[') && T[a].m === b) {
     const d = F.defs.find(x => x.kind === 'array' && x.start === a);
     if (d) return { type: 'obj', def: d };
-    // inline array literal (not parsed in pass 1): strings only
-    const strs = []; for (let k = a + 1; k < b; k++) { if (T[k].t === 'str') strs.push({ v: T[k].v, line: T[k].line, idx: k }); else if (!isP(k, ',')) return null; }
-    return { type: 'obj', def: { kind: 'array', file: F.rel, strings: strs, entries: null } };
+    // inline array literal (not parsed in pass 1): one desc per element
+    const strs = []; const elements = []; let allStr = true;
+    let s = a + 1;
+    for (let k = a + 1; k <= b; k++) {
+      const t = T[k];
+      if (k < b && ((t.t === 'p' && '([{'.includes(t.v)) || t.t === 'tplstart')) { if (t.m != null) k = t.m; continue; }
+      if (k === b || isP(k, ',')) {
+        if (k > s) {
+          if (isP(s, '...')) return null;
+          const desc = inlineDesc(F, s, k - 1);
+          elements.push({ desc, start: s, end: k - 1, line: T[s].line });
+          if (desc && desc.str !== undefined) strs.push({ v: desc.str, line: T[s].line, idx: s }); else allStr = false;
+        }
+        s = k + 1;
+      }
+    }
+    return { type: 'obj', def: { kind: 'array', file: F.rel, strings: allStr && strs.length ? strs : null, elements, entries: null, start: a } };
+  }
+  if (env) {
+    const pc = pureChain(a, b);
+    if (pc && env.has(pc[0])) {
+      let tgt = descToTarget(FILES.get(env.get(pc[0]).srcFile) || F, env.get(pc[0]));
+      for (let k = 1; tgt && k < pc.length; k++) tgt = memberOf(tgt, pc[k]);
+      if (tgt && tgt.type === 'obj') return tgt;
+      return null;
+    }
   }
   if (isP(a, '{') && T[a].m === b) {
     const d = F.defs.find(x => x.kind === 'object' && x.start === a); if (d) return { type: 'obj', def: d };
@@ -1192,21 +1474,35 @@ function resolveObjectExpr(F, a, b, i) {
   if (pc) { const t = resolveChain(F, pc, i); if (t && t.type === 'callresult' && t.def.retObj) return { type: 'obj', def: t.def.retObj }; return t; }
   return null;
 }
+// one loop-variable environment per collection item. pattern: the loop variables are
+// destructured (`[a, b]`), else vars[0] takes the item itself.
+function loopTuples(items, vars, pattern) {
+  return items.map(it => {
+    const m = new Map();
+    if (pattern) {
+      if (it.vals) vars.forEach((v, j) => { if (v && it.vals[j]) m.set(v, it.vals[j]); });
+    } else if (vars[0]) {
+      if (it.key !== undefined && (!it.desc || it.desc.str !== undefined || it.vals === null)) m.set(vars[0], { str: it.key, line: it.line, file: it.file });
+      else if (it.desc) m.set(vars[0], it.desc);
+    }
+    return m;
+  });
+}
 function computeLoops(F) {
   const { T, n, isP, isId, scanExprEnd } = F.H;
   for (let i = 0; i < n; i++) {
     // for (const [K, V] of Object.entries(X)) BODY   |   for (const K of X) BODY
     if (isId(i, 'for') && isP(i + 1, '(') && T[i + 1].m != null && (isId(i + 2, 'const') || isId(i + 2, 'let') || isId(i + 2, 'var'))) {
-      const close = T[i + 1].m; let k = i + 3; let vars = [];
-      if (isP(k, '[') && T[k].m != null) { for (let j = k + 1; j < T[k].m; j++) if (isId(j)) vars.push(T[j].v); else if (isP(j, '[') || isP(j, '{')) { vars.push(null); j = T[j].m; } k = T[k].m + 1; }
+      const close = T[i + 1].m; let k = i + 3; let vars = []; let pattern = false;
+      if (isP(k, '[') && T[k].m != null) { pattern = true; for (let j = k + 1; j < T[k].m; j++) if (isId(j)) vars.push(T[j].v); else if (isP(j, '[') || isP(j, '{')) { vars.push(null); j = T[j].m; } k = T[k].m + 1; }
       else if (isId(k)) { vars = [T[k].v]; k++; }
       else continue;
       if (!isId(k, 'of')) continue;
-      const items = resolveCollection(F, k + 1, close - 1, i);
-      if (!items) continue;
       let bs = close + 1; const be = isP(bs, '{') && T[bs].m != null ? T[bs].m : scanExprEnd(bs);
-      const tuples = items.map(it => { const m = new Map(); if (vars[0]) m.set(vars[0], { str: it.key, line: it.line, file: it.file }); if (vars[1] && it.desc) m.set(vars[1], { ...it.desc, srcFile: it.file, keyIdx: it.keyIdx }); return m; });
-      F.loops.push({ start: bs, end: be, tuples });
+      const items = resolveCollection(F, k + 1, close - 1, i);
+      // a collection that names an enclosing loop's variable (`spec.fields`) is resolved per outer item
+      if (!items) { if (isId(k + 1)) F.loops.push({ start: bs, end: be, tuples: null, vars, pattern, a: k + 1, b: close - 1, at: i }); continue; }
+      F.loops.push({ start: bs, end: be, tuples: loopTuples(items, vars, pattern), vars, pattern });
     }
     // X.map(P => ...) / forEach / flatMap
     if (isP(i, '.') && (isId(i + 1, 'map') || isId(i + 1, 'forEach') || isId(i + 1, 'flatMap')) && isP(i + 2, '(') && T[i + 2].m != null) {
@@ -1218,27 +1514,35 @@ function computeLoops(F) {
         const o = recvStart; if (isId(o - 1) && isP(o - 2, '.') && isId(o - 3, 'Object')) recvStart = o - 3; else continue;
       }
       const items = resolveCollection(F, recvStart, recvEnd, i);
-      if (!items) continue;
-      let k = open + 1; let vars = [];
+      let k = open + 1; let vars = []; let pattern = false;
       if (isId(k) && isP(k + 1, '=>')) { vars = [T[k].v]; k += 2; }
       else if (isP(k, '(') && T[k].m != null && isP(T[k].m + 1, '=>')) {
         const pc = T[k].m;
-        if (isP(k + 1, '[') && T[k + 1].m != null) { for (let j = k + 2; j < T[k + 1].m; j++) if (isId(j)) vars.push(T[j].v); else if (isP(j, '[') || isP(j, '{')) { vars.push(null); j = T[j].m; } }
+        if (isP(k + 1, '[') && T[k + 1].m != null) { pattern = true; for (let j = k + 2; j < T[k + 1].m; j++) if (isId(j)) vars.push(T[j].v); else if (isP(j, '[') || isP(j, '{')) { vars.push(null); j = T[j].m; } }
         else if (isId(k + 1)) vars = [T[k + 1].v];
         k = pc + 2;
       } else continue;
       const be = isP(k, '{') && T[k].m != null ? T[k].m : scanExprEnd(k);
-      const tuples = items.map(it => { const m = new Map(); if (vars[0]) m.set(vars[0], { str: it.key, line: it.line, file: it.file }); if (vars[1] && it.desc) m.set(vars[1], { ...it.desc, srcFile: it.file, keyIdx: it.keyIdx }); return m; });
-      F.loops.push({ start: k, end: be, tuples });
+      if (!items) { if (isId(recvStart)) F.loops.push({ start: k, end: be, tuples: null, vars, pattern, a: recvStart, b: recvEnd, at: i }); continue; }
+      F.loops.push({ start: k, end: be, tuples: loopTuples(items, vars, pattern), vars, pattern });
     }
   }
 }
+// The loop-variable environments at token i: the product of every enclosing loop's items.
+// A loop whose collection is unknown statically is resolved under each outer environment
+// (dependent loops such as `for (const f of spec.fields)` inside a loop over specs); if it
+// still cannot be resolved, its variables stay unbound.
 function tuplesAt(F, i) {
   let res = [new Map()];
   for (const L of F.loops) {
     if (L.start <= i && i <= L.end) {
       const next = [];
-      for (const a of res) for (const b of L.tuples) { const m = new Map(a); for (const [k, v] of b) m.set(k, v); next.push(m); if (next.length > 2000) break; }
+      for (const a of res) {
+        const tuples = L.tuples || (() => { const items = resolveCollection(F, L.a, L.b, L.at, a); return items ? loopTuples(items, L.vars, L.pattern) : [new Map()]; })();
+        if (!tuples.length) next.push(a);
+        for (const b of tuples) { const m = new Map(a); for (const [k, v] of b) m.set(k, v); next.push(m); if (next.length > 2000) break; }
+        if (next.length > 2000) break;
+      }
       res = next;
     }
   }
@@ -1249,6 +1553,17 @@ function evalStrings(F, a, b, env, depth = 0) {
   const { T, isP, isId } = F.H;
   if (a > b || depth > 6) return null;
   if (isP(a, '(') && T[a].m === b) return evalStrings(F, a + 1, b - 1, env, depth + 1);
+  // a member of a loop variable bound to an object: `t.id` while t walks MEMORY_TABS
+  if (env && a < b && isId(a) && env.has(T[a].v) && env.get(T[a].v).str === undefined) {
+    const pc = F.H.pureChain(a, b);
+    if (pc) {
+      const v = env.get(pc[0]);
+      let tgt = descToTarget(FILES.get(v.srcFile) || F, v);
+      for (let k = 1; tgt && k < pc.length; k++) tgt = memberOf(tgt, pc[k]);
+      if (tgt && tgt.type === 'str') return [tgt.v];
+      return null;
+    }
+  }
   // ternary at depth 0
   let q = -1, c = -1, plus = [];
   for (let k = a; k <= b; k++) {
@@ -1297,6 +1612,12 @@ function evalStrings(F, a, b, env, depth = 0) {
     if (t.t === 'id') {
       if (env && env.has(t.v) && env.get(t.v).str !== undefined) return [env.get(t.v).str];
       const cs = F.constStr.get(t.v); if (cs && cs.length === 1) return [cs[0].v];
+      // a template const declared earlier in the same function (`const id = \`home-${kind}\``)
+      if (F.site) {
+        const here = F.site[a];
+        const tc = (F.tplConst.get(t.v) || []).filter(x => x.nameIdx < a && F.site[x.nameIdx] === here && x.idx !== a);
+        if (tc.length) { const x = tc[tc.length - 1]; return evalStrings(F, x.idx, T[x.idx].m, env, depth + 1); }
+      }
       return null;
     }
     return null;
@@ -1379,6 +1700,7 @@ function computeSynthetic(F) {
         continue;
       }
       if (name === 'onEvent' && args[0]) { mk(inlineFnAt(args[0][0]), `on:${chainBack(i).segs.join('.')}`, { type: 'onEvent' }); continue; }
+      if (isMember && name === 'registerCommand' && args[1] && T[args[0][0]].t === 'str') { mk(inlineFnAt(args[1][0]), `cmd:${T[args[0][0]].v}`, { type: 'command' }); continue; }
       if (!isMember && name === 'useInput') { mk(inlineFnAt(args[0][0]), 'useInput', { type: 'useInput' }); continue; }
       if (!isMember && name === 'useKeybindings' && isP(args[0][0], '{')) {
         const o = args[0][0]; const end = T[o].m;
@@ -1493,9 +1815,32 @@ const slug = (s, max = 60) => clean(s).toLowerCase().normalize('NFKD').replace(/
 function surfaceOfFile(rel) {
   if (rel.startsWith('desktop/src/remote-page/')) return 'remote';
   if (rel.startsWith('tui/')) return 'tui';
+  if (rel.startsWith('internal/web/static/')) return 'web';
+  if (rel.startsWith('ide/')) return 'ide';
   return 'desktop';
 }
 function uiId(F, sel) { return `ui:${surfaceOfFile(F.rel)}#${sel}`; }
+// path templates a route regex literal matches: literal segments, `([^/]+)`-style groups as {},
+// alternation groups of words as one route each ({path, alt} with alt the last alternation word)
+function regexRoutes(src) {
+  const m = /^\/\^(.*)\$\/[a-z]*$/.exec(src); if (!m) return [];
+  const body = m[1]; let acc = [{ path: '', alt: '' }]; let i = 0;
+  while (i < body.length) {
+    const c = body[i];
+    if (c === '\\' && body[i + 1] === '/') { acc = acc.map(a => ({ ...a, path: a.path + '/' })); i += 2; continue; }
+    if (c === '(') {
+      const e = body.indexOf(')', i); if (e < 0) return [];
+      const g = body.slice(i + 1, e).replace(/^\?:/, ''); i = e + 1;
+      if (body[i] === '?' || body[i] === '*') return [];
+      if (/^[A-Za-z0-9_-]+(\|[A-Za-z0-9_-]+)+$/.test(g) || /^[A-Za-z0-9_-]+$/.test(g)) { const alts = g.split('|'); const nx = []; for (const a of acc) for (const w of alts) nx.push({ path: a.path + w, alt: w }); acc = nx; continue; }
+      if (/^(\[\^\/\]|\\w|\.|\[[^\]]+\])[+*]$/.test(g)) { acc = acc.map(a => ({ ...a, path: a.path + '{}' })); continue; }
+      return [];
+    }
+    if (/[A-Za-z0-9_.-]/.test(c)) { if (c === '.') return []; acc = acc.map(a => ({ ...a, path: a.path + c })); i++; continue; }
+    return [];
+  }
+  return acc.filter(a => a.path.startsWith('/'));
+}
 function selectorToUi(sel) {
   sel = String(sel).trim();
   let m = /^#([A-Za-z_][\w-]*)/.exec(sel); if (m) return m[1];
@@ -1541,17 +1886,30 @@ function extractFrontend(G, F) {
     if (pc) { const r = resolveChain(F, pc, a); if (r && r.type === 'def') return r.def; }
     return null;
   };
+  // the `id` prop of a builder call's options object (`{id: 'x'}` or shorthand `{id}`), or null
+  const builderIdProp = (args, env) => {
+    for (const [a, b] of args) if (isP(a, '{') && T[a].m === b) for (let k = a + 1; k < b; k++) {
+      if ((T[k].t === 'id' || T[k].t === 'str') && T[k].v === 'id' && (isP(k - 1, '{') || isP(k - 1, ','))) {
+        let v = null;
+        if (isP(k + 1, ':')) v = evalStrings(F, k + 2, scanExprEnd(k + 2), env);
+        else if (T[k].t === 'id' && (isP(k + 1, ',') || isP(k + 1, '}'))) v = evalStrings(F, k, k, env);
+        if (v && v.length === 1) return v[0].replace(/\u0001/g, '*');
+      }
+      const tk = T[k]; if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
+    }
+    return null;
+  };
   // element variable resolution: receiver -> ui selector
-  const uiOfCallAt = (open) => {
+  const uiOfCallAt = (open, env = null) => {
     const ci = open - 1; if (!isId(ci)) return null;
     const nm = T[ci].v; const args = splitArgs(open);
     const isMember = isP(ci - 1, '.') || isP(ci - 1, '?.');
     let getter = null;
     if (nm === 'getElementById') getter = 'id';
     else if (nm === 'querySelector' || nm === 'querySelectorAll' || nm === 'closest') getter = 'sel';
-    else if (!isMember) { const r = resolveRef(F, nm, ci); if (r && r.type === 'def' && FILES.get(r.def.file).getters.has(r.def)) getter = 'id'; }
+    else if (!isMember) { const r = resolveRef(F, nm, ci); if (r && r.type === 'def' && FILES.get(r.def.file).getters.has(r.def)) getter = FILES.get(r.def.file).getters.get(r.def); }
     if (getter && args[0]) {
-      const vals = evalStrings(F, args[0][0], args[0][1], null);
+      const vals = evalStrings(F, args[0][0], args[0][1], env);
       if (!vals || vals.length !== 1) return { dynamic: true };
       const v = vals[0].replace(/\u0001/g, '*');
       if (getter === 'id') return { sel: v };
@@ -1561,7 +1919,8 @@ function extractFrontend(G, F) {
     if (!isMember) {
       const r = resolveRef(F, nm, ci);
       if (r && r.type === 'def' && FILES.get(r.def.file).builders?.has(r.def)) {
-        for (const [a, b] of args) if (isP(a, '{') && T[a].m === b) for (let k = a + 1; k < b; k++) { if ((T[k].t === 'id' || T[k].t === 'str') && T[k].v === 'id' && isP(k + 1, ':') && (isP(k - 1, '{') || isP(k - 1, ','))) { const v = evalStrings(F, k + 2, scanExprEnd(k + 2), null); if (v && v.length === 1) return { sel: v[0].replace(/\u0001/g, '*') }; } const tk = T[k]; if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; } }
+        const idv = builderIdProp(args, env);
+        if (idv) return { sel: idv };
         return { builder: nm };
       }
       if (nm === 'createElement' || nm === 'createElementNS') return { created: true };
@@ -1569,21 +1928,100 @@ function extractFrontend(G, F) {
     if (nm === 'createElement') return { created: true };
     return null;
   };
-  const uiOfReceiver = (ch, i) => {
-    if (ch.recvClose != null) { const open = T[ch.recvClose].m; if (open != null && isP(open, '(')) return uiOfCallAt(open); return null; }
+  // the alias record of a (possibly dotted) name visible at i: declared before i, inside a
+  // function that encloses i (or at module level)
+  const aliasAt = (name, i) => {
+    const al = F.aliases.get(name); if (!al) return null;
+    let rec = null;
+    for (const r of al) {
+      if (r.idx > i) continue;
+      const s = F.site[r.idx]; if (s && !(s.start <= i && i <= s.end)) continue;
+      if (!rec || r.idx > rec.idx) rec = r;
+    }
+    return rec;
+  };
+  const uiOfReceiver = (ch, i, env = null, depth = 0) => {
+    if (ch.recvClose != null) { const open = T[ch.recvClose].m; if (open != null && isP(open, '(')) return uiOfCallAt(open, env); return null; }
     const segs = ch.segs.slice(0, -1);
     if (segs.length === 1) {
       const v = segs[0];
       if (v === 'document' || v === 'window') return { sel: v };
-      const al = F.aliases.get(v);
-      if (al) { let rec = null; for (const r of al) if (r.idx <= i && (!rec || r.idx > rec.idx)) rec = r; rec ||= al[0]; if (rec.type === 'call' && rec.open != null) { const u = uiOfCallAt(rec.open); if (u) return u.sel ? u : { ...u, dyn: v }; } }
+      // a loop variable: the element the current item names (`for (const [select] of [[s.pickMode], ...])`)
+      if (env && env.has(v) && depth < 3) {
+        const e = env.get(v);
+        if (e.chain && FILES.get(e.srcFile) === F) return uiOfReceiver({ segs: [...e.chain, '_'] }, e.idx, null, depth + 1);
+        if (e.ref && FILES.get(e.srcFile) === F) return uiOfReceiver({ segs: [e.ref, '_'] }, e.idx, null, depth + 1);
+        if (e.expr && FILES.get(e.srcFile) === F) { const [a, b] = e.expr; let c = a; while (c < b && (isId(c) || isP(c, '.'))) c++; if (isP(c, '(') && T[c].m === b) { const u = uiOfCallAt(c, null); if (u) return u.sel ? u : { ...u, dyn: v }; } }
+        return { dyn: v };
+      }
+      const rec = aliasAt(v, i);
+      if (rec && rec.type === 'call' && rec.open != null) { const u = uiOfCallAt(rec.open, env); if (u) return u.sel ? u : { ...u, dyn: v }; }
       return { dyn: v };
     }
     if (segs.length === 2 && (segs[0] === 'document' && (segs[1] === 'body' || segs[1] === 'documentElement'))) return { sel: 'document' };
+    if (segs.length >= 2) {
+      // s.pickMode = el('select', {...}) recorded under the dotted name
+      const rec = aliasAt(segs.join('.'), i);
+      if (rec && rec.type === 'call' && rec.open != null) { const u = uiOfCallAt(rec.open, env); if (u && u.sel) return u; }
+      // els.cancelBtn where const els = {cancelBtn: $('#cancel-btn'), ...}
+      if (segs.length === 2) {
+        const r = resolveRef(F, segs[0], i);
+        if (r && r.type === 'obj' && r.def.file === F.rel && r.def.entries) {
+          const e = r.def.entries.find(x => x.key === segs[1]);
+          if (e && e.valueStart != null && e.valueEnd != null) { let c = e.valueStart; while (c < e.valueEnd && (isId(c) || isP(c, '.'))) c++; if (isP(c, '(') && T[c].m === e.valueEnd) { const u = uiOfCallAt(c, null); if (u && u.sel) return u; } }
+        }
+      }
+    }
     if (segs.length) return { dyn: segs.join('.') };
     return null;
   };
   const dynUi = (i, label) => `dyn:${path.posix.basename(rel)}:${siteOf(F, i).qual}/${label}`;
+  const PICK = new Set(['find', 'findLast', 'at']);
+  const elementMembers = (ch, segs, i, name) => {
+    let arr = null, pick = null;
+    const arrayAt = (chainSegs, at) => { if (!chainSegs.length) return null; const t = resolveChain(F, chainSegs, at); return t && t.type === 'obj' && t.def.kind === 'array' && t.def.elements ? t.def : null; };
+    if (ch.recvClose != null) {
+      const o = T[ch.recvClose].m;
+      if (isP(ch.recvClose, ')') && o != null && isId(o - 1) && PICK.has(T[o - 1].v) && isP(o - 2, '.')) { const c2 = chainBack(o - 1); if (!c2.dynamic) { arr = arrayAt(c2.segs.slice(0, -1), o - 1); pick = o; } }
+      else if (isP(ch.recvClose, ']') && o != null && isId(o - 1)) { const c2 = chainBack(o - 1); if (!c2.dynamic) arr = arrayAt(c2.segs, o - 1); }
+    } else if (segs.length === 2) {
+      const rec = aliasAt(segs[0], i);
+      if (rec && rec.type === 'call' && PICK.has(rec.chain[rec.chain.length - 1])) { arr = arrayAt(rec.chain.slice(0, -1), rec.idx); pick = rec.open; }
+    }
+    if (!arr) return [];
+    // find(t => t.id === V): when V evaluates (loop items included), only the elements whose key matches
+    let want = null;
+    if (pick != null && T[pick].m != null) {
+      const a0 = splitArgs(pick)[0];
+      if (a0 && isId(a0[0]) && isP(a0[0] + 1, '=>') && isId(a0[0] + 2, T[a0[0]].v) && isP(a0[0] + 3, '.') && isId(a0[0] + 4) && (isP(a0[0] + 5, '===') || isP(a0[0] + 5, '=='))) {
+        const key = T[a0[0] + 4].v; const vals = new Set(); let ok = true;
+        for (const env of tuplesAt(F, pick)) { const vs = evalStrings(F, a0[0] + 6, a0[1], env); if (!vs || vs.some(v => v.includes('\u0001'))) { ok = false; break; } vs.forEach(v => vals.add(v)); }
+        if (ok && vals.size) want = { key, vals };
+      }
+    }
+    const out = [];
+    for (const e of arr.elements) {
+      const o = e.desc?.def; if (!o || o.kind !== 'object') continue;
+      if (want) { const ke = o.entries?.find(x => x.key === want.key); if (!ke || ke.desc?.str === undefined || !want.vals.has(ke.desc.str)) continue; }
+      const m = memberOf({ type: 'obj', def: o }, name);
+      if (m && m.type === 'def' && !out.includes(m.def)) out.push(m.def);
+    }
+    return out;
+  };
+  // functions an inline handler reaches through loop variables bound to them
+  // (`() => run()` while run walks the values of an id -> handler map)
+  const loopDefsIn = (h, env) => {
+    const out = [];
+    if (!h || !env || !env.size || FILES.get(h.file) !== F) return out;
+    for (let k = h.bodyStart ?? h.start; k <= h.end; k++) {
+      if (!isId(k) || isP(k - 1, '.') || isP(k - 1, '?.') || !env.has(T[k].v)) continue;
+      const v = env.get(T[k].v); let d = null;
+      if (v.def && FUNCISH.has(v.def.kind)) d = v.def;
+      else if (v.ref) { const SF = FILES.get(v.srcFile) || F; const r = resolveRef(SF, v.ref, v.keyIdx ?? v.idx ?? SF.toks.length - 1); if (r && r.type === 'def') d = r.def; }
+      if (d && !out.includes(d)) out.push(d);
+    }
+    return out;
+  };
   const bindKeys = (uiSel, handler, mode) => {
     // scan if-conditions in the handler for key combos
     if (!handler || !FUNCISH.has(handler.kind)) return;
@@ -1663,6 +2101,11 @@ function extractFrontend(G, F) {
     cfgWrite(ws.join('.'), k, tokText(v, scanExprEnd(v)));
     return true;
   };
+  const forwardEdge = (kind, v, k) => {
+    if (v.includes('\u0001')) return;
+    if (kind === 'rpc' && (RPC_RE.test(v) || /^[a-z][\w.\-]*$/.test(v))) { G.node(`rpc:${v}`, 'rpc', v, rel, line(k)); G.edge(siteNode(k), `rpc:${v}`, 'invokes', rel, line(k)); }
+    if (kind === 'tool' && /^[a-z][a-z0-9_]*$/.test(v)) { G.node(`tool:${v}`, 'tool', v, rel, line(k)); G.edge(siteNode(k), `tool:${v}`, 'invokes', rel, line(k)); }
+  };
   let invokesConfigUpdate = false;
   const isCliRunnerDef = d => d && (d.local === 'runOverkill' || d.local === 'runCli' || FILES.get(d.file).cliRunners.has(d));
 
@@ -1671,6 +2114,30 @@ function extractFrontend(G, F) {
 
   // ---- HTTP routes of local servers (desktop remote/trigger servers)
   const hasServer = F.toks.some((t, k) => t.t === 'id' && t.v === 'createServer');
+  // regex routes: /^\/api\/sessions\/([^/]+)\/(events|send)$/.exec(p) -> /api/sessions/{}/events, ...
+  // The method of each alternative comes from `<x> === 'events' && method === 'GET'` in the same
+  // function, else from a `method !== 'POST'` guard there, else ANY.
+  if (hasServer) for (let i = 0; i < n; i++) {
+    if (T[i].t !== 're' || !(isP(i + 1, '.') && (isId(i + 2, 'exec') || isId(i + 2, 'test')) && isP(i + 3, '('))) continue;
+    const arg = splitArgs(i + 3)[0]; const pc = arg ? pureChain(arg[0], arg[1]) : null;
+    if (!pc || !['p', 'pathname', 'path', 'url', 'route'].includes(pc[pc.length - 1])) continue;
+    const routes = regexRoutes(T[i].v); if (!routes.length) continue;
+    const fn = siteOf(F, i); const fa = fn.bodyStart ?? fn.start, fb = fn.end;
+    let guard = null;
+    for (let k = i; k <= fb; k++) if (isId(k, 'method') && isP(k + 1, '!==') && T[k + 2]?.t === 'str') { guard = T[k + 2].v; break; }
+    for (const r of routes) {
+      let method = null;
+      for (let k = fa; k <= fb && !method; k++) {
+        if (!(T[k].t === 'str' && T[k].v === r.alt && r.alt && (isP(k - 1, '===') || isP(k + 1, '===')))) continue;
+        let a = k; while (a > fa && !(isP(a, '(') && T[a].m > k)) a--;
+        for (let j = a; j <= (T[a].m ?? k); j++) if (isId(j, 'method') && isP(j + 1, '===') && T[j + 2]?.t === 'str') { method = T[j + 2].v; break; }
+      }
+      method ||= guard || 'ANY';
+      const hid = `http:${method} ${r.path}`;
+      G.node(hid, 'http', `${method} ${r.path}`, rel, line(i), { server: 'desktop-local' });
+      G.edge(hid, siteNode(i), 'registers', rel, line(i));
+    }
+  }
 
   for (let i = 0; i < n; i++) {
     if (F.inType[i]) continue;
@@ -1740,7 +2207,8 @@ function extractFrontend(G, F) {
       }
       continue;
     }
-    if (t.t !== 'id' || KEYWORDS.has(t.v)) continue;
+    // keywords are names too after a dot (backend.get('/api/goal'), map.delete(k))
+    if (t.t !== 'id' || (KEYWORDS.has(t.v) && !isP(i - 1, '.') && !isP(i - 1, '?.'))) continue;
     if (F.declNames.has(i)) continue;
     const isMember = isP(i - 1, '.') || isP(i - 1, '?.');
     const open = callOpenAfter(i);
@@ -1776,6 +2244,18 @@ function extractFrontend(G, F) {
       // bare reference
       if (isP(i + 1, ':') && (isP(i - 1, '{') || isP(i - 1, ','))) {
         // object key (not shorthand). Skip unless value-less (shorthand handled below)
+        // {command: <overkill executable>, args: ['claude', 'mcp']}: a process spec (MCP server entries)
+        if (name === 'args') {
+          let o = i - 1; while (o > 0 && !(isP(o, '{') && T[o].m > i)) { const tk = T[o]; if (tk.t === 'p' && (tk.v === '}' || tk.v === ')' || tk.v === ']') && tk.m != null) o = tk.m; o--; }
+          if (isP(o, '{')) {
+            let exe = false;
+            for (let k = o + 1; k < T[o].m; k++) {
+              if (isId(k, 'command') && isP(k + 1, ':') && (isP(k - 1, '{') || isP(k - 1, ','))) { const e = scanExprEnd(k + 2); const pc = pureChain(k + 2, e); if (pc && EXE_RE.test(pc[pc.length - 1])) exe = true; }
+              const tk = T[k]; if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
+            }
+            if (exe) for (const env of tuplesAt(F, i)) for (const words of cliWordLists(F, i + 2, scanExprEnd(i + 2), env)) { const cid = `cli:overkill ${words.join(' ')}`; G.node(cid, 'cli', `overkill ${words.join(' ')}`, rel, line(i)); G.edge(siteNode(i), cid, 'launches', rel, line(i)); }
+          }
+        }
         continue;
       }
       if (isP(i - 1, '...') || isId(i - 1, 'function') || isId(i - 1, 'class')) { if (!isP(i - 1, '...')) continue; }
@@ -1867,18 +2347,37 @@ function extractFrontend(G, F) {
       }
       handled = true;
     } else if (isMember && name === 'call' && args[0] && T[args[0][0]].t === 'str' && RPC_RE.test(T[args[0][0]].v)) STATS.nonBackendRpcLike++;
+    // ---- forwarders: a function that passes its parameter on as an RPC method or agent tool name
+    // (useSessionStatus(backend, id, 'tests.results'), memCall('tag_list', ...)) and direct tool calls
+    {
+      const cd = calleeDefAt(F, i, ch);
+      const fws = cd ? FILES.get(cd.file).forwarders?.get(cd) : null;
+      if (fws) for (const fw of fws) if (args[fw.index]) for (const env of tuplesAt(F, i)) for (const v of evalStrings(F, args[fw.index][0], args[fw.index][1], env) || []) forwardEdge(fw.kind, v, i);
+      const tn = toolCallName(F, i, ch, args);
+      if (tn && tn.lit) for (const env of tuplesAt(F, i)) for (const v of evalStrings(F, tn.a, tn.b, env) || []) forwardEdge('tool', v, i);
+    }
     if (isMember && name === 'set' && recv === 'searchParams' && args[0] && T[args[0][0]].t === 'str' && T[args[0][0]].v === 'method' && args[1] && T[args[1][0]].t === 'str' && RPC_RE.test(T[args[1][0]].v)) {
       const m = T[args[1][0]].v; G.node(`rpc:${m}`, 'rpc', m, rel, line(i), { transport: 'stream' }); G.edge(siteNode(i), `rpc:${m}`, 'invokes', rel, line(i)); handled = true;
     }
     // ---- HTTP
     const httpEdge = (method, p, k) => {
+      if (surface === 'web') {
+        // pages served by the Go web server call that server's method-less ServeMux routes; a dynamic
+        // segment goes to the subtree route (`/api/sessions/${id}` -> `/api/sessions/`)
+        p = p.replace(/[?#].*$/, '');
+        const u = p.indexOf('\u0001'); if (u >= 0) p = p.slice(0, p.lastIndexOf('/', u) + 1);
+        method = 'ANY';
+      }
       p = p.replace(/\u0001/g, '{}').replace(/[?#].*$/, '');
       if (!p.startsWith('/')) return;
       const hid = `http:${method} ${p}`; G.node(hid, 'http', `${method} ${p}`, rel, line(k)); G.edge(siteNode(k), hid, 'invokes', rel, line(k));
     };
     const methodFromOpts = (r, def) => { if (!r) return def; const [a, b] = r; for (let k = a; k <= b; k++) if ((isId(k, 'method') || T[k].t === 'str' && T[k].v === 'method') && isP(k + 1, ':') && T[k + 2]?.t === 'str') return T[k + 2].v.toUpperCase(); return def; };
     if (isMember && /^(get|post|put|delete|patch)$/.test(name) && args[0] && T[args[0][0]].t === 'str' && T[args[0][0]].v.startsWith('/') && recv && /backend$|client$/i.test(recv)) { httpEdge(name.toUpperCase(), T[args[0][0]].v, i); handled = true; }
-    if (!isMember && bareDef && F.fetchers.has(bareDef) && args[0]) { const vs = evalStrings(F, args[0][0], args[0][1], null) || []; for (const v of vs) httpEdge(methodFromOpts(args[1], 'GET'), v, i); handled = true; }
+    {
+      const fd = bareDef || (isMember ? calleeDefAt(F, i, ch) : null);
+      if (fd && FILES.get(fd.file).fetchers.has(fd) && args[0]) { const vs = evalStrings(F, args[0][0], args[0][1], null) || []; for (const v of vs) httpEdge(methodFromOpts(args[1], 'GET'), v, i); handled = true; }
+    }
     if ((name === 'fetch' || name === 'loadURL') && args[0] && T[args[0][0]].t === 'tplstart') {
       const tpl = T[args[0][0]].tpl; const [es, ee] = tpl.exprs[0] || [];
       if (tpl.quasis[0] === '' && es != null && /address|origin|base/i.test(tokText(es, ee - 1)) && tpl.quasis[1]?.startsWith('/')) {
@@ -1895,33 +2394,46 @@ function extractFrontend(G, F) {
     {
       let runner = null;
       if (!isMember) { const r = resolveRef(F, name, i); if (r && r.type === 'def' && isCliRunnerDef(r.def)) runner = r.def; else if (name === 'runOverkill' || name === 'runCli') runner = { local: name }; }
-      if (runner) {
-        for (const [a, b] of args) {
-          if (!(isP(a, '[') && T[a].m === b)) continue;
-          const words = [];
-          for (let k = a + 1; k < b; k++) { if (T[k].t === 'str' && !T[k].v.startsWith('-') && (isP(k + 1, ',') || k + 1 === b)) { words.push(T[k].v); k++; continue; } break; }
-          if (words.length) { const cid = `cli:overkill ${words.join(' ')}`; G.node(cid, 'cli', `overkill ${words.join(' ')}`, rel, line(i)); G.edge(siteNode(i), cid, 'invokes', rel, line(i)); }
-          break;
-        }
-      }
+      else if (!ch.dynamic) { const r = resolveChain(F, segs, i); if (r && r.type === 'def' && isCliRunnerDef(r.def)) runner = r.def; }
+      let lists = [];
+      const la = launchArgs(F, i);
+      if (la) for (const env of tuplesAt(F, i)) lists.push(...cliWordLists(F, la.args[0], la.args[1], env));
+      else if (runner) for (const [a, b] of args) { for (const env of tuplesAt(F, i)) lists.push(...cliWordLists(F, a, b, env)); if (lists.length) break; }
+      for (const words of lists) { const cid = `cli:overkill ${words.join(' ')}`; G.node(cid, 'cli', `overkill ${words.join(' ')}`, rel, line(i)); G.edge(siteNode(i), cid, la && la.long ? 'launches' : 'invokes', rel, line(i)); }
     }
     // ---- DOM lookups
     {
       const u = uiOfCallAt(open);
-      if (u && u.sel && (name === 'getElementById' || name === 'querySelector' || name === 'querySelectorAll' || name === 'closest' || (!isMember && bareDef && F.getters.has(bareDef)))) {
+      const lookup = name === 'getElementById' || name === 'querySelector' || name === 'querySelectorAll' || name === 'closest' || (!isMember && bareDef && F.getters.has(bareDef));
+      if (u && u.sel && lookup) {
         uiNode(u.sel, i); G.edge(siteNode(i), uiId(F, u.sel), 'renders', rel, line(i)); handled = true;
-      } else if (u && u.dynamic && (name === 'getElementById' || name === 'querySelector' || name === 'querySelectorAll' || (!isMember && bareDef && F.getters.has(bareDef)))) { STATS.uiDynamicSelectors++; handled = true; }
+      } else if (u && u.dynamic && lookup && name !== 'closest') { STATS.uiDynamicSelectors++; handled = true; }
+      // a lookup inside a loop also names each item's element: $(`team-tab-${name}`) over ['tasks', ...]
+      if (lookup && u && (u.sel || u.dynamic)) {
+        const envs = tuplesAt(F, i);
+        if (envs.length > 1 || envs[0].size) for (const env of envs) { const ue = uiOfCallAt(open, env); if (ue && ue.sel && ue.sel !== u.sel && !ue.sel.includes('*')) { uiNode(ue.sel, i); G.edge(siteNode(i), uiId(F, ue.sel), 'renders', rel, line(i)); } }
+      }
     }
     // ---- addEventListener / emitter
     if (isMember && name === 'addEventListener' && args[1]) {
       const evt = T[args[0][0]].t === 'str' ? T[args[0][0]].v : 'event';
+      const envs = tuplesAt(F, i);
       const u = uiOfReceiver(ch, i);
-      const h = handlerTarget(args[1][0], args[1][1], tuplesAt(F, i)[0]);
+      const h = handlerTarget(args[1][0], args[1][1], envs[0]);
       let sel = u?.sel;
       if (!sel) sel = dynUi(i, u?.dyn || (u?.builder ? `${u.builder}` : 'el'));
       uiNode(sel, i, u?.sel ? undefined : { dynamic: true });
       if (!u?.sel || u.created) G.edge(siteNode(i), uiId(F, sel), 'renders', rel, line(i));
       if (h) { G.edge(uiId(F, sel), nodeFor(h), 'binds', rel, line(i)); if (evt === 'keydown' || evt === 'keyup' || evt === 'keypress') bindKeys(sel, h, 'dom'); }
+      // inside loops: the element each item names, bound to the item's handler (SIDE_ACTIONS-style id -> handler maps)
+      if (envs.length > 1 || envs[0].size) for (const env of envs) {
+        const ue = uiOfReceiver(ch, i, env);
+        if (!ue?.sel || ue.sel === sel) continue;
+        uiNode(ue.sel, i);
+        G.edge(siteNode(i), uiId(F, ue.sel), 'renders', rel, line(i));
+        const he = handlerTarget(args[1][0], args[1][1], env);
+        for (const hd of [he, ...loopDefsIn(he, env)]) if (hd) { G.edge(uiId(F, ue.sel), nodeFor(hd), 'binds', rel, line(i)); if (evt === 'keydown' || evt === 'keyup' || evt === 'keypress') bindKeys(ue.sel, hd, 'dom'); }
+      }
       handled = true;
     }
     if (isMember && (name === 'on' || name === 'once' || name === 'addListener' || name === 'removeListener') && recv !== 'ipcRenderer' && recv !== 'ipcMain' && args[0] && T[args[0][0]].t === 'str' && name !== 'removeListener') {
@@ -1932,6 +2444,30 @@ function extractFrontend(G, F) {
     }
     if (isMember && name === 'emit' && args[0] && T[args[0][0]].t === 'str') { const ev = T[args[0][0]].v; G.node(`event:${ev}`, 'event', ev, rel, line(i), { via: ['emitter.emit'] }); G.edge(siteNode(i), `event:${ev}`, 'emits', rel, line(i)); emitEventPayloads(args.slice(1), i); }
     if (/^(emit|send|post|dispatch|broadcast|notify|publish|enqueue|forward|deliver|fire|onEvent|callback|cb|reply|respond)/i.test(name)) emitEventPayloads(args, i);
+    // emitter.listeners('fire')[0](view) / rawListeners('x'): calling the registered listeners is emitting
+    if (isMember && (name === 'listeners' || name === 'rawListeners') && args[0] && T[args[0][0]].t === 'str' && args[0][0] === args[0][1]) { const ev = T[args[0][0]].v; G.node(`event:${ev}`, 'event', ev, rel, line(i), { via: ['emitter.listeners'] }); G.edge(siteNode(i), `event:${ev}`, 'emits', rel, line(i)); }
+    // editor command registration (VS Code: vscode.commands.registerCommand('overkill.connect', fn)):
+    // a command-palette entry is a UI element bound to its handler
+    if (isMember && name === 'registerCommand' && segs.includes('commands') && args[1] && T[args[0][0]].t === 'str') {
+      const sel = `command:${T[args[0][0]].v}`; const h = handlerTarget(args[1][0], args[1][1], null);
+      uiNode(sel, i, { uiKind: 'command', declared: true }); G.edge(siteNode(i), uiId(F, sel), 'renders', rel, line(i));
+      if (h) G.edge(uiId(F, sel), nodeFor(h), 'binds', rel, line(i));
+    }
+    // TYPES.includes(event.type) with TYPES a list of strings: listens to each
+    if (isMember && name === 'includes' && args.length === 1 && !ch.dynamic && segs.length >= 2) {
+      const pc = pureChain(args[0][0], args[0][1]);
+      if (pc && pc.length >= 2 && pc[pc.length - 1] === 'type' && EVENT_RECV.has(pc[pc.length - 2])) {
+        const t2 = resolveChain(F, segs.slice(0, -1), i);
+        if (t2 && t2.type === 'obj' && t2.def.kind === 'array' && t2.def.strings) for (const s of t2.def.strings) { G.node(`event:${s.v}`, 'event', s.v, rel, line(i), { via: [`${segs.slice(0, -1).join('.')}.includes`] }); G.edge(siteNode(i), `event:${s.v}`, 'listens', rel, line(i)); }
+      }
+    }
+    // configSet({key: 'sync.backend', value}) / setConfig / configUpdate: a literal dotted key is a config write
+    if (/^(config(Set|Update|Patch|Write)|setConfig)$/.test(name) && args[0] && isP(args[0][0], '{') && T[args[0][0]].m === args[0][1]) {
+      for (let k = args[0][0] + 1; k < args[0][1]; k++) {
+        if (isId(k, 'key') && isP(k + 1, ':') && (isP(k - 1, '{') || isP(k - 1, ',')) && T[k + 2]?.t === 'str' && F.H.endsExprAt(k + 3) && CFG_RE.test(T[k + 2].v)) cfgWrite(T[k + 2].v, k, null);
+        const tk = T[k]; if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
+      }
+    }
     // ---- builder calls: ui creation + bindings
     if (!isMember) {
       const r = bareDef || (resolveRef(F, name, i)?.def);
@@ -1951,6 +2487,7 @@ function extractFrontend(G, F) {
             if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
           }
         }
+        idSel ||= builderIdProp(args, null);
         const dataKey = Object.keys(props).find(k => k.startsWith('data-'));
         const sel = idSel || (dataKey ? `[${dataKey}=${props[dataKey]}]` : null);
         // handlers
@@ -1967,11 +2504,22 @@ function extractFrontend(G, F) {
             if ((tk.t === 'p' && '([{'.includes(tk.v)) || tk.t === 'tplstart') { if (tk.m != null) k = tk.m; }
           }
         }
-        if (sel || hs.length) {
-          const s = sel || dynUi(i, `${name}${label ? ':' + label : ''}`);
-          uiNode(s, i, { created: true, dynamic: sel ? undefined : true, label: label || undefined, ...props });
+        // an element with neither id, data-* attribute nor handler is still named by its aria-label
+        const ariaSel = !sel && !hs.length && props['aria-label'] && !props['aria-label'].includes('*') ? `[aria-label=${props['aria-label']}]` : null;
+        if (sel || hs.length || ariaSel) {
+          const s = sel || ariaSel || dynUi(i, `${name}${label ? ':' + label : ''}`);
+          uiNode(s, i, { created: true, dynamic: sel || ariaSel ? undefined : true, label: label || undefined, ...props });
           G.edge(siteNode(i), uiId(F, s), 'renders', rel, line(i));
           for (const [h, evt] of hs) { G.edge(uiId(F, s), nodeFor(h), 'binds', rel, line(i)); if (evt === 'keydown') bindKeys(s, h, 'dom'); }
+          // inside loops: each item's own id (`mem-tab-${t.id}` while t walks MEMORY_TABS)
+          const envs = tuplesAt(F, i);
+          if (idSel && (envs.length > 1 || envs[0].size)) for (const env of envs) {
+            const se = builderIdProp(args, env);
+            if (!se || se === idSel || se.includes('*')) continue;
+            uiNode(se, i, { created: true, label: label || undefined, ...props, instanceOf: [uiId(F, idSel)] });
+            G.edge(siteNode(i), uiId(F, se), 'renders', rel, line(i));
+            for (const [pi, evt] of info.handlerParams || []) if (args[pi]) { const h = handlerTarget(args[pi][0], args[pi][1], env); for (const hd of [h, ...loopDefsIn(h, env)]) if (hd) { G.edge(uiId(F, se), nodeFor(hd), 'binds', rel, line(i)); if (evt === 'keydown') bindKeys(se, hd, 'dom'); } }
+          }
         }
       }
     }
@@ -2015,6 +2563,12 @@ function extractFrontend(G, F) {
       continue;
     }
     if (r && r.type === 'external') { STATS.externalCalls++; continue; }
+    // a method of an element picked from a table of objects: TABS.find(t => ...).render(pane),
+    // const tab = TABS.find(...); tab.render(pane), TABS[i].render() -> every element's method
+    if (isMember && !r) {
+      const ms = elementMembers(ch, segs, i, name);
+      if (ms.length) { STATS.resolvedCalls++; for (const d of ms) G.edge(siteNode(i), nodeFor(d), 'uses', rel, line(i)); continue; }
+    }
     if (handled) { STATS.resolvedCalls++; continue; }
     if (!isMember) {
       if (F.imports.has(name)) { STATS.externalCalls++; continue; }
@@ -2039,6 +2593,64 @@ function extractFrontend(G, F) {
   }
 }
 
+// Data-driven TOML writers: lines pushed one by one into an array (`lines.push(`[gateways.${name}]`)`,
+// `lines.push(`${f.key} = ${v}`)`) inside loops over a table (CHANNELS and each spec's fields).
+// Every pushed string is evaluated under each loop environment; a `key = value` line belongs to the
+// nearest header pushed before it into the same array, evaluated under the same environment. An
+// environment is skipped when an earlier `if (item.prop) { ... continue; }` in the loop body would
+// skip it (fields written to a sub-table instead).
+function extractTomlPushes(G, F) {
+  const { T, n, isP, isId, splitArgs, pureChain } = F.H;
+  const HEADER = /^\[([A-Za-z0-9_.-]+)\]$/, KV = /^([A-Za-z0-9_-]+) = /;
+  const groups = new Map();
+  for (let i = 0; i < n; i++) {
+    if (!(isId(i) && isP(i + 1, '.') && isId(i + 2, 'push') && isP(i + 3, '(') && !isP(i - 1, '.') && !isP(i - 1, '?.'))) continue;
+    const key = `${siteOf(F, i).id}\u0000${T[i].v}`;
+    for (const [a, b] of splitArgs(i + 3)) if (T[a].t === 'str' || (T[a].t === 'tplstart' && T[a].m === b)) { if (!groups.has(key)) groups.set(key, []); groups.get(key).push([a, b]); }
+  }
+  const guarded = (p, env) => {
+    let L = null; for (const x of F.loops) if (x.start <= p && p <= x.end && (!L || x.start > L.start)) L = x;
+    if (!L) return false;
+    for (let k = L.start + 1; k < p; k++) {
+      const t = T[k];
+      if (isId(k, 'if') && isP(k + 1, '(') && T[k + 1].m != null && isP(T[k + 1].m + 1, '{') && T[T[k + 1].m + 1].m != null) {
+        const c0 = k + 2, c1 = T[k + 1].m - 1, bo = T[k + 1].m + 1, bc = T[bo].m;
+        if (bc < p) {
+          let cont = false; for (let j = bo + 1; j < bc; j++) { if (isId(j, 'continue')) { cont = true; break; } const tj = T[j]; if ((tj.t === 'p' && '([{'.includes(tj.v)) || tj.t === 'tplstart') { if (tj.m != null) j = tj.m; } }
+          const neg = isP(c0, '!'); const pc = pureChain(neg ? c0 + 1 : c0, c1);
+          if (cont && pc && pc.length >= 2 && env.has(pc[0])) {
+            const v = env.get(pc[0]); let tg = descToTarget(FILES.get(v.srcFile) || F, v);
+            for (let q = 1; tg && q < pc.length; q++) tg = memberOf(tg, pc[q]);
+            const truthy = !!tg && !(tg.type === 'str' && tg.v === '');
+            if (truthy !== neg) return true;
+          }
+        }
+        k = bc; continue;
+      }
+      if ((t.t === 'p' && '([{'.includes(t.v)) || t.t === 'tplstart') { if (t.m != null) k = t.m; }
+    }
+    return false;
+  };
+  for (const items of groups.values()) {
+    const heads = items.filter(([a, b]) => (T[a].t === 'tplstart' ? T[a].tpl.quasis[0] : T[a].v).startsWith('['));
+    if (!heads.length) continue;
+    for (const [a, b] of items) {
+      if (heads.some(h => h[0] === a)) continue;
+      const head = heads.filter(h => h[0] < a).pop(); if (!head) continue;
+      for (const env of tuplesAt(F, a)) {
+        if (guarded(a, env)) continue;
+        const kv = evalStrings(F, a, b, env); const hv = evalStrings(F, head[0], head[1], env);
+        if (!kv || !hv || kv.length !== 1 || hv.length !== 1) continue;
+        const hm = HEADER.exec(hv[0]); const km = KV.exec(kv[0]);
+        if (!hm || !km || hv[0].includes('\u0001') || km[1].includes('\u0001')) continue;
+        const key = `${hm[1]}.${km[1]}`;
+        G.node(`cfg:${key}`, 'cfg', key, F.rel, T[a].line, { writtenAs: ['toml'] });
+        G.edge(siteNode0(F, a), `cfg:${key}`, 'writes_cfg', F.rel, T[a].line);
+      }
+    }
+  }
+}
+const siteNode0 = (F, i) => { const s = siteOf(F, i); return s === F.moduleDef ? F.moduleDef.id : s.id; };
 // TOML writers: templates whose lines carry [section] headers and key = value pairs
 function extractToml(G, F) {
   const { T, n, tokText } = F.H;
@@ -2327,7 +2939,7 @@ function extractClaims(G, rel, src) {
 // ---------------------------------------------------------------- driver
 function selfcheck() {
   let bad = 0;
-  for (const rel of [...walk('desktop/src', ['.js', '.cjs', '.mjs']), ...walk('tui/src', ['.ts', '.tsx', '.js', '.mjs'])]) {
+  for (const rel of [...walk('desktop/src', ['.js', '.cjs', '.mjs']), ...walk('tui/src', ['.ts', '.tsx', '.js', '.mjs']), ...walk('internal/web/static', ['.js']), ...walk('ide/vscode', ['.js'])]) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
     const toks = lex(src, /\.[jt]sx$/.test(rel));
     const unmatched = toks.filter(t => ((t.t === 'p' && '([{)]}'.includes(t.v)) || t.t === 'tplstart' || t.t === 'tplend') && t.m == null).length;
@@ -2342,21 +2954,24 @@ function main() {
   const desktopFiles = walk('desktop/src', ['.js', '.cjs', '.mjs', '.html']);
   const tuiFiles = walk('tui/src', ['.ts', '.tsx', '.js', '.mjs']);
   const siteFiles = walk('website', ['.html']);
-  const Gd = new Graph('desktop'), Gt = new Graph('tui'), Gw = new Graph('website');
-  const graphOf = rel => (rel.startsWith('tui/') ? Gt : Gd);
-  const codeFiles = [...desktopFiles, ...tuiFiles].filter(f => !f.endsWith('.html'));
-  // HTML ui (desktop + remote) first, so declared elements carry their html position
+  // the browser SPA `overkill web` serves (internal/web/server.go embeds static/) and the VS Code extension
+  const webFiles = walk('internal/web/static', ['.js', '.html']);
+  const ideFiles = walk('ide/vscode', ['.js']);
+  const Gd = new Graph('desktop'), Gt = new Graph('tui'), Gw = new Graph('website'), Gweb = new Graph('web'), Gide = new Graph('ide');
+  const graphOf = rel => (rel.startsWith('tui/') ? Gt : rel.startsWith('internal/web/static/') ? Gweb : rel.startsWith('ide/') ? Gide : Gd);
+  const codeFiles = [...desktopFiles, ...tuiFiles, ...webFiles, ...ideFiles].filter(f => !f.endsWith('.html'));
+  // HTML ui (desktop + remote + web) first, so declared elements carry their html position
   const rendererScripts = new Set();
-  for (const rel of desktopFiles.filter(f => f.endsWith('.html'))) {
+  for (const rel of [...desktopFiles, ...webFiles].filter(f => f.endsWith('.html'))) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    const surface = rel.startsWith('desktop/src/remote-page/') ? 'remote' : 'desktop';
+    const surface = surfaceOfFile(rel);
     const prefix = surface === 'desktop' && path.posix.basename(rel) !== 'index.html' ? `${path.posix.basename(rel)}:` : '';
-    const scripts = extractHtmlUi(Gd, rel, src, surface, prefix);
+    const scripts = extractHtmlUi(graphOf(rel), rel, src, surface, prefix);
     if (rel === 'desktop/src/index.html') for (const s of scripts) rendererScripts.add(path.posix.join('desktop/src', s));
   }
   for (const rel of codeFiles) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
-    const F = new FileCtx(rel, src, rel.startsWith('tui/') ? 'tui' : 'desktop');
+    const F = new FileCtx(rel, src, surfaceOfFile(rel) === 'tui' ? 'tui' : surfaceOfFile(rel) === 'remote' ? 'desktop' : surfaceOfFile(rel));
     F.isRenderer = rendererScripts.has(rel);
     FILES.set(rel, F);
   }
@@ -2370,8 +2985,25 @@ function main() {
   // Base runners are the functions named runOverkill / runCli (they spawn the overkill binary);
   // a wrapper is any function that calls a runner (resolved by name) and passes one of its own
   // parameters into it. Two rounds catch wrappers of wrappers (e.g. main.cjs `ok`, team-extras `cli`).
+  // A base runner also is any function that launches the overkill binary itself with one of
+  // its parameters as the argument list: spawn/execFile/fork(-Sync|-Impl|-Process)(EXE, args)
+  // where EXE names the executable (`executable`, `this.executable`, `hub.overkillExecutable`).
+  // Wrappers are found through bare and member calls (this.cli(args) -> execFile(this.executable, args)).
   const isRunner = d => d && (d.local === 'runOverkill' || d.local === 'runCli' || FILES.get(d.file).cliRunners.has(d));
-  for (let round = 0; round < 3; round++) {
+  for (const F of FILES.values()) {
+    const { T, isP, isId } = F.H;
+    for (const d of F.defs) {
+      if (!FUNCISH.has(d.kind)) continue;
+      const ps = d.params || paramNames(F, d);
+      if (!ps.length) continue;
+      for (let k = d.bodyStart ?? d.start; k <= d.end; k++) {
+        const a = launchArgs(F, k); if (!a) continue;
+        if (a.args[0] === a.args[1] && isId(a.args[0]) && ps.includes(T[a.args[0]].v)) { F.cliRunners.add(d); break; }
+      }
+    }
+  }
+  for (let round = 0; round < 6; round++) {
+    let changed = false;
     for (const F of FILES.values()) {
       const { T, isP, isId } = F.H;
       for (const d of F.defs) {
@@ -2379,23 +3011,30 @@ function main() {
         const ps = d.params || paramNames(F, d);
         if (!ps.length) continue;
         for (let k = d.bodyStart ?? d.start; k <= d.end; k++) {
-          if (!(isId(k) && isP(k + 1, '(') && !isP(k - 1, '.') && T[k + 1].m != null)) continue;
-          const r = resolveRef(F, T[k].v, k);
-          if (!(r && r.type === 'def' && isRunner(r.def))) continue;
+          if (!(isId(k) && isP(k + 1, '(') && T[k + 1].m != null)) continue;
+          const member = isP(k - 1, '.') || isP(k - 1, '?.');
+          let r = null;
+          if (!member) r = resolveRef(F, T[k].v, k);
+          else { const ch = F.H.chainBack(k); if (!ch.dynamic) r = resolveChain(F, ch.segs, k); }
+          if (!(r && r.type === 'def' && r.def !== d && isRunner(r.def))) continue;
           let hit = false;
-          for (let j = k + 2; j < T[k + 1].m; j++) if (isId(j) && ps.includes(T[j].v)) { hit = true; break; }
-          if (hit) { F.cliRunners.add(d); break; }
+          for (let j = k + 2; j < T[k + 1].m; j++) if (isId(j) && !isP(j - 1, '.') && ps.includes(T[j].v)) { hit = true; break; }
+          if (hit) { F.cliRunners.add(d); changed = true; break; }
         }
       }
     }
+    if (!changed) break;
   }
   for (const F of FILES.values()) computeLoops(F);
+  computeMixins();
+  computeForwarders();
   for (const F of FILES.values()) for (const d of F.defs) if (F.exports) for (const [, desc] of F.exports) if (desc.def === d) d.exportedFlag = true;
   for (const F of FILES.values()) extractComponents(graphOf(F.rel), F);
   assignComponentIds(Gt);
   for (const F of FILES.values()) extractTables(graphOf(F.rel), F);
   for (const F of FILES.values()) extractFrontend(graphOf(F.rel), F);
   for (const F of FILES.values()) extractToml(graphOf(F.rel), F);
+  for (const F of FILES.values()) extractTomlPushes(graphOf(F.rel), F);
   // contains edges + emitted def nodes for every function-ish def (and objects/classes holding functions)
   for (const F of FILES.values()) {
     const G = graphOf(F.rel);
@@ -2412,7 +3051,7 @@ function main() {
   for (const w of WEAK_EVENTS) if (w.G.nodes.has(`event:${w.v}`)) { w.G.node(`event:${w.v}`, 'event', w.v, w.rel, w.line, { via: ['type'] }); w.G.edge(w.from, `event:${w.v}`, 'listens', w.rel, w.line); }
   // ui bookkeeping: code-defined TUI ui is declared; document/window are globals; attribute-only selectors;
   // static ids looked up in code but created from a template id get `instanceOf` the pattern node
-  for (const G of [Gd, Gt]) {
+  for (const G of [Gd, Gt, Gweb, Gide]) {
     const patterns = [...G.nodes.values()].filter(nd => nd.kind === 'ui' && nd.id.includes('*') && !nd.dynamic && nd.id.slice(nd.id.indexOf('#') + 1).replace(/[^A-Za-z0-9]/g, '').length >= 3).map(nd => [nd.id, new RegExp('^' + nd.id.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.+') + '$')]);
     for (const nd of G.nodes.values()) {
       if (nd.kind !== 'ui') continue;
@@ -2423,21 +3062,21 @@ function main() {
     }
   }
   // ipc registered / preload declared flags
-  for (const G of [Gd, Gt]) for (const nd of G.nodes.values()) {
+  for (const G of [Gd, Gt, Gweb, Gide]) for (const nd of G.nodes.values()) {
     if (nd.kind === 'ipc') { nd.registered = REGISTERED_IPC.has(nd.name); if (!nd.registered) STATS.ipcUnregistered++; }
   }
   // website
   for (const rel of siteFiles) extractClaims(Gw, rel, fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n'));
   // clean transient props
-  for (const G of [Gd, Gt, Gw]) for (const nd of G.nodes.values()) { delete nd.weakFile; if (nd.kind === 'ui' && nd.declared === undefined) nd.declared = false; }
+  for (const G of [Gd, Gt, Gw, Gweb, Gide]) for (const nd of G.nodes.values()) { delete nd.weakFile; if (nd.kind === 'ui' && nd.declared === undefined) nd.declared = false; }
 
   fs.mkdirSync(OUT, { recursive: true });
   const write = (name, obj) => fs.writeFileSync(path.join(OUT, name), JSON.stringify(obj, null, 1) + '\n');
-  const outs = { 'desktop.json': Gd.toJSON(), 'tui.json': Gt.toJSON(), 'website.json': Gw.toJSON() };
+  const outs = { 'desktop.json': Gd.toJSON(), 'tui.json': Gt.toJSON(), 'website.json': Gw.toJSON(), 'web.json': Gweb.toJSON(), 'ide.json': Gide.toJSON() };
   for (const [k, v] of Object.entries(outs)) write(k, v);
   const count = (arr, f) => { const m = {}; for (const x of arr) m[f(x)] = (m[f(x)] || 0) + 1; return Object.fromEntries(Object.entries(m).sort((a, b) => cmp(a[0], b[0]))); };
   const stats = {
-    files: { desktop: desktopFiles.length, tui: tuiFiles.length, website: siteFiles.length },
+    files: { desktop: desktopFiles.length, tui: tuiFiles.length, website: siteFiles.length, web: webFiles.length, ide: ideFiles.length },
     graphs: Object.fromEntries(Object.entries(outs).map(([k, v]) => [k, { nodes: v.nodes.length, edges: v.edges.length, nodesByKind: count(v.nodes, x => x.kind), edgesByKind: count(v.edges, x => x.kind) }])),
     calls: { ...STATS },
     unresolvedTargets: Object.fromEntries(Object.entries(outs).map(([k, v]) => [k, v.nodes.filter(x => x.unresolved).length])),

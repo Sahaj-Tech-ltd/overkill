@@ -1,0 +1,330 @@
+{
+  "slice": 1,
+  "by": "checker-2",
+  "verdicts": [
+    {
+      "id": "behaviour-monitor",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Seeds open to monitor.Scan (monitor.go:85), behaviorTickerStart/behaviorTick (daemon.go:403, behavior_ticker.go:37/102) and cliCalls.monitorScan (main.cjs:452). Chain preload monitorScan <- Behaviour scan button (team.js:3256) verified."
+    },
+    {
+      "id": "crash-safe-resume",
+      "verdict": "fixed",
+      "changes": "claim_check matches -> partial; claim_note extended",
+      "reason": "Every CheckpointFlow/checkpointInterrupt caller is an exit path: cancel, estop, deadline, max steps (stream.go:241-372, 828-850; agent.go:1497-1585). Nothing checkpoints during a turn, so a crash or kill persists nothing from the running turn. Chain flows.js sync <- pause button (flows.js:30-33) verified."
+    },
+    {
+      "id": "credit-correlation-analysis",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Claim note verified: Analyzer.Compute and the Top/SuccessCorrelated/FailureCorrelated readers have no caller outside internal/credit; only Fold runs (api/server.go:1083, run.go:849). Exclusives chain hops verified (exclusives.go:87/99/106, fun_rpc.go:428, chat-controls.cjs:194, harness.js:235/287). Disputed seed: cmd/overkill.finalizeSession is a shared session-teardown function (journal summarizer, memory export, credit, drift; run.go:812-875), so the feature also owns journal and memory code; the credit code lives in a closure there, so I left it."
+    },
+    {
+      "id": "cross-channel-continuity",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "?? confirmed: no desktop/TUI UI calls /sessions /attach /follow. /follow tui resolves to the gateway process agent session (dispatch.go:949-966, router.go:84-86 with live = d.Agent.SessionID(), dispatch.go:594). Neighbour only: the desktop relay maps each chat to a desktop account session (gateways.cjs:304-311), which is chat-to-desktop, not the claimed flow."
+    },
+    {
+      "id": "deep-planner",
+      "verdict": "fixed",
+      "changes": "removed seed internal/pipeline.RenderPlanToFile; status via_chat -> ??",
+      "reason": "NewDeepPlanner has no caller (plan_agent.go:50 only). RenderPlanToFile is shared with the pipeline executor (executor.go:403), so the via_chat chain ran through the pipeline tool, not the planner. /plan only sets safe mode and the spec driver (slash_commands.go:127-142); dispatch.go:1361 comment is wrong."
+    },
+    {
+      "id": "dev-browser",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "browser_dev shells to dev-browser (browser_dev.go:33-38); the other four tools use devbrowser.Manager, all registered only when DevBrowserManager is set (factory.go:201-206). via_chat chain hops verified (react.go:436, stream.go:702, server.go:367/775, backend.cjs:149, renderer.js:175/603)."
+    },
+    {
+      "id": "diagnostic-escalator",
+      "verdict": "fixed",
+      "changes": "claim_note corrected",
+      "reason": "failhypo_search exists and is registered (tools/failhypo.go:53, factory.go:321-323, store at runtime_setup.go:93), so dead-end avoidance is a model-called tool, not missing. Ladder tiers are compile..hitl-bash (ladder.go:36-45), unlike the claimed rungs; emit verified at agent.go:1769. partial/partial kept."
+    },
+    {
+      "id": "diagrams",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "DiagramTool registered with nil renderer (factory.go:400); generateMermaid/wrapMermaidHTML in diagram.go. via_chat chain verified."
+    },
+    {
+      "id": "dm-pairing",
+      "verdict": "fixed",
+      "changes": "added seeds http:ANY /api/pairing/{pending,approve,deny,known}",
+      "reason": "Confirmed: nothing assigns Dispatcher.Pairing (only dispatch.go:69/262/270 mention it), and PairingStore.IssueChallenge takes 3 args returning *PairingRequest (security/pairing.go:115) vs PairingGate (gateway/pairing.go:10-12). The `overkill web` server exposes a third management surface over the same store (internal/web/pairing.go:14-17, web.go:206). Chain renderPairing <- team-gw-pair-refresh (team.js:4048) verified."
+    },
+    {
+      "id": "drift-detector",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Contradiction verified: drift tracks tool calls per turn, error rate, session length vs a Welford baseline (drift.go:1-50, fun_rpc.go:346-370) and exclusives.go:415 says so. Exclusives chain verified. Disputed seed: cmd/overkill.finalizeSession is a shared session teardown (run.go:812-875), same issue as credit-correlation-analysis; left in place."
+    },
+    {
+      "id": "emergency-stop",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "handleEStop calls EStop on every agent and PauseAll (handlers.go:119-135); stream loops select on StopCh (stream.go:280,361,833); desktop estop stops owned work (main.cjs:842-857); TUI palette estop (builtin.ts:58-62). Chain emergency-stop button (renderer.js:413) verified."
+    },
+    {
+      "id": "gateway-chat-commands",
+      "verdict": "fixed",
+      "changes": "added 14 gateway slash seeds; claim_note: busyGuard also guards /goal and /think",
+      "reason": "All claimed commands are handleCommand cases (dispatch.go:915-1380). busyGuard is called for steer, fork, goal, compact, think (dispatch.go:1105,1119,1153,1321,1350). Best output chain is bad: AgentSender.Stream -> gatewaytest.Agent.Stream is a test fake (gatewaytest/fake.go:39) and event:text -> renderer.js:200 is the desktop chat stream; no frontend issues gateway slash commands."
+    },
+    {
+      "id": "gateway-dingtalk",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.buildChatGateways",
+      "reason": "buildChatGateways builds teams, googlechat, line, feishu and dingtalk (chat_gateways.go:145), so each owned the others; newDingTalkBot (chat_gateways.go:127) stays. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-discord",
+      "verdict": "fixed",
+      "changes": "removed seed newGatewayHub; added seed Server.testDiscord and ui_expected ui:tui#StepGateway; status derived -> confirmed",
+      "reason": "The TUI onboarding wizard renders StepGateway (wizard.tsx:10,119; step \"gateway\" in use-onboarding.ts:50), which offers Discord and Telegram (step-gateway.tsx:29-30), tests the token through gateway.test (step-gateway.tsx:122 -> handlers.go:896-898) and saves it through config.create (handlers.go:803-808). newGatewayHub builds seven channels (gateway_wiring.go:27-210)."
+    },
+    {
+      "id": "gateway-email",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "checkAuth (email/auth.go:66) and the IMAP/SMTP bot verified; desktop form entry gateways.cjs:23. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-feishu",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Feishu webhook with signature/decrypt (feishu/bot.go), desktop form entry gateways.cjs:60. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-googlechat",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Bot.verify with jwtauth.Verify; desktop form entry gateways.cjs:46. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-http-bridge",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Routes and constant-time bearer check verified (bridge.go:174-188, 243-253). No frontend references /v1/in or the bridge command. Its derived status comes from a config chain runBridge -> buildSystemPrompt -> personality.language -> settings form, which is not exposure; the honest UI status is none."
+    },
+    {
+      "id": "gateway-hub",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Chain preload gateways.start <- team-gw-toggle click (team.js:4059-4063) verified; desktop spawns `gateway --relay` (gateways.cjs:355)."
+    },
+    {
+      "id": "gateway-imessage",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.moreGateways",
+      "reason": "moreGateways table holds irc, imessage, wecom, qq, twilio (more_gateways.go:34-70); newIMessageBot stays. Allowlist refusal verified (imessage_gateway.go:67, imessage/bot.go:125). Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-irc",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.moreGateways",
+      "reason": "Same shared table as imessage; newIRCBot (more_gateways.go:104) stays. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-line",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "LINE webhook signature check; desktop form entry gateways.cjs:53. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-matrix",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.newGatewayHub",
+      "reason": "newGatewayHub builds seven channels (gateway_wiring.go:27-210); runMatrix and matrix.NewBot stay. Desktop form entry gateways.cjs:22. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-mattermost",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.newGatewayHub",
+      "reason": "Same as matrix; desktop form entry gateways.cjs:139. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-qq",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.moreGateways",
+      "reason": "Same shared table as imessage; newQQBot (more_gateways.go:183) stays. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-signal",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.newGatewayHub",
+      "reason": "Same as matrix; desktop form entry gateways.cjs:21. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-slack",
+      "verdict": "fixed",
+      "changes": "removed seed newGatewayHub; added seed Server.testSlack",
+      "reason": "threadTS = msg.ThreadTimeStamp verified (gateway/slack/bot.go:183). Best output chain is bad: slack.AgentSender.Stream -> gateway.relaySession.Stream is type-level only, and event:error is joined to the Node ChildProcess error listener (gateways.cjs:362), not the agent wire event; it lands on the right dialog by accident."
+    },
+    {
+      "id": "gateway-teams",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Bot Framework JWT verify (teams/bot.go:259); desktop form entry gateways.cjs:38. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-telegram",
+      "verdict": "fixed",
+      "changes": "removed seed newGatewayHub; added seed Server.testTelegram and ui_expected ui:tui#StepGateway; status derived -> confirmed",
+      "reason": "Same TUI onboarding evidence as gateway-discord (step-gateway.tsx:30,122; handlers.go:899-900, 810-815). Allowlist in telegram handle verified."
+    },
+    {
+      "id": "gateway-twilio",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Signed /twilio/sms and /twilio/voice; desktop form entry gateways.cjs:114. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-vision-captioning",
+      "verdict": "fixed",
+      "changes": "removed seeds vision.Describer, Describer.Describe, cfg:vision.enabled; status via_chat -> ??",
+      "reason": "Dispatcher.Vision is never assigned (only dispatch.go:43/529). The removed seeds belong to the vision_describe tool (tools/vision.go:169, runtime_setup.go:166-176) and gave a via_chat chain through that tool. docs/gateways.md:141-148 agrees."
+    },
+    {
+      "id": "gateway-wecom",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "msg_signature check before decrypt; desktop form entry gateways.cjs:97. Best chain hops are real but are not exposure: it runs through Config.credentialFields/RedactionSecrets (credentials.go:28, redaction.go:13) or buildSystemPrompt -> personality.language into the chat composer or settings form. The real UI is the desktop Gateways dialog (gateways.cjs CHANNELS, team.js:3983 gw-<name>-enabled), which the graph cannot reach because toToml (gateways.cjs:150-163) has no writes_cfg edges and the spawn of `overkill gateway --relay` (gateways.cjs:355) has no invokes edge."
+    },
+    {
+      "id": "gateway-whatsapp",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Pair button and stop (team.js:4001-4003), whatsappPair spawn (gateways.cjs:396), CHANNELS entry gateways.cjs:129. Chain gw-*-pair-stop (team.js:4002) verified."
+    },
+    {
+      "id": "git-tools",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Actions switch verified (git.go:58-77), push is plain git push (git.go:70); ScanForSecrets/GeneratePushPreview are only called inside gitpreview.go."
+    },
+    {
+      "id": "headless-browser",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "annotateInjection used by markdown/text tools (browser.go:25-40, 329); registration under BrowserManager (factory.go:187-198)."
+    },
+    {
+      "id": "iterative-self-evaluation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "evaluateCompletion called from Stream (stream.go:479), runPhase at evaluation_runtime.go:68. Best chain is bad at one hop: ipc:desktop:coordination:graph maps to coordination.graph, and only the evaluation channel maps to self.eval.status (coordination.cjs:99-100); the shared loop handler (main.cjs:810-811) hides that. The real UI is preload.evaluation <- workspace.js loadChecks -> workspace-checks (workspace.js:170-173, 220), reached only by renders edges."
+    },
+    {
+      "id": "lsp-code-intelligence",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Four LSP tools registered (factory.go:215-222); via_chat chain verified."
+    },
+    {
+      "id": "messaging-send-tool",
+      "verdict": "fixed",
+      "changes": "removed seed cmd/overkill.runtimeServices.bindSession",
+      "reason": "bindSession wires every tool and runtime service per session (runtime_setup.go:215-420); it only holds messaging.New at runtime_setup.go:358. The feature remains derived through a config chain sendSlack -> gateways.slack.bot_token -> credentialFields -> chat composer, which is not exposure; real UI is the chat box (agent tool)."
+    },
+    {
+      "id": "mid-run-steering",
+      "verdict": "fixed",
+      "changes": "claim_note corrected",
+      "reason": "Gateway /steer works mid-run under the desktop relay: RelayAgent/relaySession.IsBusy always return false (relay.go:140,240) and relaySession.Steer posts /steer to the desktop (relay.go:213, gateways.cjs:289-294); slash commands bypass the busy queue (dispatch.go:293-296). Only the non-relay dispatcher refuses it. Chain steer-send (renderer.js:669-676) verified."
+    },
+    {
+      "id": "model-failover",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "readBehaviour <- settings-form submit (renderer.js:133-135) verified."
+    },
+    {
+      "id": "model-providers",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "models.select <- App.handleModelSelect <- ModelSwitcher (app.tsx:156-158, 356) verified."
+    },
+    {
+      "id": "model-routing",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SetModelRouter and NewAgentAdapter have no callers; CheapestModel is used for sub-agents (subagent_setup.go:47). Best chain is bad: ModelRouter.PickModel -> routing.AgentAdapter.PickModel never runs because no adapter is ever set; the route CLI has no frontend caller. Seeds kept since they are the feature code."
+    },
+    {
+      "id": "model-variants-compare",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "?? confirmed: RunVariants is only referenced in variants.go; no /variant in tui/src or desktop/src; docs/src/commands.md:44 is stale."
+    },
+    {
+      "id": "plan-build-mode",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "/plan and /build cases verified (slash_commands.go:127-178); chain pickPlan <- chooseBuildPlan <- chat-mode change (renderer.js:184-188, 486-488) verified."
+    },
+    {
+      "id": "provider-oauth-login",
+      "verdict": "fixed",
+      "changes": "claim_note extended",
+      "reason": "StartDeviceFlow/PollForToken have no caller outside internal/auth. Added the desktop account sign-in (claude auth login, Codex app-server device code; agent-hub.cjs:1101-1140, team.js:442-510) as a neighbour that never uses internal/auth. partial/partial kept."
+    },
+    {
+      "id": "shell-execution",
+      "verdict": "fixed",
+      "changes": "removed seeds processrunner.Run and processrunner.NewOutputCapture",
+      "reason": "processrunner.Run has 10 callers (localdb, lsp, mcp, hooks, audit, gateway, ...); the old best chain ran localdb -> cron Runs button. ShellTool.Execute still reaches both (shell.go:291,296). New best chain enters through createAgent building the agent-level CommandScanner (handlers.go:1389), which does guard shell calls."
+    },
+    {
+      "id": "shell-shortcuts",
+      "verdict": "fixed",
+      "changes": "claim_note corrected (TUI regex can never match)",
+      "reason": "tui/src/hooks/use-chat.ts:200 matches start, a literal backslash, then the end-of-input anchor followed by required characters, so it never matches. Disputed: the status \"derived\" comes from a config chain runAgent -> agent.max_turns -> settings form; runAgent, cli:overkill run and useChat are hosts, and no UI actually offers the shortcut."
+    },
+    {
+      "id": "shell-wrapper-exit-cwd",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "appendMarkerWithID always appends the marker (shell.go:128-142); marker regex at shell.go:28-30."
+    },
+    {
+      "id": "thinking-levels",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Validation, save and apply verified (handlers.go:1673-1702); TUI cycleThinking key chain verified."
+    },
+    {
+      "id": "timeouts-partial-output",
+      "verdict": "fixed",
+      "changes": "removed seed processrunner.OutputCapture.Snapshot; status derived -> via_chat",
+      "reason": "Snapshot is shared with processrunner.CombinedOutput (localdb); old best chain ran localdb.Manager.fastStop -> cron Runs button. TimedOut handling verified (shell.go:247, 299-329; pty_shell.go:216-220)."
+    },
+    {
+      "id": "turn-cancellation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "agent.abort handler (handlers.go:138), desktop stop (renderer.js:148, main.cjs:858), TUI Ctrl+C -> onCancel -> cancelMessage (chat-view.tsx:56-57, use-chat.ts:563-569). useChat stays as a seed only because the cancel closure has no node of its own."
+    },
+    {
+      "id": "unified-diff-command",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No /diff command or side-by-side view anywhere; Git panel per-file unified diff verified (git-panel.cjs:54-67, team.js:2949, 2962-2968)."
+    },
+    {
+      "id": "web-fetch",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Private-host blocking verified in web.go; via_chat chain verified."
+    },
+    {
+      "id": "workspace-file-tools",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "fs actions (fs.go:56-67) and registrations (factory.go:158-163) verified."
+    }
+  ]
+}
