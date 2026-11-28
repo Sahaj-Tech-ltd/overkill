@@ -340,6 +340,8 @@ type Agent struct {
 	// /rollback commands via the gateway. Uses git under the hood.
 	// Nil-safe — when unset, slash commands return "not configured".
 	checkpointManager *CheckpointManager
+	// btw holds the latest /btw side exchange and its limits (btw.go).
+	btw btwState
 
 	// learningRecorder receives a class key on each Run() that succeeds
 	// after a prior Run() failed with the same class — the "I recovered
@@ -1331,7 +1333,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// before entering the agent loop. Commands return an immediate response
 	// and short-circuit normal processing.
 	if cmd := ParseSlashCommand(userInput); cmd != nil {
-		if msg, handled := a.handleSlashCommand(cmd); handled {
+		if msg, handled := a.handleSlashCommandCtx(ctx, cmd); handled {
 			if cmd.Command != "build" || !a.hasFreshLoadedPlan() {
 				return &RunResult{Response: msg, Model: a.Model()}, nil
 			}

@@ -142,7 +142,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 		// path so /safe, /auto, /yolo, /plan, /build, /think, and /compact
 		// work from TUI and all 8 gateways (not just non-streaming RPC).
 		if sc := ParseSlashCommand(userInput); sc != nil {
-			msg, handled := a.handleSlashCommand(sc)
+			msg, handled := a.handleSlashCommandCtx(ctx, sc)
 			if handled && (sc.Command != "build" || !a.hasFreshLoadedPlan()) {
 				ch := make(chan StreamEvent, 1)
 				ch <- StreamEvent{
