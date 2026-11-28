@@ -152,6 +152,8 @@ export interface StreamEvent {
     | "self_evaluation";
   /** Advisory kind (tool_call_blocked, budget_warning, ...) on "advisory". */
   kind?: string;
+  /** On "done": the turn stopped at a safety limit. */
+  blocked?: boolean;
   phase?: string;
   content?: string;
   name?: string;

@@ -101,7 +101,8 @@ function useVersion(backend: ReturnType<typeof useBackend>["backend"]): string {
         // Prefer the binary's release version; fall back to the config
         // schema number for older backends that only report `version`.
         const v = result.app_version || String(result.version);
-        setVersion(v.startsWith("v") ? v : "v" + v);
+        // "1.4.0" -> "v1.4.0"; "dev" and "v1.4.0" stay as they are.
+        setVersion(/^\d/.test(v) ? "v" + v : v);
       })
       .catch(() => {}); // use default "v3" if health check fails
   }, [backend]);

@@ -143,6 +143,16 @@ const ADVISORY_TITLES: Record<string, string> = {
   self_evaluation: "Self-evaluation",
 };
 
+// speculation.next waits at most this long server-side (the server also caps
+// it at the speculation engine's own limit); the RPC times out a bit later.
+const SPECULATION_WAIT_MS = 25_000;
+
+interface SpeculationNext {
+  available?: boolean;
+  state?: string;
+  summary?: string;
+}
+
 /** One-line system note for an advisory stream event, or null to skip it. */
 export function advisoryNote(type: string, content?: string): string | null {
   const detail = (content ?? "").trim();
@@ -512,6 +522,30 @@ export function useChat(backend: BackendClient): UseChatResult {
                 }
                 return updated;
               });
+              // Idle-time speculation (feature flag "speculation") predicts
+              // the next request after the turn ends, so it is fetched with
+              // speculation.next rather than arriving on this stream.
+              if (!event.blocked) {
+                const turnSession = sessionIdRef.current;
+                backend
+                  .call<SpeculationNext>(
+                    "speculation.next",
+                    { session_id: turnSession, wait_ms: SPECULATION_WAIT_MS },
+                    { timeoutMs: SPECULATION_WAIT_MS + 5_000 },
+                  )
+                  .then((r) => {
+                    if (r?.state !== "ready" || !r.summary) return;
+                    if (sessionIdRef.current !== turnSession || isLoadingRef.current) return;
+                    const note = advisoryNote("speculation_ready", r.summary);
+                    if (note) {
+                      setMessages((prev) => [
+                        ...prev,
+                        { id: newMsgId(), role: "system", content: note },
+                      ]);
+                    }
+                  })
+                  .catch(() => {});
+              }
               break;
             }
 
