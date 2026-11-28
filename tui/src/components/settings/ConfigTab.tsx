@@ -93,6 +93,16 @@ interface ConfigResponse {
   session?: {
     auto_title?: boolean;
   };
+  git_snapshots?: {
+    enabled?: boolean;
+    keep?: number;
+  };
+  autocommit?: {
+    test_pass?: boolean;
+    build_green?: boolean;
+    lint_clean?: boolean;
+    patch_applied?: boolean;
+  };
   cost?: {
     daily_limit?: number;
   };
@@ -311,6 +321,8 @@ export function ConfigTab({
     const thinking = config.thinking ?? { level: "off", budget_tokens: 0 };
     const security = config.security ?? {};
     const session = config.session ?? {};
+    const gitSnapshots = config.git_snapshots ?? {};
+    const autocommit = config.autocommit ?? {};
     const cost = config.cost ?? {};
     const compaction = config.compaction ?? {};
 
@@ -452,6 +464,31 @@ export function ConfigTab({
           session.auto_title ?? true,
         ),
       },
+      {
+        id: "git_snapshots.enabled",
+        label: "Git snapshots before file changes",
+        type: "boolean" as const,
+        value: gitSnapshots.enabled ?? true,
+        onChange: persistBoolean(
+          ["git_snapshots", "enabled"],
+          "Git snapshots before file changes",
+          gitSnapshots.enabled ?? true,
+        ),
+      },
+      ...(
+        [
+          ["test_pass", "Autocommit when tests pass"],
+          ["build_green", "Autocommit when the build is green"],
+          ["lint_clean", "Autocommit when lint is clean"],
+          ["patch_applied", "Autocommit after a verified patch"],
+        ] as const
+      ).map(([key, label]) => ({
+        id: `autocommit.${key}`,
+        label,
+        type: "boolean" as const,
+        value: autocommit[key] ?? false,
+        onChange: persistBoolean(["autocommit", key], label, autocommit[key] ?? false),
+      })),
       {
         id: "cost.daily_limit",
         label: "Daily cost limit",

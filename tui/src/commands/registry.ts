@@ -15,6 +15,8 @@ export interface CommandContext {
     call?: (method: string, params?: unknown) => Promise<unknown>;
   };
   sessionId: string;
+  /** Send a chat message (slash commands included) as if typed. */
+  sendMessage?: (text: string) => void;
   /** Theme control for /theme command. */
   themeName?: string;
   setTheme?: (name: string) => void | Promise<void>;

@@ -28,6 +28,9 @@ interface ChatViewProps {
   onScrollChange: (offset: number) => void;
   /** File changes for the scroll bar */
   fileChanges: FileChange[];
+  /** Draft stash: /stash pop injection and Ctrl+S. */
+  draftInjection?: { text: string; nonce: number };
+  onStash?: (text: string) => Promise<boolean>;
 }
 
 export function ChatView({
@@ -49,6 +52,8 @@ export function ChatView({
   scrollOffset,
   onScrollChange,
   fileChanges,
+  draftInjection,
+  onStash,
 }: ChatViewProps): React.JSX.Element {
   useInput((input, key) => {
     if (isDialogOpen || !inputFocused) return;
@@ -91,6 +96,8 @@ export function ChatView({
         model={model}
         provider={provider}
         showKeybindHint={!isDialogOpen}
+        injected={draftInjection}
+        onStash={onStash}
       />
     </Box>
   );

@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import type { BackendClient } from "../backend/client.ts";
 import type { Message, StreamEvent, FileChange } from "../backend/types.ts";
 import { log } from "../logger.ts";
+import { parseStashCommand, runStashCommand, stashSave } from "../lib/stash-command.ts";
 
 export interface UseChatResult {
   messages: Message[];
@@ -34,6 +35,10 @@ export interface UseChatResult {
   scrollOffset: number;
   /** Set scroll offset for virtual scrolling */
   setScrollOffset: (offset: number) => void;
+  /** Text to put back in the input box (from /stash pop); nonce changes each time. */
+  draftInjection?: { text: string; nonce: number };
+  /** Stash the input box's draft (Ctrl+S). Resolves true when saved. */
+  stashDraft: (text: string) => Promise<boolean>;
 }
 
 let _nextSessionId = 0;
@@ -138,6 +143,7 @@ function estimateDelta(
 
 export function useChat(backend: BackendClient): UseChatResult {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [draftInjection, setDraftInjection] = useState<{ text: string; nonce: number } | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [model, setModel] = useState<string | undefined>();
@@ -239,6 +245,28 @@ export function useChat(backend: BackendClient): UseChatResult {
           };
           setMessages((prev) => [...prev, errMsg]);
         }
+        return;
+      }
+
+      // /stash, /stash list, /stash pop [n]: the draft stash (stash.* RPCs);
+      // never sent to the agent.
+      const stashCommand = parseStashCommand(text);
+      if (stashCommand) {
+        let content: string;
+        try {
+          const outcome = await runStashCommand(backend, stashCommand);
+          content = outcome.message;
+          if (outcome.restore !== undefined) {
+            setDraftInjection({ text: outcome.restore, nonce: Date.now() });
+          }
+        } catch (err: unknown) {
+          content = `⚠️ Stash failed: ${(err as Error).message}`;
+        }
+        setMessages((prev) => [
+          ...prev,
+          { id: newMsgId(), role: "user", content: text, startTime: Date.now() },
+          { id: newMsgId(), role: "system", content, startTime: Date.now() },
+        ]);
         return;
       }
 
@@ -609,7 +637,26 @@ export function useChat(backend: BackendClient): UseChatResult {
     });
   }, [backend, sendMessage]);
 
+  const stashDraft = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (!text.trim()) return false;
+      let content: string;
+      let saved = false;
+      try {
+        content = (await stashSave(backend, text)).message;
+        saved = true;
+      } catch (err: unknown) {
+        content = `⚠️ Stash failed: ${(err as Error).message}`;
+      }
+      setMessages((prev) => [...prev, { id: newMsgId(), role: "system", content, startTime: Date.now() }]);
+      return saved;
+    },
+    [backend],
+  );
+
   return {
+    draftInjection,
+    stashDraft,
     messages,
     sendMessage,
     cancelMessage,
