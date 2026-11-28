@@ -91,6 +91,8 @@ var wiringExemptPackages = map[string]bool{
 // wired=true  → confirmed called from production code
 // wired=false → intentionally not wired (must include reason as comment)
 var knownWiredConstructors = map[string]bool{
+	"agent.NewSessionCheckpointManager":     true, // cmd/overkill/runtime_setup.go and api/session_tools.go build per-session git snapshots.
+	"agent.NewHarnessDigest":                true, // cmd/overkill/context_engines.go attaches the harness-notes digest to each agent.
 	"claudecode.NewStore":                   true, // cmd/overkill/claude_accounts_cmd.go opens the account store.
 	"claudecode.NewPool":                    true, // cmd/overkill/claude_accounts_cmd.go builds the subscription pool.
 	"hotreload.NewLogReporter":              true, // CLI/API WireAgent report applied/restart-required fields without values.
