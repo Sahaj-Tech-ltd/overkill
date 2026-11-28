@@ -280,6 +280,14 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 
 	a := agent.New(agentCfg)
 	defer a.Shutdown()
+	// Every permission decision this run makes (including refusals because
+	// nobody can be asked) goes to the session ledger; `overkill permissions`
+	// and the desktop Permissions dialog read it.
+	if ledger, lerr := security.NewLedger(security.SessionLedgerPath(homeDir, sessionMetadata.ID)); lerr == nil {
+		a.SetPermissionLedger(ledger)
+	} else {
+		log.Printf("permission ledger unavailable: %v", lerr)
+	}
 	if sessionStore != nil {
 		defer func() {
 			commitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

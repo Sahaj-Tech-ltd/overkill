@@ -32,7 +32,7 @@ func (s *Server) wireApprovalFunc(a *agent.Agent, sessionID string) {
 		// without prompts, as it always has for API clients, unless the
 		// session's safety profile (user.yaml) requires a decision.
 		if a.AutoMode() == nil && !a.PolicyRequiresApproval(toolName, args, risk) {
-			return agent.Approval{Allow: true}
+			return agent.Approval{Allow: true, Unasked: true}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), approvalTimeout)
 		defer cancel()
