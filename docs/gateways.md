@@ -160,6 +160,19 @@ The standalone `overkill slack` command (the older Postgres-backed Slack bot in
 `internal/slack`) does not go through the gateway dispatcher and has no
 pairing; run Slack through `overkill gateway` or the daemon to get it.
 
+Pairing keys on the platform's stable account id, never a display name:
+the Telegram and Discord numeric user ids, the Signal phone number (or UUID),
+Slack/Mattermost/Teams/Feishu/QQ/WeCom user ids, Matrix user ids, WhatsApp and
+Twilio numbers, and email addresses (with `require_auth`, only mail that passed
+the SPF/DKIM check).
+That is why `pairing list` shows numbers for Telegram and Discord. IRC is the
+exception: a nick is not authenticated, so anyone can take an approved nick
+while its owner is offline; keep IRC on a network with services and set
+`allowed_nicks` to registered nicks.
+
+Cron output delivered to a chat channel (`delivery_target`) is produced inside
+Overkill and skips pairing.
+
 Blocked senders are dropped silently (no reply, no new code) even on channels
 where pairing is open. Platform allowlists (`allowed_chats`, `allowed_from`,
 ...) still apply first; pairing is an additional per-sender check.

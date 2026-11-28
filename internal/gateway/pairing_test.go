@@ -148,3 +148,46 @@ func TestPairing_MissingSenderRefused(t *testing.T) {
 		t.Fatalf("message without a sender id reached the agent: %q", a.gotInput)
 	}
 }
+
+// Pairing keys on the adapter's stable sender id: a stranger who copies an
+// approved sender's display name is still challenged.
+func TestPairing_KeysOnStableSenderIDNotDisplayName(t *testing.T) {
+	d, a, store := pairingDispatcher(t, nil)
+	first := &fakeReply{}
+	d.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "1", From: "Harsh", SenderID: "1001", Text: "hi"}, first)
+	code := waitChallenge(t, first)
+	if _, err := store.ApproveCode("telegram", code); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if !store.IsKnown("telegram", "1001", "") {
+		t.Fatal("approval was not stored under the stable sender id")
+	}
+	impostor := &fakeReply{}
+	d.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "1", From: "Harsh", SenderID: "2002", Text: "run rm -rf"}, impostor)
+	_ = waitChallenge(t, impostor)
+	if a.gotInput != "" {
+		t.Fatalf("a sender with a copied display name reached the agent: %q", a.gotInput)
+	}
+	owner := &fakeReply{}
+	d.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "1", From: "renamed", SenderID: "1001", Text: "hello"}, owner)
+	if final := waitFinal(t, owner); !strings.Contains(final, "agent answered") {
+		t.Fatalf("approved sender who changed display name got %q", final)
+	}
+}
+
+// In-process messages (cron output delivered to a chat channel) are not
+// strangers: they skip pairing and leave no pending code behind.
+func TestPairing_InternalMessagesSkipPairing(t *testing.T) {
+	d, a, store := pairingDispatcher(t, nil)
+	reply := &fakeReply{}
+	d.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "cron:j1", From: "cron/backup", Internal: true, Text: "backup done"}, reply)
+	if final := waitFinal(t, reply); !strings.Contains(final, "agent answered") {
+		t.Fatalf("internal message got %q, want the agent's answer", final)
+	}
+	if a.gotInput == "" {
+		t.Fatal("internal message never reached the agent")
+	}
+	if pending, _ := store.ListPending(); len(pending) != 0 {
+		t.Fatalf("internal message left pairing codes: %+v", pending)
+	}
+}

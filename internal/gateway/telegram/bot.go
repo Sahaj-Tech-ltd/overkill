@@ -197,11 +197,15 @@ func (b *Bot) handle(ctx context.Context, u Update) {
 		b.Logger.Printf("telegram: skip disallowed chat %d", chatID)
 		return
 	}
-	from := ""
+	from, senderID := "", ""
 	if u.Message.From != nil {
 		from = u.Message.From.Username
 		if from == "" {
 			from = u.Message.From.FirstName
+		}
+		if u.Message.From.ID != 0 {
+			// Usernames and first names are user-chosen; pairing keys on the id.
+			senderID = strconv.FormatInt(u.Message.From.ID, 10)
 		}
 	}
 	text := u.Message.Text
@@ -212,6 +216,7 @@ func (b *Bot) handle(ctx context.Context, u Update) {
 		Channel:  "telegram",
 		ChatKey:  strconv.FormatInt(chatID, 10),
 		From:     from,
+		SenderID: senderID,
 		Text:     text,
 		IsDirect: u.Message.Chat.Type == "private",
 	}

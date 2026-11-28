@@ -229,8 +229,8 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	}
 
 	// H-17: Rate limiting — per-sender rate limit.
-	if in.From != "" && !d.checkRateLimit(in.From) {
-		d.Logger.Printf("dispatch: rate limit exceeded for %s", in.From)
+	if who := in.PairingSender(); who != "" && !d.checkRateLimit(who) {
+		d.Logger.Printf("dispatch: rate limit exceeded for %s", who)
 		return
 	}
 
@@ -258,9 +258,12 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	// --- Denied senders ---
 	// The owner refused this sender (`overkill pairing deny`, or Deny in the
 	// desktop Gateways panel): drop the message without a reply or new code.
-	if d.Pairing != nil && in.From != "" {
-		if bl, ok := d.Pairing.(PairingBlockList); ok && bl.IsBlocked(in.Channel, in.From) {
-			d.Logger.Printf("dispatch: dropped message from denied sender %q on %s", in.From, in.Channel)
+	// Pairing keys on the adapter's stable sender id, never a display name.
+	sender := in.PairingSender()
+	gated := d.Pairing != nil && !in.Internal
+	if gated && sender != "" {
+		if bl, ok := d.Pairing.(PairingBlockList); ok && bl.IsBlocked(in.Channel, sender) {
+			d.Logger.Printf("dispatch: dropped message from denied sender %q on %s", sender, in.Channel)
 			return
 		}
 	}
@@ -282,19 +285,19 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	// including $shell shortcuts and non-allowlisted slash commands.
 	// Unknown senders receive a pairing challenge. A message whose sender
 	// the adapter could not identify is refused where pairing applies.
-	if d.Pairing != nil && !d.Pairing.IsApproved(in.Channel, in.From) {
-		if in.From == "" {
+	if gated && !d.Pairing.IsApproved(in.Channel, sender) {
+		if sender == "" {
 			d.Logger.Printf("dispatch: refused message without a sender id on %s (pairing required)", in.Channel)
 			return
 		}
-		d.Logger.Printf("dispatch: unapproved sender %q — issuing challenge", in.From)
+		d.Logger.Printf("dispatch: unapproved sender %q — issuing challenge", sender)
 		go func() {
 			defer func() {
 				if r := recover(); r != nil {
 					d.Logger.Printf("dispatch: panic in pairing challenge: %v", r)
 				}
 			}()
-			code, err := d.Pairing.IssueChallenge(in.Channel, in.From)
+			code, err := d.Pairing.IssueChallenge(in.Channel, sender)
 			if err != nil {
 				d.Logger.Printf("dispatch: challenge issue failed: %v", err)
 				return

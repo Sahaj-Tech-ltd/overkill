@@ -100,7 +100,10 @@ func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf 
 			Channel: channel,
 			ChatKey: "cron:" + j.ID,
 			From:    "cron/" + j.Name,
-			Text:    fmt.Sprintf("⏰ **cron: %s**\n```\n%s\n```", j.Name, output),
+			// Produced in-process: a delivery_target channel must not treat
+			// the job as an unknown sender needing a pairing code.
+			Internal: true,
+			Text:     fmt.Sprintf("⏰ **cron: %s**\n```\n%s\n```", j.Name, output),
 		}
 
 		// Idle → dispatch immediately; busy → buffer for later.

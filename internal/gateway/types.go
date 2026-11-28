@@ -10,6 +10,7 @@ package gateway
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 )
@@ -92,13 +93,31 @@ type SessionStopper interface {
 // (e.g. "telegram:12345" or "bridge:whatsapp:+15551234"). Thread is
 // optional — channels with no thread concept leave it empty.
 type Inbound struct {
-	Channel  string // "telegram", "discord", "whatsapp", "bridge:<name>"
-	ChatKey  string
-	Thread   string
-	From     string // display name or user id, for logging only
+	Channel string // "telegram", "discord", "whatsapp", "bridge:<name>"
+	ChatKey string
+	Thread  string
+	From    string // display name or user id, for logging only
+	// SenderID is the platform's stable account id for the sender (Telegram
+	// user id, Discord user id, Signal number). DM pairing, blocking and
+	// per-sender rate limits key on it, because display names (From) can be
+	// chosen freely by anyone. Adapters whose From is already a stable id may
+	// leave it empty; the dispatcher then falls back to From.
+	SenderID string
+	// Internal marks messages produced inside this process (cron output);
+	// they skip DM pairing. Channel adapters must never set it.
+	Internal bool
 	Text     string
 	Images   []InboundImage // attached photos; describer turns into prose
 	IsDirect bool           // DM/private chat vs group
+}
+
+// PairingSender returns the identity DM pairing checks: SenderID when the
+// adapter supplied one, otherwise From.
+func (in Inbound) PairingSender() string {
+	if id := strings.TrimSpace(in.SenderID); id != "" {
+		return id
+	}
+	return in.From
 }
 
 // InboundImage is one attached image. Mime is best-effort; describers
