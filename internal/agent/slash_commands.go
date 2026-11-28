@@ -81,6 +81,42 @@ func ParseSlashCommand(input string) *SlashCommand {
 	}
 }
 
+// ExternalSlashHandler handles slash commands the agent does not know itself
+// (plugin commands). name is the command after "/" (lower-cased), args the
+// rest of the line. handled=false lets the input through as a normal message.
+type ExternalSlashHandler func(ctx context.Context, name, args string) (response string, handled bool)
+
+// SetExternalSlashHandler installs the handler for unknown slash commands.
+// Pass nil to remove it.
+func (a *Agent) SetExternalSlashHandler(fn ExternalSlashHandler) {
+	a.mu.Lock()
+	a.externalSlash = fn
+	a.mu.Unlock()
+}
+
+// handleExternalSlash routes an unknown "/name args" input to the external
+// handler. Built-in commands never reach it.
+func (a *Agent) handleExternalSlash(ctx context.Context, input string) (string, bool) {
+	trimmed := strings.TrimSpace(input)
+	if !strings.HasPrefix(trimmed, "/") || ParseSlashCommand(trimmed) != nil {
+		return "", false
+	}
+	a.mu.RLock()
+	fn := a.externalSlash
+	a.mu.RUnlock()
+	if fn == nil {
+		return "", false
+	}
+	rest := strings.TrimPrefix(trimmed, "/")
+	name, args, _ := strings.Cut(rest, " ")
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" || strings.ContainsAny(name, "/\\") {
+		return "", false
+	}
+	defer func() { _ = recover() }()
+	return fn(ctx, name, strings.TrimSpace(args))
+}
+
 // handleSlashCommand processes a slash command at the top of the agent
 // loop. Returns a response string and true if the input was consumed
 // as a command. Returns ("", false) for non-command inputs.

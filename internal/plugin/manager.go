@@ -7,13 +7,30 @@ import (
 	"log"
 	"runtime/debug"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
-// MaxRestarts is how many times a crashed plugin will be respawned before
-// the manager gives up until the next overkill launch.
+// MaxRestarts is the default number of times a crashed plugin is respawned
+// before the manager gives up until the next launch (plugins.max_restarts).
 const MaxRestarts = 3
+
+// Options tunes a Manager. Zero values take the documented defaults.
+type Options struct {
+	// MaxRestarts caps respawns of a crashing plugin (default MaxRestarts).
+	MaxRestarts int
+	// OnChange is called (from a background goroutine) whenever a plugin
+	// connects, stops, or registers a tool or command, so hosts can sync
+	// tool registries and command lists without polling.
+	OnChange func()
+	// ContextTimeout bounds each plugin's context.provide call (default
+	// DefaultContextTimeout).
+	ContextTimeout time.Duration
+}
+
+// DefaultContextTimeout is how long Provide waits for each plugin.
+const DefaultContextTimeout = 2 * time.Second
 
 // Manager owns N Clients keyed by plugin name. It performs discovery,
 // supervises restarts with exponential backoff, and routes RPCs.
@@ -28,7 +45,32 @@ type Manager struct {
 	stopped  bool
 	stopCh   chan struct{}
 	wg       sync.WaitGroup
+
+	opts Options
+	// known is every plugin discovery found at Start, so Status can list
+	// disabled plugins and ones still starting.
+	known map[string]Discovered
+	// running holds a stop channel per supervised plugin (live disable).
+	running map[string]chan struct{}
+	// settled records plugins whose first start attempt finished (connected
+	// or failed); WaitReady waits on it.
+	settled map[string]bool
+	// gaveUp records plugins that hit MaxRestarts.
+	gaveUp map[string]bool
+	ctx    context.Context
+	// toasts keeps each plugin's most recent host.toast messages.
+	toasts map[string][]Toast
 }
+
+// Toast is one host.toast message from a plugin.
+type Toast struct {
+	Kind string    `json:"kind"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// maxToasts is how many recent toasts are kept per plugin for status.
+const maxToasts = 20
 
 // NewManager constructs a Manager rooted at the given directory. `disabled`
 // is the set of plugin names to skip (typically cfg.Plugins.Disabled).
@@ -44,7 +86,57 @@ func NewManager(root string, bridge HostBridge, disabled []string) *Manager {
 		clients:  make(map[string]*Client),
 		restarts: make(map[string]int),
 		stopCh:   make(chan struct{}),
+		known:    make(map[string]Discovered),
+		running:  make(map[string]chan struct{}),
+		settled:  make(map[string]bool),
+		gaveUp:   make(map[string]bool),
+		toasts:   make(map[string][]Toast),
 	}
+}
+
+// SetOptions installs options; call before Start.
+func (m *Manager) SetOptions(o Options) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.opts = o
+	m.mu.Unlock()
+}
+
+func (m *Manager) maxRestarts() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.opts.MaxRestarts > 0 {
+		return m.opts.MaxRestarts
+	}
+	return MaxRestarts
+}
+
+// changed notifies the OnChange hook without blocking the caller.
+func (m *Manager) changed() {
+	m.mu.RLock()
+	fn := m.opts.OnChange
+	m.mu.RUnlock()
+	if fn == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("plugin: OnChange panic: %v", r)
+			}
+		}()
+		fn()
+	}()
+}
+
+// Root is the plugins directory this manager discovers from.
+func (m *Manager) Root() string {
+	if m == nil {
+		return ""
+	}
+	return m.root
 }
 
 // Start runs discovery and spawns a supervisor for each plugin. Returns
@@ -57,26 +149,138 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	m.mu.Lock()
+	m.ctx = ctx
 	for _, d := range found {
-		if m.disabled[d.Name] {
+		m.known[d.Name] = d
+	}
+	m.mu.Unlock()
+	for _, d := range found {
+		if m.isDisabled(d.Name) {
 			continue
 		}
-		d := d
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			defer func() {
-				if r := recover(); r != nil {
-					log.Printf("plugin: supervise goroutine panic: %v\n%s", r, debug.Stack())
-				}
-			}()
-			m.supervise(ctx, d)
-		}()
+		m.launch(d)
 	}
 	return nil
 }
 
-func (m *Manager) supervise(ctx context.Context, d Discovered) {
+func (m *Manager) isDisabled(name string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.disabled[name]
+}
+
+// launch starts a supervisor goroutine for one discovered plugin.
+func (m *Manager) launch(d Discovered) {
+	m.mu.Lock()
+	if m.stopped || m.running[d.Name] != nil || m.ctx == nil {
+		m.mu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	m.running[d.Name] = stop
+	delete(m.settled, d.Name)
+	ctx := m.ctx
+	m.mu.Unlock()
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("plugin: supervise goroutine panic: %v\n%s", r, debug.Stack())
+			}
+		}()
+		m.supervise(ctx, d, stop)
+	}()
+}
+
+// SetEnabled turns a discovered plugin on or off in this process: disabling
+// shuts its process down and hides its tools and commands; enabling starts
+// it with a fresh restart budget. Persisting the choice (plugins.disabled)
+// is the caller's job.
+func (m *Manager) SetEnabled(name string, enabled bool) error {
+	if m == nil {
+		return fmt.Errorf("plugin: manager not initialized")
+	}
+	m.mu.Lock()
+	d, ok := m.known[name]
+	if !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("plugin: unknown plugin %q", name)
+	}
+	if enabled {
+		delete(m.disabled, name)
+		m.restarts[name] = 0
+		delete(m.gaveUp, name)
+		m.mu.Unlock()
+		m.launch(d)
+		m.changed()
+		return nil
+	}
+	m.disabled[name] = true
+	stop := m.running[name]
+	delete(m.running, name)
+	client := m.clients[name]
+	delete(m.clients, name)
+	m.mu.Unlock()
+	if stop != nil {
+		close(stop)
+	}
+	if client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = client.Shutdown(ctx)
+		cancel()
+	}
+	m.changed()
+	return nil
+}
+
+// WaitReady blocks until every enabled plugin's first start attempt has
+// finished (connected or failed) or ctx ends. Tools a plugin registers
+// right after initialize may land a moment later; OnChange reports them.
+func (m *Manager) WaitReady(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		m.mu.RLock()
+		pending := 0
+		for name := range m.running {
+			if !m.settled[name] {
+				pending++
+			}
+		}
+		m.mu.RUnlock()
+		if pending == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (m *Manager) settle(name string) {
+	m.mu.Lock()
+	m.settled[name] = true
+	m.mu.Unlock()
+}
+
+func (m *Manager) supervise(ctx context.Context, d Discovered, stop <-chan struct{}) {
+	defer func() {
+		// Leave the slot free so SetEnabled can start the plugin again
+		// (after a crash give-up, or a stop while disabled).
+		m.mu.Lock()
+		if m.running[d.Name] == stop {
+			delete(m.running, d.Name)
+		}
+		m.settled[d.Name] = true
+		m.mu.Unlock()
+	}()
 	backoff := time.Second
 	for {
 		select {
@@ -84,23 +288,41 @@ func (m *Manager) supervise(ctx context.Context, d Discovered) {
 			return
 		case <-m.stopCh:
 			return
+		case <-stop:
+			return
 		default:
 		}
-		if m.restartsFor(d.Name) >= MaxRestarts {
+		if m.restartsFor(d.Name) >= m.maxRestarts() {
+			m.mu.Lock()
+			m.gaveUp[d.Name] = true
+			m.mu.Unlock()
+			m.changed()
 			return
 		}
-		client := NewClient(d.Name, d.EntryPath, d.EntryArgs, d.Env, m.bridge)
+		client := NewClient(d.Name, d.EntryPath, d.EntryArgs, d.Env, m.pluginBridge(d.Name))
+		client.onChange = m.changed
 		if d.StaticManifest != nil {
 			client.SetStaticManifest(*d.StaticManifest)
 		}
 		err := client.Start(ctx)
+		select {
+		case <-stop:
+			// Disabled while starting: do not publish this client.
+			_ = client.Shutdown(context.Background())
+			return
+		default:
+		}
 		m.installClient(d.Name, client)
+		m.settle(d.Name)
+		m.changed()
 		if err != nil {
 			m.bumpRestart(d.Name)
 			select {
 			case <-ctx.Done():
 				return
 			case <-m.stopCh:
+				return
+			case <-stop:
 				return
 			case <-time.After(backoff):
 			}
@@ -114,16 +336,23 @@ func (m *Manager) supervise(ctx context.Context, d Discovered) {
 		// crash-replace) sets shuttingDown on the Client; skip the
 		// restart-counter bump in that case so an intentional teardown
 		// doesn't blow the MaxRestarts budget.
-		_ = client.Wait()
+		waitErr := client.Wait()
 		if client.IsShuttingDown() {
 			return
 		}
-		client.setError(fmt.Errorf("plugin process exited"))
+		if waitErr != nil {
+			client.setError(fmt.Errorf("plugin process exited: %v", waitErr))
+		} else {
+			client.setError(fmt.Errorf("plugin process exited"))
+		}
 		m.bumpRestart(d.Name)
+		m.changed()
 		select {
 		case <-ctx.Done():
 			return
 		case <-m.stopCh:
+			return
+		case <-stop:
 			return
 		case <-time.After(backoff):
 		}
@@ -274,31 +503,246 @@ func (m *Manager) ContextProviders() []*Client {
 	return out
 }
 
-// Status returns a snapshot for the /plugins dialog.
+// Status returns a snapshot for the /plugins dialog: every discovered plugin
+// (including disabled ones and ones still starting) plus any client the
+// manager holds.
 func (m *Manager) Status() []Status {
 	if m == nil {
 		return nil
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make([]Status, 0, len(m.clients))
-	for name, c := range m.clients {
-		s := Status{
-			Name:     name,
-			Version:  c.Manifest().Version,
-			Running:  c.Connected(),
-			Tools:    len(c.Tools()),
-			Commands: len(c.Commands()),
-			Restarts: m.restarts[name],
-			Disabled: m.disabled[name],
+	names := make(map[string]bool, len(m.known)+len(m.clients))
+	for name := range m.known {
+		names[name] = true
+	}
+	for name := range m.clients {
+		names[name] = true
+	}
+	limit := m.opts.MaxRestarts
+	if limit <= 0 {
+		limit = MaxRestarts
+	}
+	out := make([]Status, 0, len(names))
+	for name := range names {
+		s := Status{Name: name, Restarts: m.restarts[name], Disabled: m.disabled[name], GaveUp: m.gaveUp[name], MaxRestarts: limit}
+		if d, ok := m.known[name]; ok && d.StaticManifest != nil {
+			s.Version, s.Description = d.StaticManifest.Version, d.StaticManifest.Description
 		}
-		if e := c.LastError(); e != nil {
-			s.LastError = e.Error()
+		if c, ok := m.clients[name]; ok {
+			man := c.Manifest()
+			if man.Version != "" {
+				s.Version = man.Version
+			}
+			if man.Description != "" {
+				s.Description = man.Description
+			}
+			s.Running = c.Connected()
+			for _, t := range c.Tools() {
+				s.ToolNames = append(s.ToolNames, t.Name)
+			}
+			for _, d := range c.Commands() {
+				s.CommandIDs = append(s.CommandIDs, d.ID)
+			}
+			sort.Strings(s.ToolNames)
+			sort.Strings(s.CommandIDs)
+			s.Tools, s.Commands = len(s.ToolNames), len(s.CommandIDs)
+			s.Events = c.SubscribedEvents()
+			sort.Strings(s.Events)
+			s.ContextProvider = c.HasContextProvider()
+			if e := c.LastError(); e != nil {
+				s.LastError = e.Error()
+			}
 		}
+		switch {
+		case s.Disabled:
+			s.State = "disabled"
+		case s.Running:
+			s.State = "running"
+		case s.GaveUp:
+			s.State = "crashed"
+		case s.LastError != "":
+			s.State = "failed"
+		default:
+			s.State = "starting"
+		}
+		s.Toasts = append([]Toast(nil), m.toasts[name]...)
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// lookupTool returns a connected plugin's tool declaration.
+func (m *Manager) lookupTool(plugin, tool string) (ToolDecl, bool) {
+	if m == nil {
+		return ToolDecl{}, false
+	}
+	m.mu.RLock()
+	c, ok := m.clients[plugin]
+	m.mu.RUnlock()
+	if !ok || !c.Connected() {
+		return ToolDecl{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	t, ok := c.tools[tool]
+	return t, ok
+}
+
+// RescanTools registers an adapter for every connected plugin tool the
+// registry does not have yet. Adapters of stopped plugins stay registered
+// but report themselves unavailable, so they drop out of the tool list.
+func (m *Manager) RescanTools(has func(name string) bool, register func(*ToolAdapter) error) int {
+	added := 0
+	for _, tw := range m.Tools() {
+		adapter := NewToolAdapter(m, tw.Plugin, tw.Tool.Name)
+		if has(adapter.Name()) {
+			continue
+		}
+		if err := register(adapter); err == nil {
+			added++
+		}
+	}
+	return added
+}
+
+// SlashCommand is a plugin command as the chat sees it: Name is what the
+// user types after "/" (the bare command id when no other plugin uses it,
+// otherwise "<plugin>:<id>").
+type SlashCommand struct {
+	Name        string `json:"name"`
+	Plugin      string `json:"plugin"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+}
+
+// SlashCommands lists connected plugins' commands with their chat names.
+func (m *Manager) SlashCommands() []SlashCommand {
+	cmds := m.Commands()
+	count := map[string]int{}
+	for _, c := range cmds {
+		count[strings.ToLower(c.Command.ID)]++
+	}
+	out := make([]SlashCommand, 0, len(cmds))
+	for _, c := range cmds {
+		name := strings.ToLower(c.Command.ID)
+		if count[name] > 1 {
+			name = strings.ToLower(c.Plugin) + ":" + name
+		}
+		out = append(out, SlashCommand{Name: name, Plugin: c.Plugin, ID: c.Command.ID, Title: c.Command.Title, Description: c.Command.Description})
+	}
+	return out
+}
+
+// ResolveSlash maps a typed command name (without "/") to its plugin
+// command. "<plugin>:<id>" always works; the bare id works when unique.
+func (m *Manager) ResolveSlash(name string) (SlashCommand, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return SlashCommand{}, false
+	}
+	for _, c := range m.SlashCommands() {
+		if c.Name == name || strings.ToLower(c.Plugin)+":"+strings.ToLower(c.ID) == name {
+			return c, true
+		}
+	}
+	return SlashCommand{}, false
+}
+
+// RunSlash invokes a plugin command and returns what to show in the chat:
+// the command's text result when it returns one, plus any toasts the plugin
+// sent while it ran.
+func (m *Manager) RunSlash(ctx context.Context, cmd SlashCommand, args string) (string, error) {
+	if m == nil {
+		return "", fmt.Errorf("plugin: manager not initialized")
+	}
+	m.mu.RLock()
+	c, ok := m.clients[cmd.Plugin]
+	before := len(m.toasts[cmd.Plugin])
+	m.mu.RUnlock()
+	if !ok || !c.Connected() {
+		return "", fmt.Errorf("plugin %q is not running", cmd.Plugin)
+	}
+	raw, err := c.InvokeCommandResult(ctx, cmd.ID, args)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	if text := resultText(raw); text != "" {
+		lines = append(lines, text)
+	}
+	m.mu.RLock()
+	toasts := m.toasts[cmd.Plugin]
+	if before > len(toasts) {
+		before = 0
+	}
+	for _, t := range toasts[before:] {
+		lines = append(lines, t.Text)
+	}
+	m.mu.RUnlock()
+	if len(lines) == 0 {
+		return fmt.Sprintf("Ran /%s (plugin %s).", cmd.Name, cmd.Plugin), nil
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// resultText pulls a display string out of a command.invoke result.
+func resultText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil {
+		for _, key := range []string{"text", "message", "output", "result"} {
+			if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	return ""
+}
+
+// pluginBridge wraps the host bridge so toasts are recorded per plugin.
+func (m *Manager) pluginBridge(name string) HostBridge {
+	return &recordingHostBridge{m: m, name: name}
+}
+
+type recordingHostBridge struct {
+	m    *Manager
+	name string
+}
+
+func (b *recordingHostBridge) SessionInfo() SessionInfo {
+	if b.m.bridge == nil {
+		return SessionInfo{}
+	}
+	return b.m.bridge.SessionInfo()
+}
+
+func (b *recordingHostBridge) ConfigValue(key string) (any, bool) {
+	if b.m.bridge == nil {
+		return nil, false
+	}
+	return b.m.bridge.ConfigValue(key)
+}
+
+func (b *recordingHostBridge) Toast(kind, text string) {
+	b.m.mu.Lock()
+	list := append(b.m.toasts[b.name], Toast{Kind: kind, Text: text, At: time.Now().UTC()})
+	if len(list) > maxToasts {
+		list = list[len(list)-maxToasts:]
+	}
+	b.m.toasts[b.name] = list
+	b.m.mu.Unlock()
+	if b.m.bridge != nil {
+		b.m.bridge.Toast(kind, "["+b.name+"] "+text)
+	}
 }
 
 // Counts returns (running, failed) for the status bar.
@@ -384,7 +828,13 @@ func (m *Manager) Provide(ctx context.Context, prompt, sessionID string) []Conte
 				// Always send so the collector never blocks forever.
 				results <- it
 			}()
-			callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			m.mu.RLock()
+			timeout := m.opts.ContextTimeout
+			m.mu.RUnlock()
+			if timeout <= 0 {
+				timeout = DefaultContextTimeout
+			}
+			callCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			snippets, err := c.Provide(callCtx, prompt, sessionID)
 			if err != nil {

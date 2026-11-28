@@ -137,6 +137,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				return ch, nil
 			}
 		}
+		a.emit("user_message", map[string]any{"content": userInput, "session_id": a.SessionID()})
 
 		// §7.5 Slash command fast-path: parse slash commands in the streaming
 		// path so /safe, /auto, /yolo, /plan, /build, /think, and /compact
@@ -153,6 +154,15 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				close(ch)
 				return ch, nil
 			}
+		} else if msg, handled := a.handleExternalSlash(ctx, userInput); handled {
+			ch := make(chan StreamEvent, 1)
+			ch <- StreamEvent{
+				Type:   EventDone,
+				Result: &RunResult{Response: msg, Model: a.Model()},
+				Model:  a.Model(),
+			}
+			close(ch)
+			return ch, nil
 		}
 
 	}
@@ -593,6 +603,13 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 							}
 							return v
 						}(),
+					})
+					// Notify subscribers (plugins, journal) before execution,
+					// as the non-streaming loop does.
+					a.emit("tool_call", map[string]any{
+						"tool":       call.Name,
+						"input":      call.Arguments,
+						"session_id": a.SessionID(),
 					})
 
 					if a.hooks != nil {

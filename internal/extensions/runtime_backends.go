@@ -37,8 +37,10 @@ func NewConfiguredManager(reg *skills.Registry, cfg *config.Config, home string)
 	return manager
 }
 
-// PluginsBackend uses real discovery. The application has not connected a
-// plugin process manager, so discovery is never presented as active execution.
+// PluginsBackend lists discovered plugins for processes that do not run
+// them (the `overkill extensions` CLI). Runtimes that load plugins (desktop,
+// TUI, serve, ACP, daemon) replace it with LivePluginsBackend, which reports
+// the running state and switches plugins on and off.
 type PluginsBackend struct {
 	root     string
 	disabled []string
@@ -64,7 +66,7 @@ func (b *PluginsBackend) List() ([]Extension, error) {
 			description = item.StaticManifest.Description
 			version = item.StaticManifest.Version
 		}
-		out = append(out, Extension{Kind: KindPlugin, ID: item.Name, Name: item.Name, Description: description, Source: b.root, UnsupportedReason: "Plugin runtime is not connected; edit startup configuration to change policy.", Metadata: map[string]string{"runtime_state": "discovered_not_running", "configured_enabled": strconv.FormatBool(enabled), "version": version}})
+		out = append(out, Extension{Kind: KindPlugin, ID: item.Name, Name: item.Name, Description: description, Source: b.root, UnsupportedReason: "Discovery only: this command does not run plugins. Running Overkill (desktop, TUI, serve, run) loads enabled plugins; switch them in the desktop Plugins tab or with plugins.disabled in config.toml.", Metadata: map[string]string{"runtime_state": "discovered", "configured_enabled": strconv.FormatBool(enabled), "version": version}})
 	}
 	return out, nil
 }

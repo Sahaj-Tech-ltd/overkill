@@ -516,6 +516,65 @@ type VisionConfig struct {
 type PluginsConfig struct {
 	Disabled []string `toml:"disabled"`
 	Dir      string   `toml:"dir"`
+	// Enabled loads installed plugins into every runtime (default true).
+	Enabled *bool `toml:"enabled,omitempty"`
+	// MaxRestarts is how often a crashing plugin is restarted before it is
+	// left stopped until the next launch (default 3).
+	MaxRestarts int `toml:"max_restarts,omitempty"`
+	// StartTimeoutSec is how long one-shot runs (overkill run, gateway
+	// commands) wait for plugins to start before the first turn
+	// (default 10). Long-running servers never wait: plugin tools appear
+	// as each plugin registers them.
+	StartTimeoutSec int `toml:"start_timeout_sec,omitempty"`
+	// ContextMaxChars caps the plugin context added to the system prompt
+	// each turn (default 8000).
+	ContextMaxChars int `toml:"context_max_chars,omitempty"`
+	// ContextTimeoutMS bounds each plugin's context.provide call
+	// (default 2000).
+	ContextTimeoutMS int `toml:"context_timeout_ms,omitempty"`
+}
+
+// Plugin runtime defaults (plugins.* keys).
+const (
+	DefaultPluginMaxRestarts      = 3
+	DefaultPluginStartTimeoutSec  = 10
+	DefaultPluginContextMaxChars  = 8000
+	DefaultPluginContextTimeoutMS = 2000
+)
+
+// IsEnabled reports plugins.enabled (default true).
+func (c PluginsConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
+
+// MaxRestartsOrDefault is plugins.max_restarts or its default.
+func (c PluginsConfig) MaxRestartsOrDefault() int {
+	if c.MaxRestarts > 0 {
+		return c.MaxRestarts
+	}
+	return DefaultPluginMaxRestarts
+}
+
+// StartTimeout is plugins.start_timeout_sec or its default.
+func (c PluginsConfig) StartTimeout() time.Duration {
+	if c.StartTimeoutSec > 0 {
+		return time.Duration(c.StartTimeoutSec) * time.Second
+	}
+	return DefaultPluginStartTimeoutSec * time.Second
+}
+
+// ContextMaxCharsOrDefault is plugins.context_max_chars or its default.
+func (c PluginsConfig) ContextMaxCharsOrDefault() int {
+	if c.ContextMaxChars > 0 {
+		return c.ContextMaxChars
+	}
+	return DefaultPluginContextMaxChars
+}
+
+// ContextTimeout is plugins.context_timeout_ms or its default.
+func (c PluginsConfig) ContextTimeout() time.Duration {
+	if c.ContextTimeoutMS > 0 {
+		return time.Duration(c.ContextTimeoutMS) * time.Millisecond
+	}
+	return DefaultPluginContextTimeoutMS * time.Millisecond
 }
 
 // CronConfig governs the cron scheduler's behaviour. Cron jobs produce

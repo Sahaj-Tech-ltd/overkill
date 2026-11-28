@@ -52,6 +52,16 @@ type Client struct {
 	// manifest the plugin returns from initialize; mismatches mark the
 	// client unhealthy.
 	staticManifest *Manifest
+
+	// onChange, when set by the Manager, is called after the plugin
+	// registers a tool or command.
+	onChange func()
+}
+
+func (c *Client) notifyChange() {
+	if c.onChange != nil {
+		c.onChange()
+	}
 }
 
 // NewClient prepares a client; call Start to spawn it.
@@ -215,6 +225,7 @@ func (c *Client) installHostHandlers() {
 		c.mu.Lock()
 		c.tools[t.Name] = t
 		c.mu.Unlock()
+		c.notifyChange()
 		return map[string]bool{"ok": true}, nil
 	})
 
@@ -229,6 +240,7 @@ func (c *Client) installHostHandlers() {
 		c.mu.Lock()
 		c.commands[d.ID] = d
 		c.mu.Unlock()
+		c.notifyChange()
 		return map[string]bool{"ok": true}, nil
 	})
 
@@ -346,14 +358,19 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 
 // InvokeCommand fires a slash-command invocation at the plugin.
 func (c *Client) InvokeCommand(ctx context.Context, id, args string) error {
+	_, err := c.InvokeCommandResult(ctx, id, args)
+	return err
+}
+
+// InvokeCommandResult is InvokeCommand that also returns the plugin's result.
+func (c *Client) InvokeCommandResult(ctx context.Context, id, args string) (json.RawMessage, error) {
 	if c.conn == nil {
-		return fmt.Errorf("plugin: not started")
+		return nil, fmt.Errorf("plugin: not started")
 	}
-	_, err := c.conn.Call(ctx, "command.invoke", map[string]any{
+	return c.conn.Call(ctx, "command.invoke", map[string]any{
 		"id":   id,
 		"args": args,
 	})
-	return err
 }
 
 // FireEvent delivers a notification for a subscribed event.

@@ -34,7 +34,7 @@ var wiringExemptPackages = map[string]bool{
 	"internal/hooks":           true, // registry-based, no direct NewXxx wiring needed
 	"internal/skills":          true, // registry-based
 	"internal/events":          true, // registry-based
-	"internal/plugin":          true, // manager-driven via NewManager
+	"internal/plugin":          true, // manager-driven: pluginhost.New builds the Manager in every runtime
 	"internal/gateway":         true, // bot constructors wired from daemon_gateways.go
 	"internal/diagnostic":      true, // on-demand, not wired at boot
 	"internal/introspection":   true, // on-demand, not wired at boot

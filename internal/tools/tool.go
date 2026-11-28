@@ -144,6 +144,31 @@ func (r *Registry) Has(name string) bool {
 	return ok
 }
 
+// RiskDeclaringTool is an optional interface for tools that declare their
+// own approval risk (low, medium or high), such as plugin tools.
+type RiskDeclaringTool interface {
+	RiskLevel() string
+}
+
+// DeclaredRisk returns the risk a registered tool declares for itself, if it
+// implements RiskDeclaringTool.
+func (r *Registry) DeclaredRisk(name string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	r.mu.RLock()
+	t, ok := r.tools[name]
+	r.mu.RUnlock()
+	if !ok {
+		return "", false
+	}
+	d, ok := t.(RiskDeclaringTool)
+	if !ok {
+		return "", false
+	}
+	return d.RiskLevel(), true
+}
+
 func (r *Registry) Get(name string) (Tool, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

@@ -335,6 +335,11 @@ func (a *Agent) checkToolApproval(toolName, args string) bool {
 		return true
 	}
 	risk := classifyToolRisk(toolName, args)
+	// A tool's own declaration (plugin tools) can raise the risk, never
+	// lower it below the built-in classification.
+	if declared, ok := a.declaredToolRisk(toolName); ok && riskRank(declared) > riskRank(risk) {
+		risk = declared
+	}
 	if risk == "low" {
 		a.mu.RLock()
 		requiresApproval := a.autoMode != nil && a.autoMode.IsSafe()
@@ -344,6 +349,30 @@ func (a *Agent) checkToolApproval(toolName, args string) bool {
 		}
 	}
 	return a.approvalCheck(toolName, args, risk)
+}
+
+func riskRank(risk string) int {
+	switch risk {
+	case "low":
+		return 0
+	case "high":
+		return 2
+	}
+	return 1
+}
+
+// declaredToolRisk is the risk a registered tool declares for itself (plugin
+// tools do), when it is one of low, medium or high.
+func (a *Agent) declaredToolRisk(toolName string) (string, bool) {
+	a.mu.RLock()
+	reg := a.toolRegistry
+	a.mu.RUnlock()
+	risk, ok := reg.DeclaredRisk(toolName)
+	switch risk {
+	case "low", "medium", "high":
+		return risk, ok
+	}
+	return "", false
 }
 
 // classifyToolRisk returns a coarse risk label for permission UX. Anything

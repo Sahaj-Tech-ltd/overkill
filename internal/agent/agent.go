@@ -130,6 +130,9 @@ type Agent struct {
 	// caller's responsibility — the agent treats an empty return as "nothing
 	// to add" and never blocks the loop on it.
 	contextProviderFn func(ctx context.Context, sessionID string) string
+	// externalSlash handles slash commands the agent does not know (plugin
+	// commands); see SetExternalSlashHandler.
+	externalSlash ExternalSlashHandler
 	// eventFn, if set, is fired (best-effort, fire-and-forget) at known
 	// lifecycle moments: tool_call, compact, error. Plugins subscribe.
 	eventFn func(event string, payload map[string]any)
@@ -1323,6 +1326,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 			obs.fn(userInput)
 		}()
 	}
+	a.emit("user_message", map[string]any{"content": userInput, "session_id": a.SessionID()})
 
 	// §7.5 slash commands: handle /safe, /auto, /yolo, /plan, /build
 	// before entering the agent loop. Commands return an immediate response
@@ -1333,6 +1337,8 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 				return &RunResult{Response: msg, Model: a.Model()}, nil
 			}
 		}
+	} else if msg, handled := a.handleExternalSlash(ctx, userInput); handled {
+		return &RunResult{Response: msg, Model: a.Model()}, nil
 	}
 
 	goalCtx, goalTurn, goalErr := a.beginGoalTurn(ctx)
