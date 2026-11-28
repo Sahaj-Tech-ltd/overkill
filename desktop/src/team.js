@@ -3204,16 +3204,26 @@ ${s.textarea.value}`;
       await picker.load();
     }},
     {id: 'orders', label: 'Standing orders', async render(box) {
+      // Orders live per Overkill home: the chat agent's backend home, or the
+      // CLI/daemon/tools home. Each runtime puts its enabled orders into every
+      // system prompt (standing_orders.inject); /orders manages them in chat.
+      const teamApi = window.overkillTeam;
       const text = el('input', {type: 'text', maxlength: '2000', placeholder: 'e.g. Always run the tests before saying a change is done.', 'aria-label': 'New standing order', class: 'mem-search'});
       const form = el('form', {class: 'mem-bar'}, text, el('button', {type: 'submit', text: 'Add'}));
-      const holder = el('div');
-      const load = async () => holder.replaceChildren(listView(await memCall('standing_order_list'), 'No standing orders yet.', o => [
-        button(o.enabled === false ? 'Turn on' : 'Turn off', 'subtle', () => attempt(async () => { await memCall('standing_order_toggle', {id: o.id, enabled: o.enabled === false}); load(); })),
-        button('Remove', 'subtle', () => attempt(async () => { await memCall('standing_order_remove', {id: o.id}); announce('Standing order removed.'); load(); })),
-      ]));
-      form.addEventListener('submit', event => { event.preventDefault(); if (!text.value.trim()) return; attempt(async () => { await memCall('standing_order_add', {text: text.value.trim()}); text.value = ''; announce('Standing order added.'); load(); }); });
-      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Rules every agent follows in every session.'}), form, holder);
-      await load();
+      const holder = el('div'), where = el('p', {class: 'dialog-help'});
+      let picker = null;
+      const load = async () => {
+        const r = await teamApi.ordersList({home: picker.value()});
+        where.textContent = `Rules the agent follows in every session; enabled ones are added to every system prompt. Saved in ${r.home}. In chat: /orders.`;
+        holder.replaceChildren(listView(r.orders, 'No standing orders yet.', o => [
+          button(o.enabled === false ? 'Turn on' : 'Turn off', 'subtle', () => attempt(async () => { await teamApi.ordersSet({home: picker.value(), id: o.id, enabled: o.enabled === false}); load(); })),
+          button('Remove', 'subtle', () => attempt(async () => { await teamApi.ordersRemove({home: picker.value(), id: o.id}); announce('Standing order removed.'); load(); })),
+        ]));
+      };
+      picker = await homePicker('orders', () => load());
+      form.addEventListener('submit', event => { event.preventDefault(); if (!text.value.trim()) return; attempt(async () => { await teamApi.ordersAdd({home: picker.value(), text: text.value.trim()}); text.value = ''; announce('Standing order added.'); load(); }); });
+      box.replaceChildren(picker.row, where, form, holder);
+      await picker.load();
     }},
     {id: 'learnings', label: 'Learnings', async render(box) {
       const holder = el('div');

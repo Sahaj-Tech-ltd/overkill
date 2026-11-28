@@ -15,7 +15,11 @@ const PERSONALITY = ['off', 'subtle', 'witty', 'full'];
 const COMPACTION = ['auto', 'seahorse', 'lcm', 'legacy'];
 const SAFETY_PROFILES = ['yolo', 'default', 'paranoid', 'enterprise', 'remote'];
 const MODEL_ID = /^[\w./:@+-]{1,200}$/;
-const BEHAVIOUR_DEFAULTS = Object.freeze({thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'});
+// Context engines (docs/context-engines.md): reflexion notes, harness notes,
+// standing orders and introspection notes default on; prompt compression is
+// off (an extra model call that rewrites tool guidance lossily).
+const BEHAVIOUR_DEFAULTS = Object.freeze({thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
+const BEHAVIOUR_SWITCHES = ['rewriter', 'autoMemory', 'promptCompress', 'reflexion', 'harnessDigest', 'standingOrders', 'introspection'];
 function validateBehaviour(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Agent behaviour must be an object.');
   for (const key of Object.keys(input)) if (!Object.hasOwn(BEHAVIOUR_DEFAULTS, key)) throw new Error('Unknown agent behaviour setting.');
@@ -23,7 +27,7 @@ function validateBehaviour(input) {
   if (!THINKING.includes(out.thinking)) throw new Error('Choose a thinking level.');
   if (!PERSONALITY.includes(out.personality)) throw new Error('Choose a personality level.');
   if (typeof out.language !== 'string' || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(out.language)) throw new Error('Enter a language code such as en or pt-BR.');
-  for (const key of ['rewriter', 'autoMemory']) if (typeof out[key] !== 'boolean') throw new Error('Invalid agent behaviour switch.');
+  for (const key of BEHAVIOUR_SWITCHES) if (typeof out[key] !== 'boolean') throw new Error('Invalid agent behaviour switch.');
   if (!COMPACTION.includes(out.compaction)) throw new Error('Choose a compaction strategy.');
   for (const key of ['compactSoft', 'compactHard']) if (!Number.isInteger(out[key]) || out[key] < 1 || out[key] > 100) throw new Error('Compaction triggers must be whole percentages from 1 to 100.');
   if (out.compactSoft >= out.compactHard) throw new Error('The soft compaction trigger must be below the hard trigger.');
@@ -41,7 +45,7 @@ const EXCLUSIVE_FORBIDDEN = new Set(['providers', 'session', 'version']);
 // the Settings dialog and the Exclusives panel never disagree.
 // personality.level and compaction.strategy are not booleans: the switch maps
 // to a level (off, or the saved level / subtle) and a strategy (seahorse / auto).
-const EXCLUSIVE_MANAGED = Object.freeze({'rewriter.enabled': ['behaviour', 'rewriter'], 'auto_memory.enabled': ['behaviour', 'autoMemory'], 'agent.instructions.enabled': ['settings', 'workspaceInstructions'], 'personality.level': ['behaviour', 'personality'], 'compaction.strategy': ['behaviour', 'compaction']});
+const EXCLUSIVE_MANAGED = Object.freeze({'rewriter.enabled': ['behaviour', 'rewriter'], 'auto_memory.enabled': ['behaviour', 'autoMemory'], 'agent.instructions.enabled': ['settings', 'workspaceInstructions'], 'personality.level': ['behaviour', 'personality'], 'compaction.strategy': ['behaviour', 'compaction'], 'compaction.prompt_compress': ['behaviour', 'promptCompress'], 'reflexion.enabled': ['behaviour', 'reflexion'], 'harness_digest.enabled': ['behaviour', 'harnessDigest'], 'standing_orders.inject': ['behaviour', 'standingOrders'], 'introspection.inject': ['behaviour', 'introspection']});
 const SWITCH_VALUE = Object.freeze({
   personality: (on, current) => (on ? (current && current !== 'off' ? current : 'subtle') : 'off'),
   compaction: (on, current) => (on ? 'seahorse' : current && current !== 'seahorse' ? current : 'auto'),
@@ -190,7 +194,8 @@ function configTOML(settings, backendHome) {
   if (behaviour) {
     text += `[thinking]\nlevel = ${quote(behaviour.thinking)}\n[personality]\nlevel = ${quote(behaviour.personality)}\nlanguage = ${quote(behaviour.language)}\n`;
     text += `[rewriter]\nenabled = ${behaviour.rewriter}\nstrip_sycophancy = ${behaviour.rewriter}\nanti_pattern_guard = ${behaviour.rewriter}\nllm_rewrite = false\n`;
-    text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\n`;
+    text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\nprompt_compress = ${behaviour.promptCompress}\n`;
+    text += `[reflexion]\nenabled = ${behaviour.reflexion}\n[harness_digest]\nenabled = ${behaviour.harnessDigest}\n[standing_orders]\ninject = ${behaviour.standingOrders}\n[introspection]\ninject = ${behaviour.introspection}\n`;
   }
   return mergeExclusives(text, settings.exclusives);
 }

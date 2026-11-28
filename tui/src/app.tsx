@@ -193,10 +193,14 @@ export function App(): React.JSX.Element {
       retryLastMessage,
       backend,
       sessionId,
+      send: (text: string) => {
+        void sendMessage(text);
+      },
       themeName,
       setTheme,
     }),
     [
+      sendMessage,
       open,
       close,
       exit,

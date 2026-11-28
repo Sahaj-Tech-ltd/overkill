@@ -49,6 +49,11 @@ theme = "catppuccin-mocha"
 | `acp` | `enabled`, `addr` |
 | `mcp.servers.<name>` | `command`, `args` |
 | `ui` | `theme` |
+| `compaction` | `prompt_compress` and `prompt_compress_*` (see [context engines](../context-engines.md)) |
+| `reflexion` | `enabled`, `max_notes_per_turn` |
+| `harness_digest` | `enabled`, `max_items`, `max_chars`, `dedupe_window_sec`, `kinds`, `journal_alerts` |
+| `standing_orders` | `inject`, `max_chars` |
+| `introspection` | `inject`, `prompt_max_chars`, `max_input_chars`, `max_files`, `max_todo_matches`, `timeout_sec`, `model` |
 
 Provider env vars (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are auto-detected and substituted into `${...}` placeholders.
 

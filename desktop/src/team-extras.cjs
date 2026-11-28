@@ -191,6 +191,7 @@ function createTeamExtras(deps) {
   const {executable, chatHome, teamHome, hub} = deps;
   const workspace = () => (typeof deps.workspace === 'function' ? deps.workspace() : deps.workspace) || '';
   const run = deps.run || ((args, options = {}) => runCli(executable, args, {cwd: workspace() || undefined, ...options}));
+  const ORDER_ID = /^[0-9a-f-]{8,64}$/i;
   const homeDir = which => (which === 'team' ? teamHome : chatHome);
   const homeEnv = which => ({OVERKILL_HOME: homeDir(which)});
   const needWorkspace = () => { const w = workspace(); if (!w) throw new Error('Choose a workspace folder first.'); return w; };
@@ -230,6 +231,31 @@ function createTeamExtras(deps) {
       await fsp.mkdir(path.dirname(file), {recursive: true});
       await fsp.writeFile(file, text, 'utf8');
       return {ok: true, path: file};
+    },
+    // Standing orders for either home (`overkill orders`): the chat agent's
+    // orders live in the chat backend home, the CLI/daemon/tools ones in the
+    // team home. Every runtime injects the enabled ones into its prompts.
+    ordersList: async input => {
+      const r = await cliMaybeJSON(['orders', 'list'], {env: homeEnv(input?.home), timeoutMs: 30000});
+      return {home: homeDir(input?.home), orders: Array.isArray(r.json) ? r.json.slice(0, 500).map(o => ({id: String(o?.id || ''), text: String(o?.text || '').slice(0, 2000), enabled: o?.enabled !== false})).filter(o => o.id) : []};
+    },
+    ordersAdd: async input => {
+      const text = typeof input?.text === 'string' ? input.text.trim() : '';
+      if (!text || text.length > 2000 || /[\r\n\0]/.test(text)) throw new Error('A standing order is one line of text, under 2,000 characters.');
+      await cli(['orders', 'add', '--', text], {env: homeEnv(input?.home), timeoutMs: 30000});
+      return {ok: true};
+    },
+    ordersSet: async input => {
+      const id = String(input?.id || '');
+      if (!ORDER_ID.test(id)) throw new Error('Invalid standing order.');
+      await cli(['orders', 'set', id, input?.enabled === true ? 'on' : 'off'], {env: homeEnv(input?.home), timeoutMs: 30000});
+      return {ok: true};
+    },
+    ordersRemove: async input => {
+      const id = String(input?.id || '');
+      if (!ORDER_ID.test(id)) throw new Error('Invalid standing order.');
+      await cli(['orders', 'rm', id], {env: homeEnv(input?.home), timeoutMs: 30000});
+      return {ok: true};
     },
     configShow: async input => (await cli(['config', 'show'], {env: homeEnv(input?.home), timeoutMs: 30000})).stdout,
     configSet: async input => {
