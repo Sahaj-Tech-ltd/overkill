@@ -716,6 +716,18 @@ type SessionConfig struct {
 	ArchiveDir string `toml:"archive_dir,omitempty"`
 }
 
+// DefaultSeahorseDepthWarning is compaction.seahorse_depth_warning's default.
+const DefaultSeahorseDepthWarning = 2
+
+// SeahorseDepthWarningLevel is compaction.seahorse_depth_warning, or its
+// default when unset.
+func (c CompactionConfig) SeahorseDepthWarningLevel() int {
+	if c.SeahorseDepthWarning > 0 {
+		return c.SeahorseDepthWarning
+	}
+	return DefaultSeahorseDepthWarning
+}
+
 // ResolvedArchiveDir is ArchiveDir, or <data_dir>/session-archive when unset.
 // It is empty only when neither directory is known.
 func (c SessionConfig) ResolvedArchiveDir() string {
@@ -752,7 +764,12 @@ type CompactionConfig struct {
 	SoftTriggerPercent int `toml:"soft_trigger_percent"`
 	HardTriggerPercent int `toml:"hard_trigger_percent"`
 	PreserveMessages   int `toml:"preserve_messages"`
-	MaxSummaryTokens   int `toml:"max_summary_tokens"`
+	// SeahorseDepthWarning is the Seahorse summary depth at which compacted
+	// history carries a warning not to assert details from condensed
+	// summaries without expanding them (memory_expand). Default 2; 0 means
+	// the default.
+	SeahorseDepthWarning int `toml:"seahorse_depth_warning,omitempty"`
+	MaxSummaryTokens     int `toml:"max_summary_tokens"`
 	// Model overrides the model used for the summarisation LLM call.
 	// Empty falls back to the same provider's cheapest listed model at runtime.
 	Model string `toml:"model,omitempty"`

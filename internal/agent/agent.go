@@ -203,9 +203,6 @@ type Agent struct {
 	// When Enabled, the agent emits a short natural-language preamble
 	// via the event callback before every tool execution.
 	thinkConfig ThinkConfig
-	// seqProcessor is the sequential multi-item processor. Lazily
-	// allocated on first use when seqEnabled is true.
-	seqProcessor *SequentialProcessor
 	// classifier is the content classifier for pre-action reflection
 	// (§8.6.2). Allocated once, reused across turns.
 	classifier *ContentClassifier

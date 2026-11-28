@@ -123,8 +123,7 @@ var knownWiredConstructors = map[string]bool{
 	"agent.NewErrorRecovery":                 true,  // WIRED: auto-created in agent.New()
 	"agent.NewToolInventory":                 true,  // WIRED: situational awareness, SetToolInventory called at boot
 	"agent.NewSelfEvaluateLoop":              true,  // WIRED: called in slash_commands.go /auto, /build handlers
-	"agent.NewDecomposer":                    true,  // WIRED: created by NewSequentialProcessor + used in subagent manager
-	"agent.NewSequentialProcessor":           true,  // WIRED: lazy-created in runSequential() via /think toggle
+	"agent.NewDecomposer":                    true,  // WIRED: sequentialItems (runSequential/streamSequential, /think)
 	"agent.NewItemContext":                   false, // DEAD: never created in production, only in tests
 	"agent.NewSuspendedApprover":             false, // DEAD: suspend/resume approval gate, no production caller
 	"agent.NewDeepPlanner":                   true,  // WIRED: handleDeepPlan in slash_commands.go, /plan command

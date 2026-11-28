@@ -49,6 +49,7 @@ theme = "catppuccin-mocha"
 | `acp` | `enabled`, `listen`, `allowed_origins`, `job_workers` (how many `/v1/jobs` jobs run at once, default 1) |
 | `session` | `data_dir`, `auto_title`, `max_sessions` (keep at most this many top-level sessions; when a new session goes over, the oldest idle ones are written to `archive_dir` as JSON and removed from the session list; 0, the default, keeps all), `archive_dir` (default `<data_dir>/session-archive`) |
 | `security` | `autonomy_level`, `bash_validators` (default true: shell and pty_shell commands go through the bash validator chain; denied syntax is refused, flagged syntax asks for approval under safety profiles that confirm dangerous commands) |
+| `compaction` | `strategy` (`auto`: Seahorse DAG summaries with PostgreSQL, otherwise LCM; `seahorse`, `lcm`, `legacy`), `soft_trigger_percent`, `hard_trigger_percent`, `preserve_messages`, `max_summary_tokens`, `seahorse_depth_warning` (default 2: once Seahorse summaries are condensed this deep, the compacted history tells the model to expand stored nodes with memory_expand before asserting details) |
 | `test_quality` | `enabled` (default true: after the agent writes a Go `*_test.go` file, the test-quality wall checks it for test functions and edge/error cases and reports weak tests back; source only, it runs no tests), `min_coverage` (0-1; the post-write check has no coverage profile, so this only adds a note), `require_tests`, `strict_mode` |
 | `mcp.servers.<name>` | `command`, `args` |
 | `ui` | `theme` |

@@ -397,7 +397,8 @@ func checkSeahorse(s *Server, e *Exclusive) {
 		return
 	}
 	if strategy == "seahorse" {
-		setState(e, exclusiveOn, "compaction strategy resolves to seahorse: durable DAG summaries in PostgreSQL, plus DAG memory tools")
+		depth := s.cfg.Compaction.SeahorseDepthWarningLevel()
+		setState(e, exclusiveOn, fmt.Sprintf("compaction strategy resolves to seahorse: durable DAG summaries in PostgreSQL (leaf summaries of token-budget chunks, condensed into deeper nodes), DAG memory tools, and a depth warning from summary depth %d (compaction.seahorse_depth_warning)", depth))
 		return
 	}
 	setState(e, exclusiveOff, "compaction strategy resolves to "+strategy)

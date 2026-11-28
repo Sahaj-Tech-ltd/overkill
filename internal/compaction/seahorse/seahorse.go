@@ -125,8 +125,12 @@ type Assembler struct {
 
 // NewAssembler creates an assembler with the given options.
 func NewAssembler(opts CompactOptions) *Assembler {
+	defaults := DefaultCompactOptions()
 	if opts.FreshTailCount == 0 {
-		opts.FreshTailCount = 32
+		opts.FreshTailCount = defaults.FreshTailCount
+	}
+	if opts.DepthWarningThreshold <= 0 {
+		opts.DepthWarningThreshold = defaults.DepthWarningThreshold
 	}
 	return &Assembler{opts: opts}
 }
@@ -211,14 +215,12 @@ func (a *Assembler) Assemble(items []ContextItem, summaries []Summary) *Assembly
 				}
 			}
 		}
-		if maxDepth >= 2 || condensedCount >= 2 {
-			out.DepthWarning = fmt.Sprintf(
-				"Your context has been heavily compressed through %d-level summarization (%d condensed summaries). "+
-					"Do NOT assert specific facts from summaries without expanding. "+
-					"Tool escalation: grep → describe → expand.",
-				maxDepth, condensedCount,
-			)
-		}
+		out.DepthWarning = fmt.Sprintf(
+			"Your context has been heavily compressed through %d-level summarization (%d condensed summaries). "+
+				"Do NOT assert specific facts from summaries without expanding. "+
+				"Tool escalation: grep → describe → expand.",
+			maxDepth, condensedCount,
+		)
 	}
 
 	return out
