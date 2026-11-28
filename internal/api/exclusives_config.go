@@ -17,6 +17,10 @@ import (
 //	rewriter.enabled         bool; sessions created afterwards
 //	ouroboros.enabled        bool; needs ouroboros.provider and a key; next start
 //	compaction.strategy      auto|seahorse|lcm|legacy; next start
+//	deploy_hours.enabled     bool; sessions created afterwards
+//	loop_detection.enabled   bool; sessions created afterwards
+//	security.sandbox_enabled bool; checked against Docker in handleConfigUpdate;
+//	                         sessions created afterwards
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -28,6 +32,8 @@ type exclusivesConfigPatch struct {
 	rewriter  *bool
 	ouroboros *bool
 	strategy  *string
+	deploy    *bool
+	loops     *bool
 	flags     map[string]bool
 }
 
@@ -54,6 +60,12 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	if p.strategy != nil {
 		s.cfg.Compaction.Strategy = *p.strategy
+	}
+	if p.deploy != nil {
+		s.cfg.DeployHours.Enabled = *p.deploy
+	}
+	if p.loops != nil {
+		s.cfg.LoopDetection.Enabled = *p.loops
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {
@@ -165,6 +177,23 @@ func (s *Server) validateExclusivesConfigPatch(patch map[string]interface{}) (ex
 		}
 	}
 
+	for _, sw := range []struct {
+		section string
+		target  **bool
+	}{{"deploy_hours", &out.deploy}, {"loop_detection", &out.loops}} {
+		m, ok, err := section(sw.section)
+		if err != nil {
+			return exclusivesConfigPatch{}, err
+		}
+		if v, exists := m["enabled"]; ok && exists {
+			b, isBool := v.(bool)
+			if !isBool {
+				return invalid("%s.enabled must be a boolean, got %v", sw.section, v)
+			}
+			*sw.target = &b
+		}
+	}
+
 	if m, ok, err := section("features"); err != nil {
 		return exclusivesConfigPatch{}, err
 	} else if ok && len(m) > 0 {
@@ -215,6 +244,8 @@ func (s *Server) addExclusivesConfig(result *ConfigGetResult) {
 		strategy = "auto"
 	}
 	result.Compaction["strategy"] = strategy
+	result.DeployHours = map[string]interface{}{"enabled": s.cfg.DeployHours.Enabled, "action": s.cfg.DeployHours.Action, "timezone": s.cfg.DeployHours.Timezone}
+	result.LoopDetection = map[string]interface{}{"enabled": s.cfg.LoopDetection.Enabled, "action": s.cfg.LoopDetection.Action}
 	if s.featureMgr != nil {
 		flags := map[string]interface{}{}
 		for _, f := range s.featureMgr.List() {

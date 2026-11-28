@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/processrunner"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 )
 
@@ -60,6 +61,15 @@ type ShellTool struct {
 	// covers non-agent callers (direct invocation, future plugin API,
 	// tests) and double-scanning is cheap.
 	scanner *security.CommandScanner
+	// sandbox, when set, runs every command in a Docker container with the
+	// workspace mounted (security.sandbox_enabled) instead of on the host.
+	sandbox *sandbox.Docker
+}
+
+// WithSandbox runs the tool's commands inside the Docker sandbox. nil keeps
+// host execution.
+func WithSandbox(sb *sandbox.Docker) func(*ShellTool) {
+	return func(s *ShellTool) { s.sandbox = sb }
 }
 
 // WithoutCommandScan disables the in-tool security scan. Used by tests
@@ -264,26 +274,42 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	marker := overkillDoneMarker + "_" + hex.EncodeToString(nonce[:])
 	command := appendMarkerWithID(in.Command, marker)
 
-	cmd := exec.Command("sh", "-c", command)
-
 	workingDir, err := resolveShellWorkingDir(s.defaultWorkingDir, in.WorkingDir)
 	if err != nil {
 		return nil, err
 	}
-	cmd.Dir = workingDir
-	// Inherited shell startup hooks are just as executable as supplied hooks.
-	// Preserve the application's search path, while rejecting caller overrides.
-	for _, entry := range cmd.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if !shellStartupEnv(key) {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
+	extraEnv := map[string]string{}
 	for k, v := range in.Env {
 		if strings.ContainsAny(k, "=\x00") || k == "" || strings.ContainsRune(v, 0) {
 			return nil, fmt.Errorf("shell: invalid environment entry")
 		}
 		if !dangerousEnv[strings.ToUpper(k)] && !shellStartupEnv(k) && !strings.HasPrefix(strings.ToUpper(k), "LD_") && !strings.HasPrefix(strings.ToUpper(k), "DYLD_") {
+			extraEnv[k] = v
+		}
+	}
+
+	var cmd *exec.Cmd
+	containerName := ""
+	if s.sandbox != nil {
+		// Sandboxed: docker run with the workspace mounted. Only the
+		// variables the call names reach the container; the host
+		// environment stays outside.
+		cmd, containerName, err = s.sandbox.Command(context.Background(), sandbox.Spec{Script: command, Dir: workingDir, Env: extraEnv})
+		if err != nil {
+			return nil, fmt.Errorf("shell: %w", err)
+		}
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+		cmd.Dir = workingDir
+		// Inherited shell startup hooks are just as executable as supplied hooks.
+		// Preserve the application's search path, while rejecting caller overrides.
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			if !shellStartupEnv(key) {
+				cmd.Env = append(cmd.Env, entry)
+			}
+		}
+		for k, v := range extraEnv {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 	}
@@ -295,6 +321,10 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	startedAt := time.Now()
 	err = processrunner.Run(cmdCtx, cmd)
 	elapsed := time.Since(startedAt)
+	if s.sandbox != nil && err != nil && cmdCtx.Err() != nil {
+		// Killing the docker client does not stop the container.
+		s.sandbox.Remove(containerName)
+	}
 
 	text, total, truncated := combined.Snapshot()
 	raw := ansiRe.ReplaceAllString(text, "")
@@ -317,6 +347,9 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	// missing (legacy commands, marker stripped by user output).
 	if info.Found {
 		output.ExitCode = info.Exit
+	}
+	if s.sandbox != nil && output.Cwd != "" {
+		output.Cwd = s.sandbox.HostPath(output.Cwd)
 	}
 
 	if err != nil {
@@ -470,3 +503,6 @@ func shellStartupEnv(key string) bool {
 	}
 	return strings.HasPrefix(key, "BASH_FUNC_")
 }
+
+// Sandboxed reports whether this tool runs commands in the Docker sandbox.
+func (s *ShellTool) Sandboxed() bool { return s != nil && s.sandbox != nil }

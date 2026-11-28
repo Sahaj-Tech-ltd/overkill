@@ -33,6 +33,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/prompt/chips"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/rewriter"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -372,13 +373,8 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		Thinking:     thinkingInfo,
 		SystemPrompt: s.cfg.Agent.SystemPrompt,
 	}
-	result.Security = map[string]interface{}{
-		"autonomy_level":    s.cfg.Security.AutonomyLevel,
-		"sandbox_enabled":   s.cfg.Security.SandboxEnabled,
-		"sandbox_available": config.SandboxAvailable,
-		"sandbox_status":    "unavailable",
-		"sandbox_reason":    config.SandboxUnavailableReason,
-	}
+	result.Security = s.sandboxInfo(context.Background())
+	result.Security["autonomy_level"] = s.cfg.Security.AutonomyLevel
 	result.Session = map[string]interface{}{
 		"auto_title": s.cfg.Session.AutoTitle,
 	}
@@ -433,6 +429,14 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	}
 	if err := candidateSecurity.ValidateSupported(); err != nil {
 		return nil, &RPCError{Code: InvalidParams, Message: err.Error()}
+	}
+	// Switching the sandbox on needs Docker now: refuse rather than save a
+	// setting that would stop every new session.
+	if candidateSecurity.SandboxEnabled && !s.cfg.Security.SandboxEnabled {
+		sandbox.ForgetProbes()
+		if st := s.sandboxStatus(ctx, candidateSecurity.Sandbox); !st.Available {
+			return nil, &RPCError{Code: InvalidParams, Message: config.ErrSandboxUnsupported.Error() + ": " + st.Reason}
+		}
 	}
 	// Validate the typed keys before mutating anything, so a bad value
 	// leaves the whole patch unapplied.
@@ -1371,6 +1375,12 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		return nil, fmt.Errorf("api: compactor: %w", err)
 	}
 	registry = boundRegistry
+	if err := s.requireSandboxedTools(registry); err != nil {
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		return nil, err
+	}
 	a := agent.New(agent.Config{
 		Workspace:         sess.Folder,
 		InstructionSource: instructionSource,
@@ -1465,6 +1475,15 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// The safety profile adds denied tools and approval requirements on top
 	// of the autonomy level, and may cap monthly spend.
 	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	// Deploy-hours wall, loop detector and their alerts.
+	if err := s.wireSafetyWalls(a, sess.Folder); err != nil {
+		a.Shutdown()
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		delete(s.sessionRuntimes, sessionID)
+		return nil, err
+	}
 	var monthlyCap float64
 	var capProfile string
 	if safetyProfile != nil {

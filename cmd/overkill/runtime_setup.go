@@ -242,6 +242,9 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	}()
 	deps := r.base
 	deps.CWD = workspace
+	if deps.Sandbox, err = sessionSandbox(ctx, r.cfg, workspace); err != nil {
+		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: %w", err)
+	}
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas

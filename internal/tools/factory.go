@@ -20,6 +20,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/lsp"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/multimodal"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tags"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
@@ -38,6 +39,10 @@ type FactoryDeps struct {
 	// CWD is the working directory for file-system-scoped tools.
 	CWD            string
 	ExecutionGuard ExecutionGuard
+	// Sandbox, when set, runs shell and pty_shell commands in Docker
+	// (security.sandbox_enabled). Build it with sandbox.New and check
+	// Require before passing it.
+	Sandbox *sandbox.Docker
 
 	// ── Browser ──────────────────────────────────────────────────────
 	BrowserManager *browser.Manager
@@ -155,13 +160,13 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 	}
 
 	// ── Core tools (always available) ────────────────────────────────
-	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }))
+	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }, WithSandbox(deps.Sandbox)))
 	register(NewFSTool(deps.CWD))
 	register(NewGitTool(deps.CWD))
 	register(NewGrepTool(deps.CWD))
 	register(NewWebTool())
 	register(NewPatchTool(deps.CWD))
-	register(NewPTYShellTool(deps.CWD))
+	register(NewPTYShellTool(deps.CWD, WithPTYSandbox(deps.Sandbox)))
 	register(NewSliceDecomposeTool())
 	if deps.CWD != "" {
 		register(NewRepoMapTool(deps.CWD))

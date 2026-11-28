@@ -105,6 +105,7 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
 		CWD: cwd,
+		Sandbox: commandSandbox(loadedCfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if loadedCfg.Ouroboros.Enabled {
 				ouroCfg := loadedCfg.Ouroboros

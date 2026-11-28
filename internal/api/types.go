@@ -146,6 +146,9 @@ type ConfigGetResult struct {
 	Personality map[string]interface{} `json:"personality,omitempty"`
 	Rewriter    map[string]interface{} `json:"rewriter,omitempty"`
 	Features    map[string]interface{} `json:"features,omitempty"`
+	// Safety walls (safety_walls.go).
+	DeployHours   map[string]interface{} `json:"deploy_hours,omitempty"`
+	LoopDetection map[string]interface{} `json:"loop_detection,omitempty"`
 }
 
 type ConfigUpdateParams struct {

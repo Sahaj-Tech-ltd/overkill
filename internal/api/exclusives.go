@@ -50,7 +50,7 @@ type exclusiveDef struct {
 	check exclusiveCheck
 }
 
-// exclusiveCatalogue lists the 32 rows in page order.
+// exclusiveCatalogue lists the 35 rows in page order.
 var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "personality.memo", Section: sectionPersonality, Name: "Memo thinking indicator", How: "memo.phrase {action} or {input} returns {phrase, category}"}, checkMemo},
 	{Exclusive{ID: "personality.cooking", Section: sectionPersonality, Name: "Cooking mode", ConfigKey: "personality.level", How: `say "let him cook" or "yes chef" in chat`}, checkPersonalityGated("the next reply opens with a kitchen-brigade line when the user says \"let him cook\", \"yes chef\", \"cook it\" and similar; counts toward personality.status cooking")},
@@ -67,6 +67,8 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "situational.modality", Section: sectionSituational, Name: "Adaptive modality selection per content type"}, checkAlwaysOn("the reflection's modality hint (offer audio, structured, minimal) is appended to each request's system prompt; audio is only offered when the session has a TTS tool")},
 
 	{Exclusive{ID: "security.ouroboros", Section: sectionSecurity, Name: "Ouroboros wall", ConfigKey: "ouroboros.enabled", How: "agent tool wall_ouroboros"}, checkOuroboros},
+	{Exclusive{ID: "security.deploy_hours", Section: sectionSecurity, Name: "Time-based deploy blocking (deploy-hours wall)", ConfigKey: "deploy_hours.enabled", How: "[deploy_hours] in config.toml: windows, timezone, action = confirm or block, protected_branches, risky_paths, deploy_commands"}, checkDeployHours},
+	{Exclusive{ID: "security.sandbox", Section: sectionSecurity, Name: "Execution sandbox (Docker)", ConfigKey: "security.sandbox_enabled", How: "[security.sandbox] in config.toml: image, network (none by default), workspace_mount, read_only_workspace, pull, memory, cpus"}, checkSandbox},
 	{Exclusive{ID: "security.receipts", Section: sectionSecurity, Name: "Receipt chain"}, checkReceipts},
 	{Exclusive{ID: "security.injection_scanner", Section: sectionSecurity, Name: "Injection scanner with encoded-bypass detection"}, checkAlwaysOn("createAgent installs security.NewInjectionScanner on every session agent: invisible-character stripping, homoglyph mapping and a base64 decode-and-rescan pass over user input and injected context")},
 	{Exclusive{ID: "security.encryption", Section: sectionSecurity, Name: "AES-256-GCM encryption at rest for sessions"}, checkUnavailable("no session-at-rest encryption exists. internal/api/secure_store.go has an AES-256-GCM SecureStore for config key values only and nothing calls it; desktop sessions live in the local PostgreSQL cluster unencrypted and provider keys stay in the OS credential store")},
@@ -82,6 +84,7 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "memory.seahorse", Section: sectionMemory, Name: "Seahorse hierarchical DAG summarization", ConfigKey: "compaction.strategy"}, checkSeahorse},
 
 	{Exclusive{ID: "control.estop", Section: sectionControl, Name: "Emergency stop for all in-flight runs", How: "/estop or Stop all agents (estop RPC)"}, checkAlwaysOn("the estop RPC calls EStop on every live session agent and pauses queued flow continuations")},
+	{Exclusive{ID: "control.loop_detection", Section: sectionControl, Name: "Loop detection", ConfigKey: "loop_detection.enabled", How: "[loop_detection] in config.toml: repeat_threshold, failure_threshold, window, action = steer or stop, stop_after_steers"}, checkLoopDetection},
 
 	{Exclusive{ID: "diagnostics.escalator", Section: sectionDiagnostics, Name: "Diagnostic escalator: 10-tier error ladder", How: "diagnostic_suggestion events; agent tools diagnose_next_tier and failhypo_search"}, checkEscalator},
 	{Exclusive{ID: "diagnostics.credit", Section: sectionDiagnostics, Name: "Credit/correlation analysis"}, checkCredit},
@@ -240,7 +243,7 @@ func checkBeats(s *Server, e *Exclusive) {
 	setState(e, exclusiveOn, fmt.Sprintf("BeatRecorder is attached to every session agent: first failure, first success, first rollback, first late-night session, first frustration signal; %d milestones so far, %s", count, where))
 }
 
-const ouroborosMismatch = "Note: the code is an LLM adversarial code reviewer, not the time-based deploy blocking the page describes; no time-of-day deploy gate exists"
+const ouroborosMismatch = "Note: this is an LLM adversarial code reviewer; time-based deploy blocking is the separate deploy-hours wall row"
 
 func checkOuroboros(s *Server, e *Exclusive) {
 	if host, ok := s.hostFeature(e.ID); ok {
