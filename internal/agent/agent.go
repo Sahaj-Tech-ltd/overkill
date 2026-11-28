@@ -100,6 +100,7 @@ type Agent struct {
 	_sessionID            string
 	_sidMu                sync.RWMutex
 	approvalFn            ApprovalFunc
+	approvalRequestFn     ApprovalRequestFunc
 	allowedTools          map[string]bool
 	questionFn            QuestionFunc
 	permLedger            *security.Ledger
@@ -2470,6 +2471,23 @@ type Approval struct {
 // block until the user decides. If nil, the agent auto-allows.
 type ApprovalFunc func(toolName string, args string, risk string) Approval
 
+// ApprovalRequest describes one tool call awaiting a decision. ToolCallID is
+// the provider-assigned call ID (the same ID carried by the EventToolStart
+// for this call); it is empty on paths that have no call ID. Ctx ends when
+// the turn is cancelled.
+type ApprovalRequest struct {
+	Ctx        context.Context
+	ToolCallID string
+	ToolName   string
+	Args       string
+	Risk       string
+}
+
+// ApprovalRequestFunc is the call-aware form of ApprovalFunc. When set it is
+// used instead of ApprovalFunc. It must block until the user decides or
+// req.Ctx ends (which counts as a refusal).
+type ApprovalRequestFunc func(req ApprovalRequest) Approval
+
 // SetContextProvider installs a callback that returns extra system-prompt
 // text to inject before each turn. Used by the TUI to bridge plugin context
 // providers without the agent depending on the plugin package. Empty return
@@ -2628,6 +2646,17 @@ func (a *Agent) SetApprovalFunc(fn ApprovalFunc) {
 	}
 }
 
+// SetApprovalRequestFunc installs a call-aware approval callback. It takes
+// precedence over SetApprovalFunc; pass nil to fall back to it.
+func (a *Agent) SetApprovalRequestFunc(fn ApprovalRequestFunc) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.approvalRequestFn = fn
+	if a.allowedTools == nil {
+		a.allowedTools = make(map[string]bool)
+	}
+}
+
 // SetPermissionLedger attaches a ledger that records every approval decision
 // for the /permissions overlay.
 func (a *Agent) SetPermissionLedger(l *security.Ledger) {
@@ -2698,8 +2727,19 @@ func isDangerousCall(toolName, args string) bool {
 // approvalCheck is invoked from the react/stream loops to ask the user before
 // running a risky tool. It returns true if the call may proceed.
 func (a *Agent) approvalCheck(toolName, args, risk string) bool {
+	return a.approvalCheckFor(context.Background(), "", toolName, args, risk)
+}
+
+// approvalCheckFor is approvalCheck with the call's context and ID, passed to
+// a call-aware approval callback.
+func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, risk string) bool {
 	a.mu.RLock()
 	fn := a.approvalFn
+	if reqFn := a.approvalRequestFn; reqFn != nil {
+		fn = func(toolName, args, risk string) Approval {
+			return reqFn(ApprovalRequest{Ctx: ctx, ToolCallID: callID, ToolName: toolName, Args: args, Risk: risk})
+		}
+	}
 	auto := a.autoMode
 	level := AutonomyLevel("supervised")
 	if auto != nil {

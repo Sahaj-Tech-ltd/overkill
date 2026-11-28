@@ -119,7 +119,7 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 			})
 		}
 
-		if !a.checkToolApproval(tc.Name, tc.Arguments) {
+		if !a.checkToolCallApproval(ctx, tc.ID, tc.Name, tc.Arguments) {
 			deniedErr := fmt.Errorf("tool %q denied by user", tc.Name)
 			result.ToolResults = append(result.ToolResults, ToolResult{
 				ToolCallID: tc.ID,
@@ -323,6 +323,12 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 // Tools are considered risky if their name or arguments match common destructive
 // patterns; everything else is auto-allowed.
 func (a *Agent) checkToolApproval(toolName, args string) bool {
+	return a.checkToolCallApproval(context.Background(), "", toolName, args)
+}
+
+// checkToolCallApproval is checkToolApproval for a specific provider tool
+// call; ctx and callID reach a call-aware approval callback.
+func (a *Agent) checkToolCallApproval(ctx context.Context, callID, toolName, args string) bool {
 	// A read-only authority ceiling is enforced in executeTool. Do not ask
 	// approval for a forbidden mutation, or prevent the native observations
 	// explicitly admitted by planning mode when no approval UI is available.
@@ -343,7 +349,7 @@ func (a *Agent) checkToolApproval(toolName, args string) bool {
 			return true
 		}
 	}
-	return a.approvalCheck(toolName, args, risk)
+	return a.approvalCheckFor(ctx, callID, toolName, args, risk)
 }
 
 // classifyToolRisk returns a coarse risk label for permission UX. Anything

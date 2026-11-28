@@ -603,7 +603,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 						})
 					}
 
-					if !a.checkToolApproval(call.Name, call.Arguments) {
+					if !a.checkToolCallApproval(ctx, call.ID, call.Name, call.Arguments) {
 						deniedErr := fmt.Errorf("tool %q denied by user", call.Name)
 						toolResults[idx] = ToolResult{
 							ToolCallID: call.ID,
