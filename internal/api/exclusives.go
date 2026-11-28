@@ -39,6 +39,7 @@ const (
 	sectionDiagnostics   = "Diagnostics & Observability"
 	sectionSpeculative   = "Speculative Execution & Tooling"
 	sectionArchitecture  = "Agent Architecture"
+	sectionSessionTools  = "Session Tools"
 )
 
 // exclusiveCheck decides one row's state from the live server. It runs
@@ -50,7 +51,8 @@ type exclusiveDef struct {
 	check exclusiveCheck
 }
 
-// exclusiveCatalogue lists the 32 rows in page order.
+// exclusiveCatalogue lists the 32 rows of the exclusives page in page order,
+// then the Session Tools switches.
 var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "personality.memo", Section: sectionPersonality, Name: "Memo thinking indicator", How: "memo.phrase {action} or {input} returns {phrase, category}"}, checkMemo},
 	{Exclusive{ID: "personality.cooking", Section: sectionPersonality, Name: "Cooking mode", ConfigKey: "personality.level", How: `say "let him cook" or "yes chef" in chat`}, checkPersonalityGated("the next reply opens with a kitchen-brigade line when the user says \"let him cook\", \"yes chef\", \"cook it\" and similar; counts toward personality.status cooking")},
@@ -92,6 +94,16 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "speculative.feature_flags", Section: sectionSpeculative, Name: "features.Manager prompt flags", How: `features.list / features.set; a flag with a "prompt" tag in features.toml adds that text to the system prompt while enabled`}, checkFeatureFlags},
 
 	{Exclusive{ID: "architecture.forethought", Section: sectionArchitecture, Name: "Two-step forethought"}, checkAlwaysOn("every tool call is assessed before it runs (affected paths, protected paths, risk) and published as a tool_impact event. It informs, it does not block")},
+
+	// Session tools: not rows of website/exclusives.html; they give the
+	// desktop a switch for each config key (session_tools.go).
+	{Exclusive{ID: "session.btw", Section: sectionSessionTools, Name: "/btw side questions: read-only fork, promote back", How: "/btw <question>, then /btw promote or /btw drop"}, checkAlwaysOn("/btw answers from the chat's full context in a side thread that may only use read-only tools; the answer is shown inline and stays out of the history until /btw promote")},
+	{Exclusive{ID: "session.stash", Section: sectionSessionTools, Name: "Draft stash", How: "/stash <text>, /stash list, /stash pop in the chat box (stash.save / stash.list / stash.pop)"}, checkAlwaysOn("drafts are kept in stash.json in the Overkill home directory, newest first, up to stash.max_entries")},
+	{Exclusive{ID: "session.git_snapshots", Section: sectionSessionTools, Name: "Automatic git snapshots + rollback", ConfigKey: "git_snapshots.enabled", How: "/snapshot, /snapshots, /rollback N; Checkpoints dialog"}, checkGitSnapshots},
+	{Exclusive{ID: "session.autocommit.test_pass", Section: sectionSessionTools, Name: "Autocommit when tests pass", ConfigKey: "autocommit.test_pass", How: "agent tool autocommit_stage {stage:\"test-pass\"}"}, checkAutoCommit("test-pass")},
+	{Exclusive{ID: "session.autocommit.build_green", Section: sectionSessionTools, Name: "Autocommit when the build is green", ConfigKey: "autocommit.build_green", How: "agent tool autocommit_stage {stage:\"build-green\"}"}, checkAutoCommit("build-green")},
+	{Exclusive{ID: "session.autocommit.lint_clean", Section: sectionSessionTools, Name: "Autocommit when lint is clean", ConfigKey: "autocommit.lint_clean", How: "agent tool autocommit_stage {stage:\"lint-clean\"}"}, checkAutoCommit("lint-clean")},
+	{Exclusive{ID: "session.autocommit.patch_applied", Section: sectionSessionTools, Name: "Autocommit after a verified patch", ConfigKey: "autocommit.patch_applied", How: "agent tool autocommit_stage {stage:\"patch-applied\"}"}, checkAutoCommit("patch-applied")},
 }
 
 // handleExclusivesStatus evaluates every row against this process.

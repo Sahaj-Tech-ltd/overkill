@@ -76,6 +76,7 @@ type Server struct {
 	toolRegistry          *tools.Registry
 	sessionRuntimeFactory SessionRuntimeFactory
 	sessionRuntimes       map[string]*SessionRuntime
+	sessionTools          sessionToolsState // stash.* and snapshots.* RPCs (session_tools.go)
 	mcpCancel             context.CancelFunc
 	mcpDone               chan struct{}
 	mcpManager            *mcp.Manager // MCP server manager (nil when no servers configured)
@@ -601,6 +602,10 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "session.set_model":
 		resp.Result, resp.Error = s.handleSessionSetModel(ctx, req.Params)
+	case "stash.save", "stash.list", "stash.pop", "stash.drop":
+		resp.Result, resp.Error = s.handleStash(ctx, req.Method, req.Params)
+	case "snapshots.list", "snapshots.create", "snapshots.rollback":
+		resp.Result, resp.Error = s.handleSnapshots(ctx, req.Method, req.Params)
 	case "goal.pause", "goal.resume", "goal.clear":
 		resp.Result, resp.Error = s.handleGoalControl(ctx, req.Method, req.Params)
 	case "session.usage":

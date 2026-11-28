@@ -292,6 +292,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	a.SetGoalStore(runtime.GoalStore)
 	a.SetPostWriteVerifier(runtime.PostWriteVerifier)
 	a.SetCheckpointSnapshotter(runtime.CheckpointSnapshotter)
+	runtime.ApplySessionTools(a)
 	a.SetFlowStore(runtime.FlowStore, nil)
 	a.SetCompletionAuditor(runtime.CompletionAuditor)
 	if runtime.EvolutionFactory != nil {

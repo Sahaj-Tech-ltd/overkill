@@ -303,7 +303,12 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.SessionIDProvider = sessIDProvider(func() string { return id })
 	deps.AlarmSessionFn = func() string { return id }
 	deps.LearnRecorder = skills.NewLearnTrigger(0, nil)
-	deps.AutoCommitter = automation.NewAutoCommitter(workspace, nil, nil)
+	// Stage autocommits follow [autocommit]; config.update switches them live.
+	deps.AutoCommitter = automation.NewAutoCommitter(workspace, nil, r.cfg.AutoCommit.Stages())
+	deps.AutoCommitter.SetTimeout(time.Duration(r.cfg.AutoCommit.TimeoutOrDefault()) * time.Second)
+	// Per-session git snapshots under refs/overkill/snapshots/<id>/ (never the
+	// user's branch); [git_snapshots] enables the automatic pre-tool ones.
+	gitSnapshots := agent.NewSessionCheckpointManager(workspace, id, r.cfg.GitSnapshots.KeepOrDefault(), r.cfg.GitSnapshots.Enabled)
 	deps.TasksStore = &sessionTasks{store: r.Tasks, id: id}
 	deps.SegmentsStore = memory.NewSegmentStore(filepath.Join(r.home, "segments", id), workspace)
 	deps.PipelineRunner = &pipelineRunnerAdapter{exec: pipeline.NewExecutor(pipeline.Config{})}
@@ -360,7 +365,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	sessionExtensions := extensions.NewConfiguredManager(skillRegistry, r.cfg, r.home)
 	sessionExtensions.AddBackend(extensions.NewHooksBackend(hookRegistry))
 	var once sync.Once
-	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, Cleanup: func() {
+	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, GitSnapshots: gitSnapshots, AutoCommitter: deps.AutoCommitter, BtwMaxToolRounds: r.cfg.Btw.MaxToolRoundsOrDefault(), BtwMaxTokens: r.cfg.Btw.MaxAnswerTokens, Cleanup: func() {
 		once.Do(func() {
 			stopAudit()
 			stopVerifier()
