@@ -105,7 +105,8 @@ func runSlack(cmd *cobra.Command, args []string) error {
 	// ── Tools registry ──────────────────────────────────────────────
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros

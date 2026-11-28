@@ -72,7 +72,8 @@ func runMattermost(cmd *cobra.Command, args []string) error {
 	// Tool registry.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros

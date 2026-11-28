@@ -373,6 +373,7 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		SystemPrompt: s.cfg.Agent.SystemPrompt,
 	}
 	result.Security = map[string]interface{}{
+		"bash_validators":   s.cfg.Security.BashValidatorsEnabled(),
 		"autonomy_level":    s.cfg.Security.AutonomyLevel,
 		"sandbox_enabled":   s.cfg.Security.SandboxEnabled,
 		"sandbox_available": config.SandboxAvailable,
@@ -497,6 +498,12 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 			}
 		}
 	}
+	if typed.bashValidators != nil {
+		// Shell tools are built per session runtime: sessions opened from
+		// now on use the new setting.
+		v := *typed.bashValidators
+		s.cfg.Security.BashValidators = &v
+	}
 	if thinkingPatch, ok := p.Patch["thinking"].(map[string]interface{}); ok {
 		if v, exists := thinkingPatch["level"]; exists {
 			if str, ok := v.(string); ok {
@@ -560,6 +567,7 @@ type typedConfigPatch struct {
 	softTrigger     *int
 	hardTrigger     *int
 	autonomyLevel   *string
+	bashValidators  *bool
 }
 
 var validAutonomyLevels = []string{"supervised", "safe", "yolo", "auto", "readonly", "full"}
@@ -631,6 +639,13 @@ func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedCo
 			return invalid("security.autonomy_level must be one of %s, got %v", strings.Join(validAutonomyLevels, ", "), v)
 		}
 		out.autonomyLevel = &str
+	}
+	if v, _, ok := lookup(secPatch, "bash_validators"); ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return invalid("security.bash_validators must be true or false, got %v", v)
+		}
+		out.bashValidators = &b
 	}
 
 	costPatch, rpcErr := section("cost")
@@ -1464,7 +1479,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 
 	// The safety profile adds denied tools and approval requirements on top
 	// of the autonomy level, and may cap monthly spend.
-	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	policy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	policy.ReviewShellSyntax = s.cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(policy)
 	var monthlyCap float64
 	var capProfile string
 	if safetyProfile != nil {

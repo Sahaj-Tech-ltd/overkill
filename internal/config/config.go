@@ -665,6 +665,17 @@ type SecurityConfig struct {
 	MaxCommandLen  int      `toml:"max_command_len"`
 	// SandboxEnabled is retained for config compatibility; true is unsupported.
 	SandboxEnabled bool `toml:"sandbox_enabled"`
+	// BashValidators runs the shell validator chain (internal/tools/bash)
+	// on every shell and pty_shell command. Unset means on. Commands the
+	// chain denies (process substitution, IFS injection, control characters
+	// and the like) are refused; commands it flags for review ask for
+	// approval when the safety profile confirms dangerous commands.
+	BashValidators *bool `toml:"bash_validators,omitempty"`
+}
+
+// BashValidatorsEnabled reports security.bash_validators (default true).
+func (c SecurityConfig) BashValidatorsEnabled() bool {
+	return c.BashValidators == nil || *c.BashValidators
 }
 
 type SessionConfig struct {

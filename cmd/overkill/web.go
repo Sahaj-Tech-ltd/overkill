@@ -104,7 +104,8 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	// their deps are nil in the web context.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		DisableBashValidators: !loadedCfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if loadedCfg.Ouroboros.Enabled {
 				ouroCfg := loadedCfg.Ouroboros

@@ -242,6 +242,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	}()
 	deps := r.base
 	deps.CWD = workspace
+	deps.DisableBashValidators = !r.cfg.Security.BashValidatorsEnabled()
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas

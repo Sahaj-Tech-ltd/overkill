@@ -425,7 +425,8 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 	// ── Agent (minimal) ──
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros

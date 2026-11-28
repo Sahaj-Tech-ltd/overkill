@@ -309,7 +309,9 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	// Denied tools and approval requirements from the safety profile. This
 	// loop has no approval prompt, so calls the profile says must be approved
 	// are refused, as the safe level already does here.
-	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	runPolicy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	runPolicy.ReviewShellSyntax = cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(runPolicy)
 
 	// BeatRecorder — relationship arc tracking.
 	a.SetBeatRecorder(&beatRecorderAdapter{tracker: personality.NewRelationshipTracker()})

@@ -36,8 +36,12 @@ type FactoryDeps struct {
 	ACPRemotes map[string]ACPRemote // trusted named destinations/credentials
 
 	// CWD is the working directory for file-system-scoped tools.
-	CWD            string
-	ExecutionGuard ExecutionGuard
+	CWD string
+	// DisableBashValidators turns off the bash validator chain on the shell
+	// and pty_shell tools (security.bash_validators = false). The zero value
+	// keeps it on.
+	DisableBashValidators bool
+	ExecutionGuard        ExecutionGuard
 
 	// ── Browser ──────────────────────────────────────────────────────
 	BrowserManager *browser.Manager
@@ -155,13 +159,13 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 	}
 
 	// ── Core tools (always available) ────────────────────────────────
-	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }))
+	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }, WithShellBashValidation(!deps.DisableBashValidators)))
 	register(NewFSTool(deps.CWD))
 	register(NewGitTool(deps.CWD))
 	register(NewGrepTool(deps.CWD))
 	register(NewWebTool())
 	register(NewPatchTool(deps.CWD))
-	register(NewPTYShellTool(deps.CWD))
+	register(NewPTYShellTool(deps.CWD, WithBashSecurity(BashSecurityOption(!deps.DisableBashValidators))))
 	register(NewSliceDecomposeTool())
 	if deps.CWD != "" {
 		register(NewRepoMapTool(deps.CWD))
