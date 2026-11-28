@@ -27,3 +27,14 @@ test('Windows aliases use canonical file identity without permitting sibling fil
   assert.equal(allow(pathToFileURL(differentCase).href), true);
   assert.equal(allow(pathToFileURL(path.resolve('Short/other.html')).href), false);
 });
+test('every local script and stylesheet index.html loads is on the main-process allowlist', () => {
+  const dir = path.join(__dirname, '..', 'src');
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const main = fs.readFileSync(path.join(dir, 'main.cjs'), 'utf8');
+  const list = main.match(/const isBundledURL = allowLocalFiles\(\[([^\]]*)\]/);
+  assert.ok(list, 'isBundledURL allowlist not found in main.cjs');
+  const allowed = new Set([...list[1].matchAll(/'([^']+)'/g)].map(m => m[1]));
+  const loaded = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"]+)"/g)].map(m => m[1]).filter(ref => !/^[a-z][a-z0-9+.-]*:/i.test(ref));
+  assert.ok(loaded.length > 10, 'expected index.html to load local assets');
+  for (const ref of loaded) assert.ok(allowed.has(ref), ref + ' is loaded by index.html but blocked by main.cjs');
+});
