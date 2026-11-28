@@ -81,7 +81,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:terminal-event', listener);
       return () => ipcRenderer.removeListener('desktop:terminal-event', listener);
     }]]))),
-  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
+  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'plugins', 'pluginToggle', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
   focusWindow: () => ipcRenderer.invoke('desktop:focusWindow'),
   onEvent: callback => {
     const listener = (_event, value) => callback(value);

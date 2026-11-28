@@ -108,7 +108,7 @@ async function select(session) {
   } finally { loading = false; controls(); }
 }
 function applyState(state) {
-  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; backendStarting = !!state.starting; if (state.workspace) workspaceFolder = state.workspace; if (ready && !wasReady) void loadChatConfig();
+  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; backendStarting = !!state.starting; if (state.workspace) workspaceFolder = state.workspace; if (ready && !wasReady) { void loadChatConfig(); void loadPluginCommands(); }
   $('settings-stop-warning').hidden=!state.stopped;$('settings-save').textContent=state.stopped?'Reconnect and allow queued work':'Save and connect';
   if(wasReady!==ready){canvasPanel.connection();if(!ready)clarification.reset();else void clarification.sync();}
   $('connection').textContent = ready ? `${state.settings.provider} · ${state.settings.model} · Local database` : state.starting ? 'Connecting to the local backend…' : 'Connect a provider to begin.';
@@ -794,6 +794,13 @@ $('usage-cli').addEventListener('click', () => showUsage(async () => {
   return JSON.stringify(result, null, 2);
 }));
 
+// Plugin commands join the "/" hint and the palette once the backend runs.
+async function loadPluginCommands() {
+  try { const st = await window.overkill.chat.plugins(); tools.setPluginSlash(st?.available && st.enabled ? st.commands : []); }
+  catch { tools.setPluginSlash([]); }
+}
+document.addEventListener('overkill:plugins-changed', () => { if (ready) void loadPluginCommands(); });
+
 // "/" hint in the composer.
 var slashIndex = 0;
 function hideSlashHint() { $('slash-hint').hidden = true; $('slash-hint').replaceChildren(); }
@@ -855,8 +862,8 @@ function paletteActions() {
     {label: 'AI accounts & team commands', hint: 'Ctrl+Shift+P', run: () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'P', ctrlKey: true, shiftKey: true, bubbles: true})), enabled: true},
   ];
   for (const option of $('thinking-level').options) actions.push({label: `Thinking: ${option.textContent}`, hint: 'reasoning level', run: () => { $('thinking-level').value = option.value; $('thinking-level').dispatchEvent(new Event('change')); }, enabled: !$('thinking-level').disabled});
-  for (const item of tools.SLASH) {
-    const direct = !item.args && (!item.command.startsWith('/goal') || ['/goal pause', '/goal resume', '/goal clear'].includes(item.command));
+  for (const item of tools.allSlash()) {
+    const direct = item.plugin !== undefined || (!item.args && (!item.command.startsWith('/goal') || ['/goal pause', '/goal resume', '/goal clear'].includes(item.command)));
     actions.push({label: item.command, hint: item.description, enabled: idle, run: () => {
       if (item.command === '/build') return chooseBuildPlan();
       if (direct) return submitMessage(item.command);

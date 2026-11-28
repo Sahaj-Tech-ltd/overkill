@@ -22,6 +22,23 @@
   {command:'/goal clear',description:'Remove this chat’s goal'},
   {command:'/doom',description:'Play DOOM in its own window'},
  ]);
+ // Commands of the plugins the chat backend runs (plugins.status), shown
+ // after the built-in ones. The agent hands "/name args" to the plugin.
+ let pluginSlash=Object.freeze([]);
+ function setPluginSlash(commands){
+  const seen=new Set(SLASH.map(item=>item.command));
+  const list=[];
+  for(const c of Array.isArray(commands)?commands:[]){
+   const name=typeof c?.name==='string'?c.name.toLowerCase():'';
+   if(!/^[a-z0-9][\w.:-]{0,63}$/.test(name)||seen.has('/'+name))continue;
+   seen.add('/'+name);
+   const about=String(c.description||c.title||'Plugin command').slice(0,120);
+   list.push(Object.freeze({command:'/'+name,args:'[text]',plugin:String(c.plugin||''),description:`${about} (plugin ${String(c.plugin||'')})`}));
+  }
+  pluginSlash=Object.freeze(list);
+  return pluginSlash.length;
+ }
+ function allSlash(){return pluginSlash.length?[...SLASH,...pluginSlash]:SLASH;}
  function modeFromReply(text){
   const match=/\*\*(Safe|YOLO|Auto|Plan|Build) mode\*\*/i.exec(typeof text==='string'?text:'');
   return match?match[1].toLowerCase():'';
@@ -33,9 +50,9 @@
  }
  function modeLabel(mode){return MODE_LABELS[mode]||(mode?mode[0].toUpperCase()+mode.slice(1):'Default');}
  function slashMatches(text){
-  if(typeof text!=='string'||!/^\/[a-z ]*$/i.test(text)||text.length>20)return [];
+  if(typeof text!=='string'||!/^\/[\w.: -]*$/i.test(text)||text.length>40)return [];
   const query=text.toLowerCase();
-  return SLASH.filter(item=>item.command.startsWith(query)||(query.startsWith(item.command+' ')&&item.args));
+  return allSlash().filter(item=>item.command.startsWith(query)||(query.startsWith(item.command+' ')&&item.args));
  }
  // The agent ignores /goal (a gateway command), so the desktop asks it to use
  // its create_goal / update_goal tools. Pause, resume and clear use goal.* RPCs.
@@ -82,6 +99,6 @@
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={SLASH,allSlash,setPluginSlash,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);

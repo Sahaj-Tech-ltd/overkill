@@ -216,3 +216,18 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
   assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});
 });
+
+test('plugins status and toggle go to the chat backend and validate input', async () => {
+  // The real plugins.status shape (internal/api handlePlugins).
+  const status = {enabled: true, root: '/p', plugins: [{name: 'fx', state: 'running', tools: 1, commands: 1, restarts: 0, max_restarts: 3, disabled: false}], commands: [{name: 'hello', plugin: 'fx', id: 'hello', title: 'Hello'}]};
+  const backend = fakeChatBackend({'plugins.status': () => status, 'plugins.toggle': params => ({...status, plugins: [{...status.plugins[0], state: params.enabled ? 'running' : 'disabled'}]})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await calls.plugins(), {available: true, ...status});
+  const toggled = await calls.pluginToggle({name: 'fx', enabled: false});
+  assert.equal(toggled.plugins[0].state, 'disabled');
+  assert.deepEqual(backend.calls.at(-1), ['plugins.toggle', {name: 'fx', enabled: false}]);
+  await assert.rejects(calls.pluginToggle({name: '../x', enabled: true}), /Choose a plugin/);
+  await assert.rejects(calls.pluginToggle({name: 'fx', enabled: 'yes'}), /on or off/);
+  const missing = fakeChatBackend({});
+  assert.equal((await createChatCalls({backend: missing, runOverkill: async () => ({}), sessionID}).plugins()).available, false);
+});
