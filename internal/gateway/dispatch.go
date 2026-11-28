@@ -42,8 +42,13 @@ type Dispatcher struct {
 	Router     *SessionRouter
 	Vision     vision.Describer // optional; when set, attached images are
 	// captioned and inlined into the agent prompt
-	Logger      *log.Logger
-	UpdateEvery time.Duration // batch reply edits; default 750ms
+	// VisionUnavailable says why Vision is nil ("no vision model configured
+	// ..."); it is put in the prompt so the user is told the image was not read.
+	VisionUnavailable string
+	// VisionTimeout bounds one caption call. 0 means 30s ([vision] timeout_sec).
+	VisionTimeout time.Duration
+	Logger        *log.Logger
+	UpdateEvery   time.Duration // batch reply edits; default 750ms
 
 	// MaxTextLen caps text per inbound message. 0 means use default (100000).
 	MaxTextLen int
@@ -171,6 +176,14 @@ func (d *Dispatcher) ApplyGatewayLimits(cfg GatewayLimitsCfg) {
 	}
 }
 
+// SetVisionConcurrency caps simultaneous caption calls ([vision]
+// max_concurrent). Call during setup, before Handle runs. n <= 0 keeps 4.
+func (d *Dispatcher) SetVisionConcurrency(n int) {
+	if n > 0 {
+		d.visionSem = make(chan struct{}, n)
+	}
+}
+
 // GatewayLimitsCfg is a minimal interface for passing dispatch limits
 // without importing config.
 type GatewayLimitsCfg struct {
@@ -242,11 +255,20 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 		return
 	}
 
+	// --- Denied senders ---
+	// The owner refused this sender (`overkill pairing deny`, or Deny in the
+	// desktop Gateways panel): drop the message without a reply or new code.
+	if d.Pairing != nil && in.From != "" {
+		if bl, ok := d.Pairing.(PairingBlockList); ok && bl.IsBlocked(in.Channel, in.From) {
+			d.Logger.Printf("dispatch: dropped message from denied sender %q on %s", in.From, in.Channel)
+			return
+		}
+	}
+
 	// --- Pre-pairing allowlist ---
-	// These slash commands MUST work before pairing approval so users
-	// can create sessions, attach, and receive help during the challenge
-	// flow. Security: none of these execute code or mutate state outside
-	// the session router.
+	// Only /help answers before pairing approval. Routing commands (/new,
+	// /attach, /follow, /end) are gated: in a shared group chat an unknown
+	// member could otherwise re-point the owner's chat at another session.
 	if text != "" && strings.HasPrefix(text, "/") && len(in.Images) == 0 {
 		cmd, _ := splitCommand(text)
 		if d.isPrePairingCommand(cmd) {
@@ -258,8 +280,13 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	// --- Pairing gate ---
 	// Check sender approval before processing any command or message,
 	// including $shell shortcuts and non-allowlisted slash commands.
-	// Unknown senders receive a pairing challenge.
-	if d.Pairing != nil && in.From != "" && !d.Pairing.IsApproved(in.Channel, in.From) {
+	// Unknown senders receive a pairing challenge. A message whose sender
+	// the adapter could not identify is refused where pairing applies.
+	if d.Pairing != nil && !d.Pairing.IsApproved(in.Channel, in.From) {
+		if in.From == "" {
+			d.Logger.Printf("dispatch: refused message without a sender id on %s (pairing required)", in.Channel)
+			return
+		}
 		d.Logger.Printf("dispatch: unapproved sender %q — issuing challenge", in.From)
 		go func() {
 			defer func() {
@@ -272,10 +299,7 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 				d.Logger.Printf("dispatch: challenge issue failed: %v", err)
 				return
 			}
-			d.respond(context.Background(), in, reply, fmt.Sprintf(
-				"🔐 New sender — approval required.\n\nYour pairing code: **%s**\n\nAsk the bot owner to run: `overkill pairing approve %s %s`",
-				code, in.Channel, code,
-			))
+			d.respond(context.Background(), in, reply, PairingChallengeText(in.Channel, code))
 		}()
 		return
 	}
@@ -525,9 +549,17 @@ func (d *Dispatcher) buildPrompt(ctx context.Context, in Inbound, text string) s
 		mu sync.Mutex
 		wg sync.WaitGroup
 	)
+	timeout := d.VisionTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
 	for i, img := range in.Images {
 		if d.Vision == nil {
-			fmt.Fprintf(&b, "[image %d attached — vision describer not configured; ignoring]\n", i+1)
+			why := strings.TrimSpace(d.VisionUnavailable)
+			if why == "" {
+				why = "no vision model is configured for this gateway"
+			}
+			fmt.Fprintf(&b, "[image %d attached by user — it could not be read: %s. Tell the user you cannot see the image.]\n", i+1, why)
 			continue
 		}
 		wg.Add(1)
@@ -543,7 +575,7 @@ func (d *Dispatcher) buildPrompt(ctx context.Context, in Inbound, text string) s
 			defer func() { <-d.visionSem }()
 
 			visionImg := []vision.Image{{Bytes: img.Bytes, Mime: img.Mime}}
-			descCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			descCtx, cancel := context.WithTimeout(ctx, timeout)
 			desc, err := d.Vision.Describe(descCtx, visionImg, "")
 			cancel()
 			mu.Lock()
@@ -1379,6 +1411,8 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		return
 	case "/usage":
 		d.handleUsage(ctx, in, reply, arg)
+	case "/permissions":
+		d.respond(ctx, in, reply, renderPermissions(ag))
 	default:
 		// Unknown slash → treat as agent input.
 		sid, routeErr := d.resolveSession(in)
@@ -1562,6 +1596,7 @@ func helpText() string {
 		"  /rollback [N]     roll back N checkpoints (0=latest)",
 		"/bm <label>       bookmark the active session with a label",
 		"/usage [daily|all] show token usage and cost for this session",
+		"/permissions      recent permission decisions (approvals, refusals, overrides)",
 		"/help             this message",
 		"anything else is sent to the agent.",
 	}, "\n")
