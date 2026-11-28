@@ -216,3 +216,18 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
   assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});
 });
+
+test('completion audit validates claims and calls session.audit', async () => {
+  const backend = fakeChatBackend({'session.audit': params => (params.action === 'snapshot' ? {captured: true, files: 3} : {passed: true, findings: []})});
+  let admitted = 0;
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID, admit: () => { admitted++; }});
+  assert.deepEqual(await calls.audit({sessionID: 'chat-1', action: 'snapshot'}), {captured: true, files: 3});
+  assert.deepEqual(backend.calls.at(-1), ['session.audit', {session_id: 'chat-1', action: 'snapshot'}]);
+  await calls.audit({sessionID: 'chat-1', action: 'run', claims: [{description: 'Fixed it', files: ['a.go', 'bad\npath'], tests_pass: true, extra: 1}]});
+  assert.deepEqual(backend.calls.at(-1), ['session.audit', {session_id: 'chat-1', action: 'run', claims: [{description: 'Fixed it', files: ['a.go'], tests_pass: true, build_pass: false}]}]);
+  assert.equal(admitted, 2);
+  await assert.rejects(calls.audit({sessionID: 'chat-1', action: 'run', claims: []}), /1 to 50 claims/);
+  await assert.rejects(calls.audit({sessionID: 'chat-1', action: 'run', claims: [{description: '  '}]}), /claim description/);
+  await assert.rejects(calls.audit({sessionID: 'chat-1', action: 'delete'}), /audit start or run/);
+  await assert.rejects(calls.audit({sessionID: '../x', action: 'snapshot'}), /Invalid session/);
+});

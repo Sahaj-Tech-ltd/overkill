@@ -20,6 +20,8 @@
   {command:'/goal pause',description:'Pause this chat’s goal'},
   {command:'/goal resume',description:'Resume this chat’s goal'},
   {command:'/goal clear',description:'Remove this chat’s goal'},
+  {command:'/audit start',description:'Capture the workspace baseline before work (completion audit)'},
+  {command:'/audit run',args:'<what was done> [--files a,b] [--tests] [--build]',description:'Check the claimed work against the baseline'},
   {command:'/doom',description:'Play DOOM in its own window'},
  ]);
  function modeFromReply(text){
@@ -49,6 +51,42 @@
   // Pause, resume and clear go straight to the backend's goal.* calls.
   if(['pause','resume','clear'].includes(action))return {control:action};
   return {error:'Use /goal set <objective>, /goal complete, /goal blocked, /goal pause, /goal resume or /goal clear.'};
+ }
+ // /audit start | /audit run <claims>: the completion audit (session.audit).
+ // run takes a JSON claims array like the CLI, or plain text: the description,
+ // optional --files a,b (comma separated), --tests and --build flags.
+ function auditMessage(text){
+  const match=/^\/audit(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i.exec(typeof text==='string'?text.trim():'');
+  if(!match)return null;
+  const action=(match[1]||'').toLowerCase(),rest=(match[2]||'').trim();
+  const usage='Use /audit start before work, then /audit run <what was done> [--files a,b] [--tests] [--build].';
+  if(action==='start')return rest?{error:usage}:{action:'snapshot'};
+  if(action!=='run')return {error:usage};
+  if(!rest)return {error:'Describe what was done after /audit run.'};
+  if(rest.startsWith('[')){
+   let claims;try{claims=JSON.parse(rest);}catch{return {error:'The claims JSON could not be read.'};}
+   if(!Array.isArray(claims)||!claims.length||claims.length>50)return {error:'Give 1 to 50 claims.'};
+   return {action:'run',claims:claims.map(c=>({description:String(c?.description||'').slice(0,2000),files:Array.isArray(c?.files)?c.files.map(String).slice(0,200):[],tests_pass:c?.tests_pass===true,build_pass:c?.build_pass===true}))};
+  }
+  let description=rest,files=[];const tests=/(^|\s)--tests(?=\s|$)/.test(description),build=/(^|\s)--build(?=\s|$)/.test(description);
+  description=description.replace(/(^|\s)--(tests|build)(?=\s|$)/g,' ');
+  const filesMatch=/(^|\s)--files\s+(\S+)/.exec(description);
+  if(filesMatch){files=filesMatch[2].split(',').map(f=>f.trim()).filter(Boolean).slice(0,200);description=description.replace(filesMatch[0],' ');}
+  description=description.replace(/\s+/g,' ').trim();
+  if(!description)return {error:'Describe what was done after /audit run.'};
+  return {action:'run',claims:[{description:description.slice(0,2000),files,tests_pass:tests,build_pass:build}]};
+ }
+ // One-line result for the activity bar.
+ function auditSummary(result){
+  const r=result&&typeof result==='object'?result:{};
+  if(r.captured)return `Audit baseline captured: ${Number(r.files)||0} files. Run /audit run when the work is done.`;
+  const findings=Array.isArray(r.findings)?r.findings:[];
+  const failed=findings.filter(f=>f?.severity==='fail').length,warned=findings.filter(f=>f?.severity==='warn').length;
+  const first=findings.find(f=>f?.severity==='fail')||findings.find(f=>f?.severity==='warn');
+  const head=r.passed?'Completion audit passed':'Completion audit failed';
+  const detail=[failed?`${failed} failed`:'',warned?`${warned} warnings`:'',r.diff_stat?String(r.diff_stat).split('\n').pop().trim():''].filter(Boolean).join(', ');
+  const why=first?` — ${String(first.claim||'').slice(0,80)}: ${String(first.actual||first.evidence||'').slice(0,120)}`:'';
+  return `${head}${detail?` (${detail})`:''}${why}`;
  }
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;
@@ -85,6 +123,6 @@
   const text=kind&&detail?detail.trim():detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:kind?`advisory:${kind}`:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,auditMessage,auditSummary,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);

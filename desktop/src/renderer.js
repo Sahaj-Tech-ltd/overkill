@@ -164,6 +164,8 @@ async function submitMessage(text, draft = null) {
   const clearDraft = () => { if (draft !== null && $('message').value === draft) $('message').value = ''; };
   // /doom opens DOOM in its own window; it never reaches the agent.
   if (harness.handleCommand(content)) { clearDraft(); return true; }
+  const auditCommand = window.overkillChatTools.auditMessage(content);
+  if (auditCommand) { if (auditCommand.error) { error(auditCommand.error); return false; } clearDraft(); await runAudit(auditCommand); return true; }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -638,6 +640,23 @@ function paintGoal(sessionID, goal, available = true) {
   $('goal-pause').hidden = !goal || status !== 'active';
   $('goal-resume').hidden = !goal || status === 'active' || status === 'complete';
   $('goal-clear').hidden = !goal;
+}
+// /audit start and /audit run (session.audit). Run executes the project's
+// build/test checks, so it can take minutes; the result goes to the activity
+// bar and an advisory chip.
+async function runAudit(command) {
+  const sessionID = current?.id; if (!sessionID || !ready) return;
+  if (running) { error('A turn is running in this chat. Stop it or wait, then try again.'); return; }
+  chatBusy = true; controls();
+  $('activity').textContent = command.action === 'snapshot' ? 'Capturing the audit baseline…' : 'Running the completion audit…';
+  try {
+    const result = await api.chat.audit({sessionID, action: command.action, ...(command.claims ? {claims: command.claims} : {})});
+    if (current?.id !== sessionID) return;
+    const text = window.overkillChatTools.auditSummary(result);
+    $('activity').textContent = text;
+    if (command.action === 'run') addAdvisory({key: 'audit', text: text.length > 220 ? text.slice(0, 217) + '…' : text});
+  } catch (e) { error(e.message); $('activity').textContent = ''; }
+  finally { chatBusy = false; controls(); }
 }
 // Pause, resume and clear (goal.pause / goal.resume / goal.clear). The backend
 // refuses them while a turn runs in this chat.

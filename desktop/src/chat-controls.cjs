@@ -108,6 +108,21 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
       try { return {available: true, ...(await backend.call('session.usage', scope === 'session' ? {scope, session_id: sessionID(value.sessionID)} : {scope}))}; }
       catch (error) { if (missingMethod(error)) return {available: false, message: String(error.message || '')}; throw error; }
     },
+    // Completion audit (session.audit): action "snapshot" captures the
+    // workspace baseline; "run" checks claims against it (runs the project's
+    // build/test scripts, so it needs work admission and an idle chat).
+    audit: async input => {
+      ready(); admit(); idle();
+      const value = object(input), id = sessionID(value.sessionID);
+      if (value.action === 'snapshot') return backend.call('session.audit', {session_id: id, action: 'snapshot'});
+      if (value.action !== 'run') throw new Error('Choose audit start or run.');
+      if (!Array.isArray(value.claims) || !value.claims.length || value.claims.length > 50) throw new Error('Give 1 to 50 claims to audit.');
+      const claims = value.claims.map(c => {
+        const claim = object(c);
+        return {description: text(claim.description, 'a claim description', 2000), files: Array.isArray(claim.files) ? claim.files.map(String).filter(f => f && f.length <= 4096 && !/[\0\r\n]/.test(f)).slice(0, 200) : [], tests_pass: claim.tests_pass === true, build_pass: claim.build_pass === true};
+      });
+      return backend.call('session.audit', {session_id: id, action: 'run', claims});
+    },
     goal: async id => {
       ready();
       try { return {available: true, ...(await backend.get('/api/goal', {session_id: sessionID(id)}))}; }
