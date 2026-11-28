@@ -160,6 +160,9 @@ func runWeb(cmd *cobra.Command, args []string) error {
 			security.NewInjectionScanner(),
 		},
 	})
+	if home, herr := config.ConfigDir(); herr == nil {
+		wireGatewayContextEngines(a, provider, loadedCfg, home, cwd)
+	}
 
 	// Fetch the models.dev catalog for the model picker.
 	catalog, _ := providers.FetchCatalog(cmd.Context())

@@ -23,6 +23,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cron"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/extensions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/introspection"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/lsp"
@@ -242,6 +243,8 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	}()
 	deps := r.base
 	deps.CWD = workspace
+	// Introspection notes are per workspace (introspection.WorkspaceDir).
+	deps.IntrospectDir = introspection.WorkspaceDir(r.home, workspace)
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas
@@ -378,7 +381,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 			deps.DevBrowserManager.Shutdown()
 		})
 	}}
-	runtime.ConfigureAgent = sessionAgentConfigurator(r.home)
+	runtime.ConfigureAgent = sessionContextConfigurator(sessionAgentConfigurator(r.home), contextEngineEnv{cfg: r.cfg, home: r.home, workspace: workspace, orders: sharedOrders(r.base.StandingOrdersStore)})
 	if r.Compaction != nil {
 		runtime.HistoryCompactorFactory = func(provider providers.Provider) (agent.HistoryCompactor, bool, error) {
 			return r.Compaction.Build(provider, id)

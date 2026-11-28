@@ -165,6 +165,7 @@ func runDiscord(cmd *cobra.Command, args []string) error {
 	disp := gateway.NewDispatcher(ag, router)
 	disp.Logger = logger
 	wireGatewayRecovery(disp, ag, homeDir, cwd, sharedDB)
+	wireGatewayContextEngines(ag, prov, cfg, homeDir, cwd)
 
 	// A configured usage database must initialize successfully; only the
 	// deliberate no-database mode may start without a cost tracker.

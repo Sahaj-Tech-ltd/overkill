@@ -171,3 +171,45 @@ func TestConfigUpdateOuroborosNeedsCredentials(t *testing.T) {
 	require.Nil(t, rpcErr)
 	require.True(t, s.cfg.Ouroboros.Enabled)
 }
+
+func TestExclusivesCavemanRowCarriesPromptCompression(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", t.TempDir())
+	s := funServer("subtle")
+	row := exclusivesByID(t, s)["personality.caveman"]
+	require.Equal(t, "compaction.prompt_compress", row["config_key"])
+	require.Equal(t, "unwired", row["state"], "without the host's context engines the switch does nothing")
+
+	s.ConfigureExclusives(ExclusivesHost{Home: t.TempDir(), Features: map[string]HostFeature{"context.engines": {State: "on"}}})
+	row = exclusivesByID(t, s)["personality.caveman"]
+	require.Equal(t, "off", row["state"])
+	require.Contains(t, row["reason"], "caveman directives are always on")
+
+	_, rpcErr := s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"compaction":{"prompt_compress":true}}}`))
+	require.Nil(t, rpcErr)
+	require.True(t, s.cfg.Compaction.PromptCompress)
+	row = exclusivesByID(t, s)["personality.caveman"]
+	require.Equal(t, "on", row["state"])
+	require.Contains(t, row["reason"], "70%")
+}
+
+func TestConfigUpdateContextEngineSwitches(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", t.TempDir())
+	s := funServer("subtle")
+	_, rpcErr := s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"reflexion":{"enabled":false},"harness_digest":{"enabled":false},"standing_orders":{"inject":false},"introspection":{"inject":false}}}`))
+	require.Nil(t, rpcErr)
+	require.False(t, s.cfg.Reflexion.Enabled)
+	require.False(t, s.cfg.HarnessDigest.Enabled)
+	require.False(t, s.cfg.StandingOrders.Inject)
+	require.False(t, s.cfg.Introspection.Inject)
+
+	_, rpcErr = s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"reflexion":{"enabled":"yes"},"standing_orders":{"inject":true}}}`))
+	require.NotNil(t, rpcErr)
+	require.False(t, s.cfg.StandingOrders.Inject, "an invalid patch changes nothing")
+
+	got, rpcErr := s.handleConfigGet(t.Context(), nil)
+	require.Nil(t, rpcErr)
+	res := got.(*ConfigGetResult)
+	require.Equal(t, false, res.Reflexion["enabled"])
+	require.Equal(t, false, res.StandingOrders["inject"])
+	require.Equal(t, false, res.Compaction["prompt_compress"])
+}

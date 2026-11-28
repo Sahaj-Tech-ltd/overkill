@@ -17,6 +17,10 @@ import (
 //	rewriter.enabled         bool; sessions created afterwards
 //	ouroboros.enabled        bool; needs ouroboros.provider and a key; next start
 //	compaction.strategy      auto|seahorse|lcm|legacy; next start
+//	compaction.prompt_compress, reflexion.enabled, harness_digest.enabled,
+//	standing_orders.inject, introspection.inject
+//	                         bool; context engines (docs/context-engines.md);
+//	                         chats created afterwards
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -29,6 +33,32 @@ type exclusivesConfigPatch struct {
 	ouroboros *bool
 	strategy  *string
 	flags     map[string]bool
+	engines   map[string]bool // context-engine switches, "section.key" → value
+}
+
+// contextEngineSwitches are the boolean context-engine keys config.update
+// accepts. Session agents read them when they are created.
+var contextEngineSwitches = map[string][2]string{
+	"compaction.prompt_compress": {"compaction", "prompt_compress"},
+	"reflexion.enabled":          {"reflexion", "enabled"},
+	"harness_digest.enabled":     {"harness_digest", "enabled"},
+	"standing_orders.inject":     {"standing_orders", "inject"},
+	"introspection.inject":       {"introspection", "inject"},
+}
+
+func (s *Server) setContextEngineSwitch(key string, value bool) {
+	switch key {
+	case "compaction.prompt_compress":
+		s.cfg.Compaction.PromptCompress = value
+	case "reflexion.enabled":
+		s.cfg.Reflexion.Enabled = value
+	case "harness_digest.enabled":
+		s.cfg.HarnessDigest.Enabled = value
+	case "standing_orders.inject":
+		s.cfg.StandingOrders.Inject = value
+	case "introspection.inject":
+		s.cfg.Introspection.Inject = value
+	}
 }
 
 // applyExclusivesConfigPatch validates every exclusive key in patch, then
@@ -54,6 +84,9 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	if p.strategy != nil {
 		s.cfg.Compaction.Strategy = *p.strategy
+	}
+	for key, value := range p.engines {
+		s.setContextEngineSwitch(key, value)
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {
@@ -165,6 +198,28 @@ func (s *Server) validateExclusivesConfigPatch(patch map[string]interface{}) (ex
 		}
 	}
 
+	for key, path := range contextEngineSwitches {
+		m, ok, err := section(path[0])
+		if err != nil {
+			return exclusivesConfigPatch{}, err
+		}
+		if !ok {
+			continue
+		}
+		v, exists := m[path[1]]
+		if !exists {
+			continue
+		}
+		b, isBool := v.(bool)
+		if !isBool {
+			return invalid("%s must be a boolean, got %v", key, v)
+		}
+		if out.engines == nil {
+			out.engines = map[string]bool{}
+		}
+		out.engines[key] = b
+	}
+
 	if m, ok, err := section("features"); err != nil {
 		return exclusivesConfigPatch{}, err
 	} else if ok && len(m) > 0 {
@@ -215,6 +270,11 @@ func (s *Server) addExclusivesConfig(result *ConfigGetResult) {
 		strategy = "auto"
 	}
 	result.Compaction["strategy"] = strategy
+	result.Compaction["prompt_compress"] = s.cfg.Compaction.PromptCompress
+	result.Reflexion = map[string]interface{}{"enabled": s.cfg.Reflexion.Enabled}
+	result.HarnessDigest = map[string]interface{}{"enabled": s.cfg.HarnessDigest.Enabled, "journal_alerts": s.cfg.HarnessDigest.JournalAlerts}
+	result.StandingOrders = map[string]interface{}{"inject": s.cfg.StandingOrders.Inject}
+	result.Introspection = map[string]interface{}{"inject": s.cfg.Introspection.Inject}
 	if s.featureMgr != nil {
 		flags := map[string]interface{}{}
 		for _, f := range s.featureMgr.List() {

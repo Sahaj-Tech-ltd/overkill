@@ -493,5 +493,8 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 	if cfg.Security.AutonomyLevel != "" {
 		ag.SetAutoMode(cfg.Security.AutonomyLevel)
 	}
+	if home, herr := config.ConfigDir(); herr == nil {
+		wireGatewayContextEngines(ag, prov, cfg, home, cwd)
+	}
 	return ag
 }

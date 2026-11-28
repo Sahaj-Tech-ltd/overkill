@@ -19,6 +19,9 @@ import (
 // ImpossibleBench ticker), so exclusives.status reflects this process.
 func desktopExclusivesHost(services *runtimeServices, cfg *config.Config, home string, probe api.HostFeature) api.ExclusivesHost {
 	facts := map[string]api.HostFeature{"security.impossible_bench": probe}
+	// sessionContextConfigurator wires the context engines into every
+	// session agent (runtime_setup.go), driven by the live config.
+	facts["context.engines"] = api.HostFeature{State: "on", Reason: "every session agent gets prompt compression, reflexion notes, harness notes, standing orders and introspection notes as configured"}
 	if home != "" {
 		facts["personality.fingerprint"] = api.HostFeature{State: "on", Reason: "every session agent runs the recalibration probe: the model's family and context window are saved to memories/model_fingerprint.json, and a family change adds a calibration notice to the next 3 turns"}
 	} else {
