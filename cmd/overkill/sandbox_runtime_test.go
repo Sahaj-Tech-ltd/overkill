@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
@@ -75,4 +76,15 @@ func TestCommandSandboxFailsClosed(t *testing.T) {
 	require.NotNil(t, sb, "a sandbox that cannot be built still refuses commands")
 	_, _, err := sb.Command(context.Background(), sandbox.Spec{Script: "true"})
 	require.ErrorIs(t, err, config.ErrSandboxUnsupported)
+}
+
+func TestWireSafetyWallsOnCLIAgents(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", t.TempDir())
+	cfg := config.Default()
+	cfg.LoopDetection.RepeatThreshold = 5
+	a := agent.New(agent.Config{})
+	wireSafetyWalls(a, cfg, t.TempDir())
+	require.NotNil(t, a.DeployHoursGate())
+	require.True(t, a.DeployHoursGate().Enabled())
+	require.Equal(t, 5, a.LoopDetection().RepeatThreshold)
 }

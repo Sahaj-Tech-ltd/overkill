@@ -161,6 +161,7 @@ func runWeb(cmd *cobra.Command, args []string) error {
 			security.NewInjectionScanner(),
 		},
 	})
+	wireSafetyWalls(a, loadedCfg, cwd)
 
 	// Fetch the models.dev catalog for the model picker.
 	catalog, _ := providers.FetchCatalog(cmd.Context())

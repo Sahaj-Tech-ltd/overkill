@@ -483,6 +483,7 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 		TokenLimits:   limits,
 		MaxSteps:      cfg.Agent.MaxTurns,
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	gwWG.Add(1)
 	go func() {
 		defer gwWG.Done()

@@ -153,6 +153,7 @@ func runBridge(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 
 	// Gateway session router.

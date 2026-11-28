@@ -133,6 +133,7 @@ func runMatrix(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 
 	// Wire goal store and cost tracker with a shared database connection.

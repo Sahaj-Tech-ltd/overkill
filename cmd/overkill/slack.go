@@ -172,6 +172,7 @@ func runSlack(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  sysPrompt,
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 
 	// ── Postgres session store ──────────────────────────────────────
