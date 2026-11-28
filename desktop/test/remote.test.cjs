@@ -70,6 +70,9 @@ test('pairing exchanges the token for an HttpOnly SameSite=Strict cookie', async
     const urls = t.rc.pairingUrls();
     assert.equal(urls.length, 1);
     assert.match(urls[0].url, new RegExp(`^http://127\\.0\\.0\\.1:${t.rc.port}/#t=${t.rc.token}$`));
+    const links = t.rc.pairingLinks();
+    assert.equal(links[0].url, urls[0].url);
+    assert.ok(Array.isArray(links[0].qr) && links[0].qr.length >= 21 && links[0].qr.every(r => /^[01]+$/.test(r)), 'each link carries a QR code');
     const {res, cookie} = await pair(t.base, t.rc.token);
     const raw = res.headers['set-cookie'][0];
     assert.match(raw, /HttpOnly/); assert.match(raw, /SameSite=Strict/); assert.match(raw, /Path=\//);

@@ -3651,6 +3651,22 @@ ${s.textarea.value}`;
   const remoteApi = window.overkill.remote;
   let phoneBack = null, phoneState = null;
   const phoneError = m => { $('team-phone-error').textContent = m ? clean(m) : ''; $('team-phone-error').hidden = !m; };
+  // A QR code from rows of "1" (dark) / "0" (light), drawn as one SVG path
+  // with the standard four-module quiet zone, dark on white.
+  function qrSvg(rows, label) {
+    const ns = 'http://www.w3.org/2000/svg', size = rows.length + 8;
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
+    svg.setAttribute('shape-rendering', 'crispEdges'); svg.classList.add('qr-code');
+    const bg = document.createElementNS(ns, 'rect');
+    bg.setAttribute('width', String(size)); bg.setAttribute('height', String(size)); bg.setAttribute('fill', '#fff');
+    let d = '';
+    rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '1') d += `M${x + 4} ${y + 4}h1v1h-1z`; });
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', '#000');
+    svg.append(bg, path);
+    return svg;
+  }
   async function paintPhone(state) {
     phoneState = state || await remoteApi.state();
     $('team-phone-dot').hidden = !phoneState.running;
@@ -3661,8 +3677,13 @@ ${s.textarea.value}`;
     $('team-phone-toggle').classList.toggle('accent', !phoneState.running);
     const links = phoneState.running ? await remoteApi.links() : [];
     const list = (Array.isArray(links) ? links : []).map(l => typeof l === 'string' ? {url: l} : l);
-    $('team-phone-links').replaceChildren(...(list.length ? list.map(l => el('li', {'data-kind': 'link'}, el('strong', {text: l.kind === 'tailscale' ? 'Tailscale' : l.kind === 'lan' ? 'Wi-Fi' : 'Link'}), el('span', {class: 'gw-text', text: l.url}), el('span'),
-      button('Copy link', 'subtle', () => copyText(l.url)))) : [el('li', {class: 'side-empty', text: phoneState.running ? 'No network address found. Connect to Wi-Fi or Tailscale.' : 'Turn it on to get a link for your phone.'})]));
+    $('team-phone-links').replaceChildren(...(list.length ? list.flatMap(l => {
+      const label = l.kind === 'tailscale' ? 'Tailscale' : l.kind === 'lan' ? 'Wi-Fi' : 'Link';
+      return [el('li', {'data-kind': 'link'}, el('strong', {text: label}), el('span', {class: 'gw-text', text: l.url}), el('span'),
+        button('Copy link', 'subtle', () => copyText(l.url))),
+      el('li', {'data-kind': 'qr', class: 'phone-qr'}, Array.isArray(l.qr) && l.qr.length ? qrSvg(l.qr, `QR code for the ${label} pairing link`) : el('span', {class: 'gw-text', text: 'This link is too long for a QR code. Copy it instead.'}),
+        el('span', {class: 'dialog-help', text: Array.isArray(l.qr) && l.qr.length ? 'Scan with the phone’s camera to open and pair.' : ''}))];
+    }) : [el('li', {class: 'side-empty', text: phoneState.running ? 'No network address found. Connect to Wi-Fi or Tailscale.' : 'Turn it on to get a link for your phone.'})]));
     const devices = phoneState.pairedDevices || [];
     $('team-phone-devices').replaceChildren(...(Array.isArray(devices) && devices.length ? devices.map(d => el('li', {'data-kind': 'device'}, el('strong', {text: 'Phone'}), el('span', {class: 'gw-chat', text: d.name || d.agent || d.id}), el('span', {class: 'gw-text', text: d.lastSeen ? `last seen ${new Date(d.lastSeen).toLocaleString()}` : d.created ? `paired ${new Date(d.created).toLocaleString()}` : ''}),
       button('Unpair', 'subtle', () => attempt(async () => paintPhone(await remoteApi.revoke(d.id)))))) : [el('li', {class: 'side-empty', text: typeof devices === 'number' ? `${devices} paired` : 'No phones paired yet.'})]));
