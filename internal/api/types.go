@@ -146,6 +146,11 @@ type ConfigGetResult struct {
 	Personality map[string]interface{} `json:"personality,omitempty"`
 	Rewriter    map[string]interface{} `json:"rewriter,omitempty"`
 	Features    map[string]interface{} `json:"features,omitempty"`
+	// Session tools (session_tools.go).
+	GitSnapshots map[string]interface{} `json:"git_snapshots,omitempty"`
+	AutoCommit   map[string]interface{} `json:"autocommit,omitempty"`
+	Btw          map[string]interface{} `json:"btw,omitempty"`
+	Stash        map[string]interface{} `json:"stash,omitempty"`
 }
 
 type ConfigUpdateParams struct {

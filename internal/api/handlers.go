@@ -396,6 +396,7 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		}
 	}
 	s.addExclusivesConfig(result)
+	s.addSessionToolsConfig(result)
 	return result
 }
 

@@ -401,3 +401,13 @@ func checkAutoCommit(stage string) exclusiveCheck {
 		setState(e, exclusiveOn, "when the agent reports "+stage+" with autocommit_stage, it runs git add -A && git commit -m \"autocommit("+stage+"): …\" on the chat's current branch")
 	}
 }
+
+// addSessionToolsConfig reports [git_snapshots], [autocommit], [btw] and
+// [stash] in config.get. The caller holds s.mu.
+func (s *Server) addSessionToolsConfig(result *ConfigGetResult) {
+	c := s.cfg
+	result.GitSnapshots = map[string]interface{}{"enabled": c.GitSnapshots.Enabled, "keep": c.GitSnapshots.KeepOrDefault()}
+	result.AutoCommit = map[string]interface{}{"test_pass": c.AutoCommit.TestPass, "build_green": c.AutoCommit.BuildGreen, "lint_clean": c.AutoCommit.LintClean, "patch_applied": c.AutoCommit.PatchApplied, "timeout_seconds": c.AutoCommit.TimeoutOrDefault()}
+	result.Btw = map[string]interface{}{"max_tool_rounds": c.Btw.MaxToolRoundsOrDefault(), "max_answer_tokens": c.Btw.MaxAnswerTokens}
+	result.Stash = map[string]interface{}{"max_entries": c.Stash.MaxEntriesOrDefault(), "max_entry_characters": c.Stash.MaxEntryCharactersOrDefault()}
+}
