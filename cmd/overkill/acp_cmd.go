@@ -20,7 +20,7 @@ import (
 
 var acpCmd = &cobra.Command{
 	Use:   "acp",
-	Short: "Agent Communication Protocol — let other agents send messages to overkill",
+	Short: "Agent protocols: IBM's Agent Communication Protocol (serve) and Zed's Agent Client Protocol (stdio)",
 }
 
 var acpServeCmd = &cobra.Command{
@@ -165,6 +165,6 @@ func loadOrCreateACPToken() (string, error) {
 }
 
 func init() {
-	acpCmd.AddCommand(acpServeCmd, acpTokenCmd, acpPingCmd)
+	acpCmd.AddCommand(acpServeCmd, acpTokenCmd, acpPingCmd, acpStdioCmd)
 	rootCmd.AddCommand(acpCmd)
 }
