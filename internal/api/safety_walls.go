@@ -171,3 +171,21 @@ func checkSandbox(s *Server, e *Exclusive) {
 		setState(e, exclusiveOff, reason+scope)
 	}
 }
+
+// warmSandboxProbe runs the Docker probe (up to its timeout when the engine
+// hangs) without holding s.mu, so the status calls made under the lock hit
+// the probe cache instead of stalling every other RPC behind a slow Docker.
+// forget drops earlier results first (switching the sandbox on).
+func (s *Server) warmSandboxProbe(ctx context.Context, forget bool) {
+	s.mu.RLock()
+	if s.cfg == nil {
+		s.mu.RUnlock()
+		return
+	}
+	cfg := s.cfg.Security.Sandbox.WithDefaults()
+	s.mu.RUnlock()
+	if forget {
+		sandbox.ForgetProbes()
+	}
+	s.sandboxStatus(ctx, cfg)
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours"
 )
 
 // Config keys that switch exclusives (config.get / config.update):
@@ -245,6 +246,14 @@ func (s *Server) addExclusivesConfig(result *ConfigGetResult) {
 	}
 	result.Compaction["strategy"] = strategy
 	result.DeployHours = map[string]interface{}{"enabled": s.cfg.DeployHours.Enabled, "action": s.cfg.DeployHours.Action, "timezone": s.cfg.DeployHours.Timezone}
+	// summary is the configured windows and scope in words (the TUI row shows
+	// it), active_window the risky window in force right now, if any.
+	if gate, err := deployhours.New(s.cfg.DeployHours); err == nil {
+		result.DeployHours["summary"] = gate.Describe()
+		if name, ok := gate.ActiveWindow(timeNow()); ok {
+			result.DeployHours["active_window"] = name
+		}
+	}
 	result.LoopDetection = map[string]interface{}{"enabled": s.cfg.LoopDetection.Enabled, "action": s.cfg.LoopDetection.Action}
 	if s.featureMgr != nil {
 		flags := map[string]interface{}{}

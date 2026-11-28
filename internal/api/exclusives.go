@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -103,6 +104,7 @@ func (s *Server) handleExclusivesStatus() (interface{}, *RPCError) {
 }
 
 func (s *Server) exclusivesStatus() []Exclusive {
+	s.warmSandboxProbe(context.Background(), false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	s.funRT()

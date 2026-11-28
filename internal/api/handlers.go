@@ -33,7 +33,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/prompt/chips"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/rewriter"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -396,7 +395,8 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 }
 
 // handleConfigGet returns the current configuration.
-func (s *Server) handleConfigGet(_ context.Context, _ []byte) (interface{}, *RPCError) {
+func (s *Server) handleConfigGet(ctx context.Context, _ []byte) (interface{}, *RPCError) {
+	s.warmSandboxProbe(ctx, false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.configSnapshot(), nil
@@ -409,6 +409,11 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		return nil, err
 	}
 
+	// Probe Docker before taking the lock when the patch switches the sandbox
+	// on; the check below then reads the fresh cached result.
+	if sec, ok := p.Patch["security"].(map[string]interface{}); ok && sec["sandbox_enabled"] == true {
+		s.warmSandboxProbe(ctx, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -433,7 +438,6 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	// Switching the sandbox on needs Docker now: refuse rather than save a
 	// setting that would stop every new session.
 	if candidateSecurity.SandboxEnabled && !s.cfg.Security.SandboxEnabled {
-		sandbox.ForgetProbes()
 		if st := s.sandboxStatus(ctx, candidateSecurity.Sandbox); !st.Available {
 			return nil, &RPCError{Code: InvalidParams, Message: config.ErrSandboxUnsupported.Error() + ": " + st.Reason}
 		}

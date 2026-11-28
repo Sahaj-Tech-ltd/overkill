@@ -126,6 +126,7 @@ func TestSafetyWallConfigSwitches(t *testing.T) {
 	got := response.(*ConfigGetResult)
 	require.Equal(t, false, got.DeployHours["enabled"])
 	require.Equal(t, false, got.LoopDetection["enabled"])
+	require.Contains(t, got.DeployHours["summary"], "late night every day 22:00-06:00")
 	_, rpcErr = s.handleConfigUpdate(context.Background(), []byte(`{"patch":{"deploy_hours":{"enabled":"yes"}}}`))
 	require.NotNil(t, rpcErr)
 	require.Contains(t, rpcErr.Message, "deploy_hours.enabled must be a boolean")
@@ -187,4 +188,40 @@ func TestConfigUpdateEnablesSandboxWhenDockerIsReady(t *testing.T) {
 	security := response.(*ConfigGetResult).Security
 	require.Equal(t, "on", security["sandbox_status"])
 	require.True(t, strings.HasPrefix(security["sandbox_reason"].(string), "shell and pty_shell commands run in Docker"))
+}
+
+// Every API session agent gets the walls with the server's current config:
+// switching one off with config.update reaches sessions created afterwards.
+func TestAPISessionAgentsGetSafetyWalls(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", t.TempDir())
+	cfg := config.Default()
+	cfg.Agent.DefaultProvider = "fixture"
+	cfg.Agent.DefaultModel = "fixture-model"
+	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", APIKey: "test-only", Models: []config.ModelConfig{{ID: "fixture-model"}}}}
+	cfg.LoopDetection.RepeatThreshold = 5
+	first := session.NewSession(t.TempDir())
+	second := session.NewSession(t.TempDir())
+	store := &mockSessionStore{sessions: map[string]*session.Session{first.ID: first, second.ID: second}}
+	s := NewServer(ServerConfig{Config: cfg, SessionStore: store, SessionRuntimeFactory: func(_ context.Context, m *session.Session) (*SessionRuntime, error) {
+		registry := tools.NewRegistry()
+		require.NoError(t, registry.Register(tools.NewShellTool()))
+		return &SessionRuntime{Tools: registry}, nil
+	}})
+	s.mu.Lock()
+	a, err := s.createAgent(context.Background(), first.ID)
+	s.mu.Unlock()
+	require.NoError(t, err)
+	require.NotNil(t, a.DeployHoursGate())
+	require.True(t, a.DeployHoursGate().Enabled())
+	require.True(t, a.LoopDetection().Enabled)
+	require.Equal(t, 5, a.LoopDetection().RepeatThreshold, "the server's [loop_detection] values reach the agent")
+
+	_, rpcErr := s.handleConfigUpdate(context.Background(), []byte(`{"patch":{"deploy_hours":{"enabled":false},"loop_detection":{"enabled":false}}}`))
+	require.Nil(t, rpcErr)
+	s.mu.Lock()
+	b, err := s.createAgent(context.Background(), second.ID)
+	s.mu.Unlock()
+	require.NoError(t, err)
+	require.False(t, b.DeployHoursGate().Enabled())
+	require.False(t, b.LoopDetection().Enabled)
 }

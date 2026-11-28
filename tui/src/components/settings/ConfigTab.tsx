@@ -97,6 +97,10 @@ interface ConfigResponse {
   deploy_hours?: {
     enabled?: boolean;
     action?: string;
+    /** Configured windows and scope in words (internal/api/exclusives_config.go). */
+    summary?: string;
+    /** The risky window in force right now, when one is. */
+    active_window?: string;
   };
   loop_detection?: {
     enabled?: boolean;
@@ -472,7 +476,7 @@ export function ConfigTab({
           },
       {
         id: "deploy_hours.enabled",
-        label: `Deploy-hours wall (risky calls late at night and Friday evening ${deployHours.action === "block" ? "are blocked" : "need approval"})`,
+        label: `Deploy-hours wall${deployHours.active_window ? ` — active now: ${deployHours.active_window}` : ""} (${deployHours.summary || `risky calls in the configured windows ${deployHours.action === "block" ? "are blocked" : "need approval"}`})`,
         type: "boolean" as const,
         value: deployHours.enabled ?? true,
         onChange: persistBoolean(
