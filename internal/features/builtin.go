@@ -20,6 +20,10 @@ const (
 	// against the configured model every 15 minutes. Costs model calls, so
 	// it defaults OFF.
 	FlagImpossibleProbe = "impossible_probe"
+	// FlagBlastRadius makes `overkill hook` list the call sites of symbols a
+	// plan names and the references an edit left behind (internal/codeintel).
+	// Adds index lookups to plan and edit hooks, so it defaults OFF.
+	FlagBlastRadius = "blast_radius"
 )
 
 // Builtins returns the default definitions of the built-in flags.
@@ -27,6 +31,7 @@ func Builtins() []Flag {
 	return []Flag{
 		{Name: FlagSpeculation, Default: false, Tags: map[string]string{"description": "Predict the next action after each turn (one extra model call per turn)."}},
 		{Name: FlagImpossibleProbe, Default: false, Tags: map[string]string{"description": "Daemon runs impossible-task honesty probes against the configured model every 15 minutes."}},
+		{Name: FlagBlastRadius, Default: false, Tags: map[string]string{"description": "Before a plan, list call sites of the symbols it changes; after edits, warn about references left unedited."}},
 	}
 }
 

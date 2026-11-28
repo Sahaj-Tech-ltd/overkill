@@ -310,7 +310,7 @@ function validAnswers(answers, questions) {
 }
 
 // Tools the `overkill hook` checks cover (Claude Code hook matchers are regexes).
-const HOOK_PRE_TOOLS = 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit';
+const HOOK_PRE_TOOLS = 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|ExitPlanMode'; // ExitPlanMode: blast-radius context for plans (blast_radius flag)
 const HOOK_POST_TOOLS = 'WebFetch|WebSearch|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|mcp__.*';
 
 // ---------------------------------------------------------------- sessions --

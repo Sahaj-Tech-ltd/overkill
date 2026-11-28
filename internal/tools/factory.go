@@ -165,6 +165,9 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 	register(NewSliceDecomposeTool())
 	if deps.CWD != "" {
 		register(NewRepoMapTool(deps.CWD))
+		for _, t := range NewCodeIntelTools(deps.CWD) { // code search, navigation, docs (codeintel.go)
+			register(t)
+		}
 	}
 	if deps.Canvas != nil {
 		register(NewCanvasTool(deps.Canvas))

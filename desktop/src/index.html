@@ -18,6 +18,7 @@
   <script src="harness-core.js" defer></script><script src="harness.js" defer></script>
   <script src="renderer.js" defer></script>
   <script src="markdown.js" defer></script>
+  <script src="codeintel-panel.js" defer></script>
   <script src="team.js" defer></script>
   <script src="git-graph.js" defer></script>
 </head>
@@ -130,6 +131,7 @@
         <h2 class="side-group-title"><button id="side-head-review" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-review"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Review & safety</span><span class="side-group-count" data-count-for="review" hidden></span></button></h2>
         <div id="side-grp-review" class="side-group-body" role="group" aria-labelledby="side-head-review">
           <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
+          <button id="team-codeintel-open" type="button" class="side-item" aria-haspopup="dialog" title="Indexed code search, definitions, references, callers and library docs"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg><span>Code search &amp; docs</span></button>
           <button id="team-prwatch-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v10M17 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 15V9a3 3 0 0 0-3-3h-3M13 4l-2 2 2 2"/></svg><span>PR agent</span></button>
           <button id="team-security-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span>Security scan</span><span id="team-security-count" class="side-count" hidden></span></button>
           <button id="team-devcheck-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM8 20h8M9 10.5l2 2 4-4"/></svg><span>Dev server check</span></button>

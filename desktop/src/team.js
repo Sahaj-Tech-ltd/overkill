@@ -2752,6 +2752,7 @@ ${s.textarea.value}`;
     add('Panels', 'Remote runs: keep an agent going on SSH or a cloud sandbox while this PC is off', () => openRemoteRuns());
     add('Panels', 'Desktop extensions: commands, slash commands and panels', () => openDeskExt());
     add('Panels', 'Workflows and webhook triggers', () => openFlows());
+    add('Panels', 'Code search & docs: indexed search, definitions, references, callers, library docs', () => window.CodeIntelUI?.open());
     add('This session', 'Insert the selection from VS Code', () => insertIdeSelection());
     add('This session', 'Insert a ranked map of this repository', () => insertRepoMap());
     add('Panels', 'Telemetry export (OpenTelemetry)', () => openTelemetry());

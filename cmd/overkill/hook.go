@@ -145,7 +145,7 @@ func runHook(ctx context.Context, event string, in io.Reader, out, errOut io.Wri
 
 var hookWriteTools = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true}
 
-func hookPreTool(_ context.Context, in hookInput) *hookSpecificOutput {
+func hookPreTool(ctx context.Context, in hookInput) *hookSpecificOutput {
 	switch {
 	case in.ToolName == "Bash" || in.ToolName == "PowerShell":
 		command := hookStringField(in.ToolInput, "command")
@@ -166,6 +166,9 @@ func hookPreTool(_ context.Context, in hookInput) *hookSpecificOutput {
 				return hookDecision("deny", "Overkill blocked a write to "+p+": "+reason)
 			}
 		}
+	}
+	if extra := blastHookContext(ctx, "pre-tool", in); extra != "" { // codeintel_hook.go
+		return &hookSpecificOutput{HookEventName: "PreToolUse", AdditionalContext: clipHook(extra, hookContextLimit)}
 	}
 	return nil
 }
@@ -300,6 +303,9 @@ func hookPostTool(ctx context.Context, in hookInput) *hookSpecificOutput {
 		msg = hookPostWrite(ctx, in)
 	case hookInjectionScanned[in.ToolName] || strings.HasPrefix(in.ToolName, "mcp__"):
 		msg = hookPostInjection(in)
+	}
+	if extra := blastHookContext(ctx, "post-tool", in); extra != "" { // codeintel_hook.go
+		msg = strings.TrimSpace(msg + "\n\n" + clipHook(extra, hookContextLimit))
 	}
 	if msg == "" {
 		return nil
