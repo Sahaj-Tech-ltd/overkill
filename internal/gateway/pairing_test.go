@@ -191,3 +191,47 @@ func TestPairing_InternalMessagesSkipPairing(t *testing.T) {
 		t.Fatalf("internal message left pairing codes: %+v", pending)
 	}
 }
+
+type ledgerAgent struct {
+	*fakeAgent
+	log []security.LedgerEntry
+}
+
+func (l *ledgerAgent) PermissionLog() []security.LedgerEntry { return l.log }
+
+// /permissions lists the agent's recent permission decisions, newest first,
+// and says so honestly when the agent keeps no ledger.
+func TestPermissionsCommand(t *testing.T) {
+	r, _ := NewSessionRouter("")
+	plain := NewDispatcher(&fakeAgent{}, r)
+	plain.UpdateEvery = 5 * time.Millisecond
+	reply := &fakeReply{}
+	plain.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "1", From: "u", Text: "/permissions"}, reply)
+	if got := waitFinal(t, reply); !strings.Contains(got, "keeps no permission ledger") {
+		t.Fatalf("no-ledger reply = %q", got)
+	}
+
+	now := time.Now()
+	ag := &ledgerAgent{fakeAgent: &fakeAgent{}, log: []security.LedgerEntry{
+		{Time: now.Add(-time.Minute), Tool: "shell", Decision: "deny", Kind: "unattended", Reason: "nobody can be asked"},
+		{Time: now, Tool: "fs_write", Decision: "allow_once"},
+	}}
+	d := NewDispatcher(ag, r)
+	d.UpdateEvery = 5 * time.Millisecond
+	reply = &fakeReply{}
+	d.Handle(context.Background(), Inbound{Channel: "telegram", ChatKey: "1", From: "u", Text: "/permissions"}, reply)
+	got := waitFinal(t, reply)
+	iw, is := strings.Index(got, "fs_write"), strings.Index(got, "shell")
+	if iw < 0 || is < 0 || iw > is {
+		t.Fatalf("want both decisions, newest first: %q", got)
+	}
+	if !strings.Contains(got, "nobody can be asked") || !strings.Contains(got, "(approval)") {
+		t.Fatalf("reply lacks reason/kind: %q", got)
+	}
+	if ag.gotInput != "" {
+		t.Fatalf("/permissions reached the agent as input: %q", ag.gotInput)
+	}
+	if !strings.Contains(helpText(), "/permissions") {
+		t.Fatal("/permissions is missing from /help")
+	}
+}

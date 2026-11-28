@@ -65,6 +65,8 @@ func registeredCommands() []BotCommand {
 		{Command: "new", Description: "Start a fresh session"},
 		{Command: "end", Description: "Clear follow, keep binding"},
 		{Command: "bm", Description: "Bookmark current session"},
+		{Command: "usage", Description: "Token usage and cost"},
+		{Command: "permissions", Description: "Recent permission decisions"},
 		{Command: "estop", Description: "Emergency stop all agents"},
 	}
 }
