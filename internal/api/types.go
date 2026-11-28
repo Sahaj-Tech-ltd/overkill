@@ -149,6 +149,11 @@ type ConfigGetResult struct {
 	Personality map[string]interface{} `json:"personality,omitempty"`
 	Rewriter    map[string]interface{} `json:"rewriter,omitempty"`
 	Features    map[string]interface{} `json:"features,omitempty"`
+	// Context-engine switches (docs/context-engines.md).
+	Reflexion      map[string]interface{} `json:"reflexion,omitempty"`
+	HarnessDigest  map[string]interface{} `json:"harness_digest,omitempty"`
+	StandingOrders map[string]interface{} `json:"standing_orders,omitempty"`
+	Introspection  map[string]interface{} `json:"introspection,omitempty"`
 }
 
 type ConfigUpdateParams struct {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/shadows"
@@ -56,7 +57,7 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "personality.memo", Section: sectionPersonality, Name: "Memo thinking indicator", How: "memo.phrase {action} or {input} returns {phrase, category}"}, checkMemo},
 	{Exclusive{ID: "personality.cooking", Section: sectionPersonality, Name: "Cooking mode", ConfigKey: "personality.level", How: `say "let him cook" or "yes chef" in chat`}, checkPersonalityGated("the next reply opens with a kitchen-brigade line when the user says \"let him cook\", \"yes chef\", \"cook it\" and similar; counts toward personality.status cooking")},
 	{Exclusive{ID: "personality.frustration", Section: sectionPersonality, Name: "Frustration detection + tone mirroring", ConfigKey: "personality.level"}, checkPersonalityGated("each chat message feeds the frustration detector; for 5 minutes after a signal (caps, repeats, profanity) the system prompt asks for a terse, preamble-free reply")},
-	{Exclusive{ID: "personality.caveman", Section: sectionPersonality, Name: "Caveman mode auto-escalation"}, checkCaveman},
+	{Exclusive{ID: "personality.caveman", Section: sectionPersonality, Name: "Caveman mode auto-escalation + prompt compression", ConfigKey: "compaction.prompt_compress", How: "Settings → Agent behaviour, or this switch (new chats)"}, checkCaveman},
 	{Exclusive{ID: "personality.doom", Section: sectionPersonality, Name: "DOOM / Commander Keen / Blake Stone via js-dos"}, checkDoom},
 	{Exclusive{ID: "personality.fun_facts", Section: sectionPersonality, Name: "Fun facts engine", How: "fun.fact {category?}"}, checkFunFacts},
 	{Exclusive{ID: "personality.relationship", Section: sectionPersonality, Name: "Relationship engine: style inference + cold start", ConfigKey: "personality.level", How: "personality.status style"}, checkRelationship},
@@ -173,8 +174,28 @@ func checkMemo(s *Server, e *Exclusive) {
 	setState(e, exclusiveOn, fmt.Sprintf("Memo engine loaded with %d phrase rules matched to the work (memo.phrase); custom phrases from memo.learn persist in PostgreSQL", len(s.memoEngine.Rules())))
 }
 
-func checkCaveman(_ *Server, e *Exclusive) {
-	setState(e, exclusiveOn, "createAgent gives every session agent a tokenizer and its context window, so the system prompt gains curt, blunt and caveman directives at 50%, 65% and 80% of the budget")
+// contextEnginesHost is the host fact the runtime sets when it wires the
+// context engines (prompt compression, reflexion, harness notes, standing
+// orders, introspection) into every session agent.
+const contextEnginesHost = "context.engines"
+
+const cavemanReason = "caveman directives are always on: every session agent has a tokenizer and its context window, so the system prompt gains curt, blunt and caveman directives at 50%, 65% and 80% of the budget"
+
+func checkCaveman(s *Server, e *Exclusive) {
+	if _, wired := s.hostFeature(contextEnginesHost); !wired {
+		setState(e, exclusiveUnwired, "prompt compression is not wired by this host, so compaction.prompt_compress has no effect here. "+cavemanReason)
+		return
+	}
+	c := s.cfg.Compaction
+	trigger := c.PromptCompressTrigger
+	if trigger <= 0 || trigger > 1 {
+		trigger = config.DefaultPromptCompressTrigger
+	}
+	if c.PromptCompress {
+		setState(e, exclusiveOn, fmt.Sprintf("prompt compression is on for new chats: at %.0f%% of the budget the assembled system prompt is compressed by a cheap model (one extra call, cached per turn); scoped instructions, standing orders and harness notes stay verbatim. Also %s", trigger*100, cavemanReason))
+		return
+	}
+	setState(e, exclusiveOff, fmt.Sprintf("prompt compression (compaction.prompt_compress) is off: switch it on to compress the system prompt with a cheap model at %.0f%% of the budget (one extra model call on those turns; it rewrites tool guidance lossily). Meanwhile %s", trigger*100, cavemanReason))
 }
 
 func checkDoom(s *Server, e *Exclusive) {

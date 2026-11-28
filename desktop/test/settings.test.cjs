@@ -91,7 +91,12 @@ test('agent behaviour settings validate and reach the backend config and user.ya
   assert.match(toml, /\[compaction\]\nstrategy = "lcm"\nsoft_trigger_percent = 40\nhard_trigger_percent = 90/);
   assert.equal((toml.match(/^\[agent\]$/gm) || []).length, 1, 'one [agent] table');
   assert.equal(userYAML(saved), 'schema_version: 1\nprofile: paranoid\n');
-  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'});
+  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
+  // Context engines land in their config.toml tables.
+  assert.match(toml, /hard_trigger_percent = 90\nprompt_compress = false\n\[reflexion\]\nenabled = true\n\[harness_digest\]\nenabled = true\n\[standing_orders\]\ninject = true\n\[introspection\]\ninject = true\n/);
+  const engines = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {promptCompress: true, reflexion: false, harnessDigest: false, standingOrders: false, introspection: false}}), '/home');
+  assert.match(engines, /prompt_compress = true\n\[reflexion\]\nenabled = false\n\[harness_digest\]\nenabled = false\n\[standing_orders\]\ninject = false\n\[introspection\]\ninject = false/);
+  assert.throws(() => validateBehaviour({reflexion: 'yes'}), /behaviour switch/);
   for (const bad of [{thinking: 'on'}, {personality: 'loud'}, {language: 'en"\n[x]'}, {rewriter: 'yes'}, {compaction: 'zip'}, {compactSoft: 95, compactHard: 50}, {compactHard: 101}, {fallbackModels: ['a"b']}, {fallbackModels: ['a', 'b', 'c', 'd', 'e', 'f']}, {safetyProfile: 'off'}, {extra: true}, []])
     assert.throws(() => validateSettings({provider: 'openai', model: 'main', behaviour: bad}), undefined, JSON.stringify(bad));
 });
@@ -148,7 +153,7 @@ test('personality and compaction switches map to their settings; feature flags s
   const saved = await store.read();
   assert.equal(saved.behaviour.personality, 'full'); assert.equal(saved.behaviour.compaction, 'auto');
   assert.deepEqual(saved.exclusives, {'ouroboros.enabled': false});
-  assert.deepEqual(exclusiveSwitches(await store.publicSettings()), {'ouroboros.enabled': false, 'rewriter.enabled': false, 'auto_memory.enabled': false, 'agent.instructions.enabled': false, 'personality.level': true, 'compaction.strategy': false});
+  assert.deepEqual(exclusiveSwitches(await store.publicSettings()), {'ouroboros.enabled': false, 'rewriter.enabled': false, 'auto_memory.enabled': false, 'agent.instructions.enabled': false, 'personality.level': true, 'compaction.strategy': false, 'compaction.prompt_compress': false, 'reflexion.enabled': true, 'harness_digest.enabled': true, 'standing_orders.inject': true, 'introspection.inject': true});
   assert.deepEqual(exclusiveSwitches(null), {});
   const toml = configTOML(saved, home);
   assert.match(toml, /level = "full"/); assert.match(toml, /strategy = "auto"/);

@@ -1,12 +1,16 @@
-// Package main — `overkill orders add|rm|list|toggle` manages standing orders
-// (master plan §7.1). Stored at ~/.overkill/standing-orders.jsonl; loaded by
-// the TUI's per-turn context provider.
+// Package main — `overkill orders add|rm|list|toggle|set` manages standing
+// orders (master plan §7.1). Stored at <home>/standing-orders.jsonl; every
+// runtime injects the enabled ones into the system prompt
+// (standing_orders.inject, context_engines.go).
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -27,6 +31,12 @@ var ordersListCmd = &cobra.Command{
 			return err
 		}
 		all := o.All()
+		if ordersJSON {
+			if all == nil {
+				all = []automation.StandingOrder{}
+			}
+			return json.NewEncoder(os.Stdout).Encode(all)
+		}
 		if len(all) == 0 {
 			fmt.Printf("%sno standing orders yet — `overkill orders add \"...\"`%s\n", colorYellow, colorReset)
 			return nil
@@ -55,6 +65,9 @@ var ordersAddCmd = &cobra.Command{
 		so, err := o.Add(text)
 		if err != nil {
 			return err
+		}
+		if ordersJSON {
+			return json.NewEncoder(os.Stdout).Encode(so)
 		}
 		fmt.Printf("%s✓ added: [%s] %s%s\n", colorGreen, so.ID, so.Text, colorReset)
 		return nil
@@ -109,6 +122,33 @@ var ordersToggleCmd = &cobra.Command{
 	},
 }
 
+var ordersSetCmd = &cobra.Command{
+	Use:   "set <id> on|off",
+	Short: "Enable or disable a standing order",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		o, err := openOrders()
+		if err != nil {
+			return err
+		}
+		var on bool
+		switch strings.ToLower(args[1]) {
+		case "on", "true", "enable", "enabled":
+			on = true
+		case "off", "false", "disable", "disabled":
+		default:
+			return fmt.Errorf("state must be on or off, got %q", args[1])
+		}
+		if err := o.SetEnabled(args[0], on); err != nil {
+			return err
+		}
+		fmt.Printf("%s✓ %s -> enabled=%v%s\n", colorGreen, args[0], on, colorReset)
+		return nil
+	},
+}
+
+var ordersJSON bool
+
 func openOrders() (*automation.OrdersFile, error) {
 	home, err := overkillHomeDir()
 	if err != nil {
@@ -133,5 +173,8 @@ func init() {
 	ordersCmd.AddCommand(ordersAddCmd)
 	ordersCmd.AddCommand(ordersRemoveCmd)
 	ordersCmd.AddCommand(ordersToggleCmd)
+	ordersCmd.AddCommand(ordersSetCmd)
+	ordersListCmd.Flags().BoolVar(&ordersJSON, "json", false, "print the orders as JSON")
+	ordersAddCmd.Flags().BoolVar(&ordersJSON, "json", false, "print the new order as JSON")
 	rootCmd.AddCommand(ordersCmd)
 }

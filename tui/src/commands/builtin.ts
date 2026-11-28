@@ -80,6 +80,31 @@ export function allCommands(ctx: CommandContext): Command[] {
         });
       },
     },
+    // Context engines: agent slash commands (docs/context-engines.md).
+    {
+      id: "standing-orders",
+      title: "Standing Orders",
+      description: "List the standing orders every prompt carries (/orders add|on|off|rm)",
+      action: () => ctx.sendMessage?.("/orders"),
+    },
+    {
+      id: "harness-notes",
+      title: "Harness Notes",
+      description: "Show the harness notes the agent sees next turn (/harness)",
+      action: () => ctx.sendMessage?.("/harness"),
+    },
+    {
+      id: "introspection-status",
+      title: "Introspection Notes",
+      description: "Show this workspace's knowledge notes (/introspect)",
+      action: () => ctx.sendMessage?.("/introspect"),
+    },
+    {
+      id: "introspection-regenerate",
+      title: "Regenerate Introspection Notes",
+      description: "Rebuild CODEBASE, ARCHITECTURE, KNOWN_ISSUES and MODEL_CARD in the background",
+      action: () => ctx.sendMessage?.("/introspect regenerate"),
+    },
     {
       id: "deep-plan",
       title: "Deep Plan (/deepplan)",

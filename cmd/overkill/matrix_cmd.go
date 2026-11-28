@@ -166,6 +166,7 @@ func runMatrix(cmd *cobra.Command, args []string) error {
 	disp.Logger = logger
 	wireGatewayRecovery(disp, ag, homeDir, cwd, sharedDB)
 	attachGatewayLedger(ag)
+	wireGatewayContextEngines(ag, prov, cfg, homeDir, cwd)
 
 	// A configured usage database must initialize successfully; only the
 	// deliberate no-database mode may start without a cost tracker.

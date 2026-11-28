@@ -51,6 +51,11 @@ theme = "catppuccin-mocha"
 | `ui` | `theme` |
 | `session` | `auto_title` (default `true`: after the first exchange a model writes a 3-7 word title; off or on failure the first message, truncated, stays the title; a title given at creation or on fork is never replaced), `title_model` (default empty: the provider's cheapest priced model, then the session model), `title_timeout_sec` (default `20`) |
 | `commands` | `deep_plan_timeout_sec` (default `900`), `variant_max_models` (default `4`; each model is one paid completion), `diff_max_bytes` (default `200000`) |
+| `compaction` | `prompt_compress` and `prompt_compress_*` (see [context engines](../context-engines.md)) |
+| `reflexion` | `enabled`, `max_notes_per_turn` |
+| `harness_digest` | `enabled`, `max_items`, `max_chars`, `dedupe_window_sec`, `kinds`, `journal_alerts` |
+| `standing_orders` | `inject`, `max_chars` |
+| `introspection` | `inject`, `prompt_max_chars`, `max_input_chars`, `max_files`, `max_todo_matches`, `timeout_sec`, `model` |
 
 Provider env vars (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are auto-detected and substituted into `${...}` placeholders.
 

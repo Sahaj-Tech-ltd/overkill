@@ -203,13 +203,16 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   assert.equal((await calls.setExclusive({key: 'compaction.strategy', value: true})).applies, 'reconnect');
   assert.deepEqual(updates.at(-1), {compaction: {strategy: 'seahorse'}});
   assert.equal((await calls.setExclusive({key: 'rewriter.enabled', value: true})).applies, 'new chats');
+  // Prompt compression (the caveman row's switch) applies to new chats.
+  assert.equal((await calls.setExclusive({key: 'compaction.prompt_compress', value: true})).applies, 'new chats');
+  assert.deepEqual(updates.at(-1), {compaction: {prompt_compress: true}});
   // Feature flags live in features.toml: config.update only, nothing saved here.
   assert.deepEqual(await calls.setExclusive({key: 'features.speculation', value: true}), {saved: false, live: true, applies: 'now', key: 'features.speculation', value: true});
   assert.deepEqual(updates.at(-1), {features: {speculation: true}});
   // Ouroboros: the backend refuses without a review provider and key, and nothing is saved.
   await assert.rejects(calls.setExclusive({key: 'ouroboros.enabled', value: true}), /needs ouroboros.provider/);
   assert.equal((await calls.setExclusive({key: 'ouroboros.enabled', value: false})).applies, 'reconnect');
-  assert.deepEqual(saved, [['personality.level', true], ['compaction.strategy', true], ['rewriter.enabled', true], ['ouroboros.enabled', false]]);
+  assert.deepEqual(saved, [['personality.level', true], ['compaction.strategy', true], ['rewriter.enabled', true], ['compaction.prompt_compress', true], ['ouroboros.enabled', false]]);
   await assert.rejects(calls.setExclusive({key: 'providers.models', value: true}), /no switch/);
   await assert.rejects(calls.setExclusive({key: 'personality.level', value: 'on'}), /on or off/);
   // An older backend: no live state, the saved switches still come back.

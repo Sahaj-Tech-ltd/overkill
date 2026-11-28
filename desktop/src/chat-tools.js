@@ -23,6 +23,12 @@
   {command:'/goal pause',description:'Pause this chat’s goal'},
   {command:'/goal resume',description:'Resume this chat’s goal'},
   {command:'/goal clear',description:'Remove this chat’s goal'},
+  {command:'/orders',description:'List the standing orders every prompt carries'},
+  {command:'/orders add',args:'<text>',description:'Add a standing order'},
+  {command:'/orders off',args:'<n>',description:'Turn standing order n off (on, rm work too)'},
+  {command:'/introspect',description:'Show this workspace\u2019s introspection notes'},
+  {command:'/introspect regenerate',args:'[codebase|architecture|issues|model]',description:'Regenerate the introspection notes in the background'},
+  {command:'/harness',description:'Show the harness notes the agent sees next'},
   {command:'/doom',description:'Play DOOM in its own window'},
   {command:'/permissions',description:'Recent approvals, refusals and overridden blocks'},
  ]);
@@ -105,7 +111,9 @@
   const value=data&&typeof data==='object'?data:{};
   const detail=[value.content,value.message,value.reason,value.summary,value.prediction,value.note].find(item=>typeof item==='string'&&item.trim());
   const titles={red_team_recommended:'Red-team review recommended',reflexion:'Reflection',speculation_ready:'Suggested next step',self_evaluation:'Self-evaluation',advisory:'Advisory'};
-  if(type==='status'){const phase=String(value.phase||'');if(!phase.startsWith('self_evaluation_'))return null;return {key:'self_evaluation',text:`Self-evaluation: ${phase.slice(16).replace(/_/g,' ')}`};}
+  if(type==='status'){const phase=String(value.phase||'');const statusTitles={harness_digest:'Harness notes',reflexion:'Reflection',prompt_compressed:'Prompt compressed'};
+   if(Object.hasOwn(statusTitles,phase)){const body=typeof value.content==='string'&&value.content.trim()?`${statusTitles[phase]}: ${value.content.trim()}`:statusTitles[phase];return {key:phase,text:body.length>220?body.slice(0,217)+'…':body};}
+   if(!phase.startsWith('self_evaluation_'))return null;return {key:'self_evaluation',text:`Self-evaluation: ${phase.slice(16).replace(/_/g,' ')}`};}
   if(!Object.hasOwn(titles,type))return null;
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};

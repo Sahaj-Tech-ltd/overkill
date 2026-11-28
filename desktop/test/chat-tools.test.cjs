@@ -38,6 +38,11 @@ test('context, compaction, usage and advisory text', () => {
   assert.deepEqual(tools.advisoryText('red_team_recommended', {reason: 'touches auth'}), {key: 'red_team_recommended', text: 'Red-team review recommended: touches auth'});
   assert.deepEqual(tools.advisoryText('status', {phase: 'self_evaluation_revising'}), {key: 'self_evaluation', text: 'Self-evaluation: revising'});
   assert.equal(tools.advisoryText('status', {phase: 'thinking'}), null);
+  // Context engines: harness notes, reflexion and prompt compression chips.
+  assert.deepEqual(tools.advisoryText('status', {phase: 'harness_digest', content: '2 harness notes added to context: red-team recommended'}), {key: 'harness_digest', text: 'Harness notes: 2 harness notes added to context: red-team recommended'});
+  assert.deepEqual(tools.advisoryText('status', {phase: 'reflexion', content: 'after bash failed (env)'}), {key: 'reflexion', text: 'Reflection: after bash failed (env)'});
+  assert.equal(tools.advisoryText('status', {phase: 'prompt_compressed'}).key, 'prompt_compressed');
+  assert.deepEqual(['/orders', '/introspect', '/harness'].filter(c => !tools.SLASH.some(item => item.command === c)), []);
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
 });
 

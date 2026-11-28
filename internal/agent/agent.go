@@ -72,7 +72,10 @@ type SubagentChild struct {
 }
 
 type Agent struct {
-	mu                    sync.RWMutex
+	mu sync.RWMutex
+	// ctxEngines holds host prompt sections, host slash commands, stream
+	// notices and the harness-event digest (context_engines.go).
+	ctxEngines            contextEngineState
 	evolutionEngine       *learning.Engine
 	provider              providers.Provider
 	toolRegistry          *tools.Registry
@@ -281,7 +284,8 @@ type Agent struct {
 	// when token utilization is high (>= compressTrigger). Failures fall
 	// back to the original prompt; never blocks Run().
 	promptCompressor PromptCompressor
-	compressTrigger  float64 // utilization fraction; default 0.7
+	compressTrigger  float64       // utilization fraction; default 0.7
+	compressTimeout  time.Duration // per-call compressor deadline; 0 = 8s
 
 	// skillRegistry, if set, contributes an "Active skills:" section to the
 	// system prompt every turn. See skills_prompt.go for selection rules.
@@ -1335,6 +1339,9 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// §7.5 slash commands: handle /safe, /auto, /yolo, /plan, /build
 	// before entering the agent loop. Commands return an immediate response
 	// and short-circuit normal processing.
+	if msg, handled := a.handleHostSlash(ctx, userInput); handled {
+		return &RunResult{Response: msg, Model: a.Model()}, nil
+	}
 	if cmd := ParseSlashCommand(userInput); cmd != nil {
 		if msg, handled := a.handleSlashCommandContext(ctx, cmd); handled {
 			if cmd.Command != "build" || !a.hasFreshLoadedPlan() {
@@ -1450,6 +1457,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// The shared request builder adds a current capability-aware modality hint
 	// for Run and Stream, without mutating the session's system prompt.
 
+	a.beginDigestTurn()
 	a.mu.Lock()
 	a.history = append(a.history, providers.Message{
 		Role:    "user",
@@ -1993,16 +2001,28 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 		}
 		gcancel()
 	}
+	// Host reference sections (introspection notes, ...). Compressible.
+	if extra := a.renderPromptSections(requestCtx, false); extra != "" {
+		prompt += "\n\n" + extra
+	}
 	// Caveman Mode (master plan §4.4): escalate bluntness as token budget
 	// approaches the cap so the model voluntarily compresses its output.
 	prompt = a.applyCaveman(prompt)
 	// LLMLingua-style prompt compression (master plan §4.4): when budget
 	// utilization is high, run the assembled prompt through a compressor
 	// LLM call. Failures fall back to the original prompt silently.
-	prompt = a.applyPromptCompression(prompt)
+	prompt = a.applyPromptCompressionCtx(requestCtx, prompt)
 	// Reload scoped instructions after compression so current guidance is retained verbatim.
 	prompt = a.withInstructions(prompt)
 	prompt = a.withEvolutionGuidance(requestCtx, prompt)
+	// Verbatim host sections (standing orders) and harness notes are added
+	// after compression so they reach the model exactly as written.
+	if extra := a.renderPromptSections(requestCtx, true); extra != "" {
+		prompt += "\n\n" + extra
+	}
+	if digest := a.harnessDigestSection(); digest != "" {
+		prompt += "\n\n" + digest
+	}
 
 	thinkingLevel := a.ThinkingLevel()
 
@@ -2600,6 +2620,7 @@ func (a *Agent) emit(event string, payload map[string]any) {
 	if bus != nil {
 		bus.Emit(EventKind(event), payload)
 	}
+	a.observeHarnessEvent(event, payload)
 }
 
 // scanInjection runs the injection-class scanners over plugin-supplied

@@ -37,11 +37,29 @@ type StandingOrder struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// OrdersFile is the JSONL store.
+// OrdersFile is the JSONL store. Several processes share the file (the
+// desktop panel, the CLI, every runtime), so each read and mutation first
+// reloads it when it changed on disk; a mutation never overwrites rows
+// another process added.
 type OrdersFile struct {
 	mu     sync.RWMutex
 	path   string
 	orders []StandingOrder
+	stamp  fileStamp
+}
+
+type fileStamp struct {
+	exists bool
+	size   int64
+	mod    time.Time
+}
+
+func statStamp(path string) fileStamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{exists: true, size: info.Size(), mod: info.ModTime()}
 }
 
 // NewOrdersFile opens (or creates) the file at path. Parses any existing
@@ -54,11 +72,27 @@ func NewOrdersFile(path string) (*OrdersFile, error) {
 		return nil, err
 	}
 	o := &OrdersFile{path: path}
+	o.stamp = statStamp(path)
 	if err := o.load(); err != nil {
 		return nil, err
 	}
 	return o, nil
 }
+
+// refreshLocked reloads the file when its size or modification time
+// changed since the last load or flush. Caller holds o.mu for writing.
+func (o *OrdersFile) refreshLocked() {
+	now := statStamp(o.path)
+	if now == o.stamp {
+		return
+	}
+	o.stamp = now
+	o.orders = nil
+	_ = o.load()
+}
+
+// Path reports the backing file.
+func (o *OrdersFile) Path() string { return o.path }
 
 func (o *OrdersFile) load() error {
 	f, err := os.Open(o.path)
@@ -87,8 +121,9 @@ func (o *OrdersFile) load() error {
 
 // All returns a copy of every order, including disabled ones.
 func (o *OrdersFile) All() []StandingOrder {
-	o.mu.RLock()
-	defer o.mu.RUnlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refreshLocked()
 	out := make([]StandingOrder, len(o.orders))
 	copy(out, o.orders)
 	return out
@@ -96,8 +131,9 @@ func (o *OrdersFile) All() []StandingOrder {
 
 // Active returns enabled orders. Used by the agent's prompt builder.
 func (o *OrdersFile) Active() []StandingOrder {
-	o.mu.RLock()
-	defer o.mu.RUnlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refreshLocked()
 	out := make([]StandingOrder, 0, len(o.orders))
 	for _, so := range o.orders {
 		if so.Enabled {
@@ -130,9 +166,10 @@ func (o *OrdersFile) AddEVR(text, verify, report string) (*StandingOrder, error)
 		CreatedAt: time.Now().UTC(),
 	}
 	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refreshLocked()
 	o.orders = append(o.orders, so)
-	o.mu.Unlock()
-	if err := o.flush(); err != nil {
+	if err := o.flushLocked(); err != nil {
 		return nil, err
 	}
 	return &so, nil
@@ -142,6 +179,7 @@ func (o *OrdersFile) AddEVR(text, verify, report string) (*StandingOrder, error)
 func (o *OrdersFile) Remove(id string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.refreshLocked()
 	out := make([]StandingOrder, 0, len(o.orders))
 	found := false
 	for _, so := range o.orders {
@@ -162,6 +200,7 @@ func (o *OrdersFile) Remove(id string) error {
 func (o *OrdersFile) SetEnabled(id string, enabled bool) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.refreshLocked()
 	for i := range o.orders {
 		if o.orders[i].ID == id {
 			o.orders[i].Enabled = enabled
@@ -195,12 +234,6 @@ func (o *OrdersFile) PromptSnippet() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func (o *OrdersFile) flush() error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.flushLocked()
-}
-
 func (o *OrdersFile) flushLocked() error {
 	tmp := o.path + ".tmp"
 	f, err := os.Create(tmp)
@@ -222,5 +255,9 @@ func (o *OrdersFile) flushLocked() error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, o.path)
+	if err := os.Rename(tmp, o.path); err != nil {
+		return err
+	}
+	o.stamp = statStamp(o.path)
+	return nil
 }

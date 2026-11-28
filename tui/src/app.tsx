@@ -206,6 +206,7 @@ export function App(): React.JSX.Element {
       },
     }),
     [
+      sendMessage,
       open,
       close,
       exit,

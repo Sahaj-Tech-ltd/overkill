@@ -1,11 +1,19 @@
-// orphan: on-demand CODEBASE.md generator (master plan §5.8); needs /introspect slash command
+// Package introspection generates and reads the knowledge notes
+// (CODEBASE.md, ARCHITECTURE.md, KNOWN_ISSUES.md, MODEL_CARD.md) the agent
+// keeps about a repository (master plan §5.8). Generation reads real
+// repository content (sources.go); the agent reads the notes through the
+// overkill_introspect tool and a short system-prompt section.
 package introspection
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/atomicfile"
@@ -30,9 +38,14 @@ type IntrospectionFile struct {
 }
 
 type Introspector struct {
-	dir      string
-	provider providers.Provider
-	model    string
+	dir          string
+	provider     providers.Provider
+	model        string
+	root         string
+	opts         GatherOptions
+	material     *RepoMaterial
+	providerName string
+	inUse        string
 }
 
 func NewIntrospector(dir string, provider providers.Provider, model string) *Introspector {
@@ -40,6 +53,7 @@ func NewIntrospector(dir string, provider providers.Provider, model string) *Int
 		dir:      dir,
 		provider: provider,
 		model:    model,
+		opts:     GatherOptions{}.withDefaults(),
 	}
 }
 
@@ -72,7 +86,7 @@ func (i *Introspector) Get(fileType FileType) (*IntrospectionFile, error) {
 }
 
 func (i *Introspector) Generate(ctx context.Context, fileType FileType) (*IntrospectionFile, error) {
-	var generator func(context.Context, providers.Provider, string, string) (*IntrospectionFile, error)
+	var generator func(context.Context, *Introspector) (*IntrospectionFile, error)
 
 	switch fileType {
 	case FileCodebase:
@@ -87,7 +101,7 @@ func (i *Introspector) Generate(ctx context.Context, fileType FileType) (*Intros
 		return nil, fmt.Errorf("introspection: unknown file type: %s", fileType)
 	}
 
-	f, err := generator(ctx, i.provider, i.model, i.dir)
+	f, err := generator(ctx, i)
 	if err != nil {
 		return nil, fmt.Errorf("introspection: generate %s: %w", fileType, err)
 	}
@@ -182,4 +196,96 @@ func (i *Introspector) List() ([]IntrospectionFile, error) {
 	}
 
 	return results, nil
+}
+
+// AllFileTypes lists the notes in generation order.
+var AllFileTypes = []FileType{FileCodebase, FileArchitecture, FileKnownIssues, FileModelCard}
+
+// Topics maps the overkill_introspect topic names to note files.
+var Topics = map[string]FileType{
+	"codebase":     FileCodebase,
+	"architecture": FileArchitecture,
+	"issues":       FileKnownIssues,
+	"model":        FileModelCard,
+}
+
+// TopicFor resolves a topic name or file name ("codebase", "CODEBASE.md").
+func TopicFor(name string) (FileType, bool) {
+	key := strings.ToLower(strings.TrimSpace(name))
+	if ft, ok := Topics[key]; ok {
+		return ft, true
+	}
+	for _, ft := range AllFileTypes {
+		if strings.EqualFold(key, string(ft)) {
+			return ft, true
+		}
+	}
+	return "", false
+}
+
+// TopicName is the inverse of TopicFor.
+func TopicName(ft FileType) string {
+	for name, t := range Topics {
+		if t == ft {
+			return name
+		}
+	}
+	return strings.ToLower(strings.TrimSuffix(string(ft), ".md"))
+}
+
+// WorkspaceDir is where the notes for one workspace live:
+// <home>/introspection/<name>-<hash of the absolute path>. An empty
+// workspace uses <home>/introspection itself.
+func WorkspaceDir(home, workspace string) string {
+	base := filepath.Join(home, "introspection")
+	if strings.TrimSpace(workspace) == "" {
+		return base
+	}
+	abs, err := filepath.Abs(workspace)
+	if err != nil {
+		abs = workspace
+	}
+	abs = filepath.Clean(abs)
+	key := abs
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	sum := sha256.Sum256([]byte(key))
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			return r
+		}
+		return '-'
+	}, filepath.Base(abs))
+	if name == "" || name == "." || name == "-" {
+		name = "workspace"
+	}
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	return filepath.Join(base, name+"-"+hex.EncodeToString(sum[:])[:10])
+}
+
+// NoteStatus is one note's state on disk.
+type NoteStatus struct {
+	Topic     string    `json:"topic"`
+	File      FileType  `json:"file"`
+	Path      string    `json:"path"`
+	Exists    bool      `json:"exists"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	Bytes     int64     `json:"bytes,omitempty"`
+}
+
+// Status reports every note in dir.
+func Status(dir string) []NoteStatus {
+	out := make([]NoteStatus, 0, len(AllFileTypes))
+	for _, ft := range AllFileTypes {
+		st := NoteStatus{Topic: TopicName(ft), File: ft, Path: filepath.Join(dir, string(ft))}
+		if info, err := os.Stat(st.Path); err == nil && !info.IsDir() {
+			st.Exists, st.UpdatedAt, st.Bytes = true, info.ModTime(), info.Size()
+		}
+		out = append(out, st)
+	}
+	return out
 }

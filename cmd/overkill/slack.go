@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
@@ -172,6 +173,9 @@ func runSlack(cmd *cobra.Command, args []string) error {
 		SystemPrompt:  sysPrompt,
 	})
 	defer ag.Shutdown()
+	if home, herr := config.ConfigDir(); herr == nil {
+		wireGatewayContextEngines(ag, prov, cfg, home, cwd)
+	}
 
 	// ── Postgres session store ──────────────────────────────────────
 	connString := os.Getenv("DATABASE_URL")

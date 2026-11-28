@@ -87,7 +87,11 @@ func Default() *Config {
 		UI: UIConfig{
 			Animations: true,
 		},
-		DatabaseURL: dbURL,
+		Reflexion:      ReflexionConfig{Enabled: true},
+		HarnessDigest:  HarnessDigestConfig{Enabled: true, JournalAlerts: true},
+		StandingOrders: StandingOrdersConfig{Inject: true},
+		Introspection:  IntrospectionConfig{Inject: true},
+		DatabaseURL:    dbURL,
 		Gateways: GatewayConfig{
 			Pairing:           GatewayPairingConfig{Enabled: true, TTLMinutes: 60, MaxPending: 3},
 			MaxTextLen:        100_000,

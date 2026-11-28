@@ -40,6 +40,8 @@ function exclusiveItems(items, validKey) {
 function nestedPatch(key, value) { return key.split('.').reduceRight((inner, part) => ({[part]: inner}), value); }
 const needsNewerBackend = method => new Error(`This needs a newer backend (${method} is not available yet).`);
 
+// Switches config.update applies to chats created afterwards.
+const NEW_CHAT_SWITCHES = new Set(['rewriter.enabled', 'compaction.prompt_compress', 'reflexion.enabled', 'harness_digest.enabled', 'standing_orders.inject', 'introspection.inject']);
 function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, saveExclusive = null, savedExclusives = async () => ({}), validExclusiveKey = () => false, managedExclusive = () => false}) {
   const ready = () => { if (!backend.credentials) throw new Error('The chat backend is not connected.'); };
   const idle = () => { if (backend.streams?.size) throw new Error('Stop the current response first.'); };
@@ -240,7 +242,7 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
         const stored = await saveExclusive(key, value);
         try { await backend.call('config.update', {patch: nestedPatch(key, stored?.value ?? value)}); applied = true; } catch {}
       }
-      const applies = applied && key === 'personality.level' ? 'now' : applied && key === 'rewriter.enabled' ? 'new chats' : 'reconnect';
+      const applies = applied && key === 'personality.level' ? 'now' : applied && NEW_CHAT_SWITCHES.has(key) ? 'new chats' : 'reconnect';
       return {saved: true, live: applies === 'now', applies, key, value};
     },
   };

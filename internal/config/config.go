@@ -110,6 +110,12 @@ type Config struct {
 	Delegate       DelegateConfig    `toml:"delegate"`
 	Commands       CommandsConfig    `toml:"commands"`
 
+	// Context engines (docs/context-engines.md).
+	Reflexion      ReflexionConfig      `toml:"reflexion"`
+	HarnessDigest  HarnessDigestConfig  `toml:"harness_digest"`
+	StandingOrders StandingOrdersConfig `toml:"standing_orders"`
+	Introspection  IntrospectionConfig  `toml:"introspection"`
+
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
 	// Example: "postgres://user:***@localhost:5432/overkill?sslmode=disable"
@@ -803,9 +809,103 @@ type CompactionConfig struct {
 	// compaction is disabled. Defaults to true for compatibility.
 	UseLCM bool `toml:"use_lcm"`
 	// PromptCompress, when true, runs the assembled system prompt through
-	// the LLMLingua-style compressor on high-utilization turns (≥0.7).
-	// Off by default — adds a per-turn LLM round-trip when triggered.
+	// the LLMLingua-style compressor on high-utilization turns (at or above
+	// PromptCompressTrigger). Off by default: it adds an LLM round-trip on
+	// those turns and rewrites (lossily) the tool and safety guidance in the
+	// system prompt. Scoped instructions, standing orders and harness notes
+	// are appended after compression and always reach the model verbatim.
 	PromptCompress bool `toml:"prompt_compress"`
+	// PromptCompressTrigger is the context-budget utilization (0-1) at which
+	// compression starts. Default 0.7.
+	PromptCompressTrigger float64 `toml:"prompt_compress_trigger,omitempty"`
+	// PromptCompressMinSaving is the minimum fraction of tokens a compressed
+	// prompt must save to be used. Default 0.3.
+	PromptCompressMinSaving float64 `toml:"prompt_compress_min_saving,omitempty"`
+	// PromptCompressMinTokens skips prompts shorter than this many estimated
+	// tokens. Default 500.
+	PromptCompressMinTokens int `toml:"prompt_compress_min_tokens,omitempty"`
+	// PromptCompressMaxTokens caps the compressor's output. Default 4096.
+	PromptCompressMaxTokens int `toml:"prompt_compress_max_tokens,omitempty"`
+	// PromptCompressTimeoutSec bounds one compressor call. Default 8.
+	PromptCompressTimeoutSec int `toml:"prompt_compress_timeout_sec,omitempty"`
+	// PromptCompressModel picks the compressor model. Empty uses
+	// compaction.model, then the provider's cheapest listed model.
+	PromptCompressModel string `toml:"prompt_compress_model,omitempty"`
+}
+
+// Prompt-compression defaults (compaction.prompt_compress_*).
+const (
+	DefaultPromptCompressTrigger    = 0.7
+	DefaultPromptCompressMinSaving  = 0.3
+	DefaultPromptCompressMinTokens  = 500
+	DefaultPromptCompressMaxTokens  = 4096
+	DefaultPromptCompressTimeoutSec = 8
+)
+
+// ReflexionConfig governs reflexion notes: after a failed tool call the
+// agent classifies the failure and adds a short "what went wrong, what to
+// try" system note before the next model call.
+type ReflexionConfig struct {
+	// Enabled turns reflexion notes on. Default true.
+	Enabled bool `toml:"enabled"`
+	// MaxNotesPerTurn caps notes added after one tool batch. Default 2.
+	MaxNotesPerTurn int `toml:"max_notes_per_turn,omitempty"`
+}
+
+// HarnessDigestConfig governs the harness-event digest: red-team
+// recommendations, compaction events, truth-source flags, diagnostic
+// suggestions, recovery analyses, failed verifications and journal alerts
+// are collected, deduplicated and added to the next model request.
+type HarnessDigestConfig struct {
+	// Enabled turns the digest on. Default true.
+	Enabled bool `toml:"enabled"`
+	// MaxItems caps notes carried by one turn. Default 8.
+	MaxItems int `toml:"max_items,omitempty"`
+	// MaxChars caps the rendered block. Default 1500.
+	MaxChars int `toml:"max_chars,omitempty"`
+	// DedupeWindowSec suppresses an identical note re-raised within this
+	// many seconds. Default 600.
+	DedupeWindowSec int `toml:"dedupe_window_sec,omitempty"`
+	// Kinds overrides which agent events become notes (empty = built-in
+	// list; see docs/context-engines.md).
+	Kinds []string `toml:"kinds,omitempty"`
+	// JournalAlerts adds pending journal alerts (task completions, pattern
+	// and frustration signals, delegation failures) raised during the
+	// session. Default true.
+	JournalAlerts bool `toml:"journal_alerts"`
+}
+
+// StandingOrdersConfig governs standing orders in the system prompt.
+type StandingOrdersConfig struct {
+	// Inject adds enabled standing orders to every system prompt. Default true.
+	Inject bool `toml:"inject"`
+	// MaxChars caps the injected block. Default 4000.
+	MaxChars int `toml:"max_chars,omitempty"`
+}
+
+// IntrospectionConfig governs the knowledge-introspection notes
+// (CODEBASE.md, ARCHITECTURE.md, KNOWN_ISSUES.md, MODEL_CARD.md) generated
+// per workspace from real repository content.
+type IntrospectionConfig struct {
+	// Inject adds a short "introspection notes" section (what exists, when
+	// it was generated, the head of CODEBASE.md) to the system prompt and
+	// points the agent at the overkill_introspect tool. Default true.
+	Inject bool `toml:"inject"`
+	// PromptMaxChars caps that section. Default 1500.
+	PromptMaxChars int `toml:"prompt_max_chars,omitempty"`
+	// MaxInputChars caps the repository material sent to the model for one
+	// generated file. Default 24000.
+	MaxInputChars int `toml:"max_input_chars,omitempty"`
+	// MaxFiles caps how many source files the scanner reads. Default 2000.
+	MaxFiles int `toml:"max_files,omitempty"`
+	// MaxTodoMatches caps TODO/FIXME lines collected for KNOWN_ISSUES.md.
+	// Default 80.
+	MaxTodoMatches int `toml:"max_todo_matches,omitempty"`
+	// TimeoutSec bounds one generation run. Default 300.
+	TimeoutSec int `toml:"timeout_sec,omitempty"`
+	// Model overrides the generation model. Empty uses the provider's
+	// cheapest listed model.
+	Model string `toml:"model,omitempty"`
 }
 
 const CurrentVersion = 1

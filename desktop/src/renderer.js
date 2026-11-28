@@ -847,7 +847,9 @@ $('permissions-reader').addEventListener('change', async event => {
 });
 
 // Settings → Agent behaviour and Usage.
-var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'};
+var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true};
+// Context-engine checkboxes in Settings → Agent behaviour (docs/context-engines.md).
+var CONTEXT_SWITCHES = [['behaviour-compress', 'promptCompress'], ['behaviour-reflexion', 'reflexion'], ['behaviour-harness', 'harnessDigest'], ['behaviour-orders', 'standingOrders'], ['behaviour-introspection', 'introspection']];
 function fillBehaviour(saved) {
   const value = {...BEHAVIOUR_DEFAULTS, ...(saved || {})};
   $('behaviour-thinking').value = value.thinking; $('behaviour-personality').value = value.personality; $('behaviour-language').value = value.language;
@@ -855,13 +857,15 @@ function fillBehaviour(saved) {
   $('behaviour-soft').value = String(value.compactSoft); $('behaviour-hard').value = String(value.compactHard);
   $('behaviour-rewriter').checked = value.rewriter; $('behaviour-memory').checked = value.autoMemory;
   $('behaviour-fallbacks').value = value.fallbackModels.join(', ');
+  for (const [id, key] of CONTEXT_SWITCHES) if ($(id)) $(id).checked = value[key] === true;
 }
 function readBehaviour() {
   return {thinking: $('behaviour-thinking').value, personality: $('behaviour-personality').value, language: $('behaviour-language').value.trim() || 'en',
     safetyProfile: $('behaviour-safety').value, compaction: $('behaviour-compaction').value,
     compactSoft: Number($('behaviour-soft').value) || 50, compactHard: Number($('behaviour-hard').value) || 95,
     rewriter: $('behaviour-rewriter').checked, autoMemory: $('behaviour-memory').checked,
-    fallbackModels: $('behaviour-fallbacks').value.split(',').map(item => item.trim()).filter(Boolean)};
+    fallbackModels: $('behaviour-fallbacks').value.split(',').map(item => item.trim()).filter(Boolean),
+    ...Object.fromEntries(CONTEXT_SWITCHES.map(([id, key]) => [key, $(id) ? $(id).checked : BEHAVIOUR_DEFAULTS[key]]))};
 }
 async function showUsage(load) {
   $('usage-output').textContent = 'Loading…';
