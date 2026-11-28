@@ -6,6 +6,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/shadows"
 )
 
 // Exclusive states reported by exclusives.status.
@@ -177,13 +178,16 @@ func checkCaveman(_ *Server, e *Exclusive) {
 }
 
 func checkDoom(s *Server, e *Exclusive) {
-	reason := "GET /doom and /shadows/* are served without authentication on this server's loopback address, but the page calls Dos() from the js-dos player (js-dos.js and emulators.js), which is not embedded: internal/shadows ships only wdosbox.js, wdosbox.wasm and doom.jsdos, so the page stops with \"Dos is not defined\". Commander Keen and Blake Stone are not embedded at all"
-	if s.address != "" {
-		e.How = "open " + s.address + "/doom"
-	} else {
-		reason = "the HTTP server has not started. " + reason
+	if missing := shadows.MissingPlayerFiles(); len(missing) > 0 {
+		setState(e, exclusiveUnavailable, "the js-dos player is incomplete; internal/shadows is missing "+strings.Join(missing, ", "))
+		return
 	}
-	setState(e, exclusiveUnavailable, reason)
+	if s.address == "" {
+		setState(e, exclusiveUnavailable, "the HTTP server has not started, so /doom is not served yet")
+		return
+	}
+	e.How = "open " + s.address + "/doom"
+	setState(e, exclusiveOn, "DOOM (shareware DOOM1.WAD) runs in the embedded js-dos 8.5.4 player (GPL-2.0, license shipped alongside), served from this server's loopback address at /doom with every emulator file on the same origin; Commander Keen and Blake Stone are not embedded")
 }
 
 func checkFunFacts(s *Server, e *Exclusive) {
