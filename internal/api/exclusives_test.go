@@ -26,7 +26,7 @@ func TestExclusivesStatusCatalogue(t *testing.T) {
 	s := funServer("subtle")
 	got := funRPC(t, s, "exclusives.status", nil)
 	items := got["items"].([]interface{})
-	require.Len(t, items, 32)
+	require.Len(t, items, 33)
 
 	perSection := map[string]int{}
 	seen := map[string]bool{}
@@ -40,7 +40,8 @@ func TestExclusivesStatusCatalogue(t *testing.T) {
 		require.NotEmpty(t, item["reason"], id)
 		require.Contains(t, []string{"on", "off", "unwired", "unavailable"}, item["state"], id)
 	}
-	// Row counts per section, as on website/exclusives.html.
+	// Row counts per section, as on website/exclusives.html, with the drift
+	// row split into the plan-vs-codebase detector and the behaviour baseline.
 	require.Equal(t, map[string]int{
 		"Personality & Soul":              10,
 		"Situational Awareness":           2,
@@ -48,7 +49,7 @@ func TestExclusivesStatusCatalogue(t *testing.T) {
 		"Multi-Agent & Orchestration":     4,
 		"Memory & Context":                1,
 		"Execution & Control":             1,
-		"Diagnostics & Observability":     3,
+		"Diagnostics & Observability":     4,
 		"Speculative Execution & Tooling": 3,
 		"Agent Architecture":              1,
 	}, perSection)
@@ -72,7 +73,10 @@ func TestExclusivesStatusFollowsLiveWiring(t *testing.T) {
 	// No host report: host-wired features are unwired, not guessed.
 	require.Equal(t, "unwired", byID["personality.fingerprint"]["state"])
 	require.Equal(t, "unwired", byID["security.impossible_bench"]["state"])
-	require.Equal(t, "unwired", byID["diagnostics.drift"]["state"])
+	require.Equal(t, "unwired", byID["diagnostics.behaviour_drift"]["state"])
+	// The intent check needs no host: it runs on the session's folder.
+	require.Equal(t, "on", byID["diagnostics.drift"]["state"])
+	require.Equal(t, "drift.intent_enabled", byID["diagnostics.drift"]["config_key"])
 
 	// config.update switches change the reported state.
 	s.featureMgr = features.NewManager()
@@ -95,6 +99,11 @@ func TestExclusivesStatusFollowsLiveWiring(t *testing.T) {
 	require.Equal(t, "off", byID["security.impossible_bench"]["state"])
 	require.Equal(t, "on", byID["personality.fingerprint"]["state"])
 	require.Equal(t, "on", byID["diagnostics.drift"]["state"])
+	require.Equal(t, "on", byID["diagnostics.behaviour_drift"]["state"])
+	require.Contains(t, byID["diagnostics.behaviour_drift"]["reason"], "not what it builds")
+	_, rpcErr = s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"drift":{"intent_enabled":false}}}`))
+	require.Nil(t, rpcErr)
+	require.Equal(t, "off", exclusivesByID(t, s)["diagnostics.drift"]["state"])
 	_, rpcErr = s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"features":{"impossible_probe":true}}}`))
 	require.Nil(t, rpcErr)
 	require.Equal(t, "on", exclusivesByID(t, s)["security.impossible_bench"]["state"])
@@ -141,6 +150,7 @@ func TestConfigUpdateExclusiveKeys(t *testing.T) {
 		`{"patch":{"compaction":{"strategy":"seahorse"}}}`, // needs PostgreSQL
 		`{"patch":{"features":{"no_such_flag":true}}}`,
 		`{"patch":{"personality":{"language":"not a tag"}}}`,
+		`{"patch":{"drift":{"intent_enabled":"yes"}}}`,
 	} {
 		_, rpcErr = s.handleConfigUpdate(t.Context(), []byte(patch))
 		require.NotNil(t, rpcErr, patch)

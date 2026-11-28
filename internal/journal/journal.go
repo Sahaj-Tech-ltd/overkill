@@ -46,6 +46,11 @@ const (
 	// notification on completion. The gateway hub reads these out
 	// of the alert store and delivers to the user's active channels.
 	AlertTaskCompleted AlertType = "task_completed"
+
+	// AlertIntentDrift fires when the intent-drift check (internal/drift)
+	// finds the repository diverging from the plan, goal, standing orders
+	// or AGENTS.md commitments. The message carries the evidence.
+	AlertIntentDrift AlertType = "intent_drift"
 )
 
 type Alert struct {

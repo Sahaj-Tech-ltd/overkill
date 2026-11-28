@@ -108,6 +108,7 @@ type Config struct {
 	ImageGen       ImageGenConfig    `toml:"image_gen"`
 	MediaGen       MediaGenConfig    `toml:"media_gen"`
 	Delegate       DelegateConfig    `toml:"delegate"`
+	Drift          DriftConfig       `toml:"drift"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
@@ -222,6 +223,84 @@ type DelegateConfig struct {
 	Merge bool `toml:"merge"`
 	// Keep leaves a failed sub-agent's worktree and branch in place.
 	Keep bool `toml:"keep"`
+}
+
+// DriftConfig tunes the two drift detectors in internal/drift: the
+// behaviour baseline (tool calls per turn, errors and session length
+// against a z-score baseline) and the intent check (plan, goal, standing
+// orders and AGENTS.md commitments against the repository). Zero values
+// mean the defaults below.
+type DriftConfig struct {
+	// BehaviourThreshold is the |z-score| at which a session's behaviour
+	// metric is flagged. Default 2.0 (about the 5% tail).
+	BehaviourThreshold float64 `toml:"behaviour_threshold"`
+	// BehaviourMinSessions is how many sessions the baseline needs before
+	// anything is flagged. Default 5.
+	BehaviourMinSessions int `toml:"behaviour_min_sessions"`
+	// IntentEnabled runs the plan-versus-codebase check after each turn of
+	// a desktop/server session. Default true. `overkill drift check` runs
+	// it on demand either way.
+	IntentEnabled bool `toml:"intent_enabled"`
+	// IntentMaxFiles caps how many repository files one intent check lists.
+	// Default 20000.
+	IntentMaxFiles int `toml:"intent_max_files"`
+	// InstructionFiles are read from the workspace root as intent sources.
+	// Default ["AGENTS.md", "CLAUDE.md"].
+	InstructionFiles []string `toml:"instruction_files"`
+}
+
+// Drift defaults.
+const (
+	DefaultDriftBehaviourThreshold   = 2.0
+	DefaultDriftBehaviourMinSessions = 5
+	DefaultDriftIntentMaxFiles       = 20000
+)
+
+// DefaultDriftInstructionFiles are the instruction files the intent check
+// reads when drift.instruction_files is unset.
+func DefaultDriftInstructionFiles() []string { return []string{"AGENTS.md", "CLAUDE.md"} }
+
+// DefaultDriftConfig is the [drift] section of a new configuration.
+func DefaultDriftConfig() DriftConfig {
+	return DriftConfig{
+		BehaviourThreshold:   DefaultDriftBehaviourThreshold,
+		BehaviourMinSessions: DefaultDriftBehaviourMinSessions,
+		IntentEnabled:        true,
+		IntentMaxFiles:       DefaultDriftIntentMaxFiles,
+		InstructionFiles:     DefaultDriftInstructionFiles(),
+	}
+}
+
+// Threshold is BehaviourThreshold or its default.
+func (d DriftConfig) Threshold() float64 {
+	if d.BehaviourThreshold > 0 {
+		return d.BehaviourThreshold
+	}
+	return DefaultDriftBehaviourThreshold
+}
+
+// MinSessions is BehaviourMinSessions or its default.
+func (d DriftConfig) MinSessions() int64 {
+	if d.BehaviourMinSessions > 0 {
+		return int64(d.BehaviourMinSessions)
+	}
+	return DefaultDriftBehaviourMinSessions
+}
+
+// MaxFiles is IntentMaxFiles or its default.
+func (d DriftConfig) MaxFiles() int {
+	if d.IntentMaxFiles > 0 {
+		return d.IntentMaxFiles
+	}
+	return DefaultDriftIntentMaxFiles
+}
+
+// Instructions is InstructionFiles or the default list.
+func (d DriftConfig) Instructions() []string {
+	if len(d.InstructionFiles) > 0 {
+		return d.InstructionFiles
+	}
+	return DefaultDriftInstructionFiles()
 }
 
 // TTSConfig governs text-to-speech settings for the tts.speak tool.

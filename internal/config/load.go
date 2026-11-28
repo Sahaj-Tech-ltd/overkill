@@ -50,6 +50,7 @@ func Default() *Config {
 			// have set up into their config file.
 		},
 		Providers: []ProviderConfig{},
+		Drift:     DefaultDriftConfig(),
 		Personality: PersonalityConfig{
 			Level:    "subtle",
 			Language: "en",

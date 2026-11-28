@@ -17,6 +17,7 @@ import (
 //	rewriter.enabled         bool; sessions created afterwards
 //	ouroboros.enabled        bool; needs ouroboros.provider and a key; next start
 //	compaction.strategy      auto|seahorse|lcm|legacy; next start
+//	drift.intent_enabled     bool; sessions created afterwards
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -28,6 +29,7 @@ type exclusivesConfigPatch struct {
 	rewriter  *bool
 	ouroboros *bool
 	strategy  *string
+	intent    *bool
 	flags     map[string]bool
 }
 
@@ -54,6 +56,9 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	if p.strategy != nil {
 		s.cfg.Compaction.Strategy = *p.strategy
+	}
+	if p.intent != nil {
+		s.cfg.Drift.IntentEnabled = *p.intent
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {
@@ -162,6 +167,18 @@ func (s *Server) validateExclusivesConfigPatch(patch map[string]interface{}) (ex
 				return invalid("%v", err)
 			}
 			out.strategy = &str
+		}
+	}
+
+	if m, ok, err := section("drift"); err != nil {
+		return exclusivesConfigPatch{}, err
+	} else if ok {
+		if v, exists := m["intent_enabled"]; exists {
+			b, isBool := v.(bool)
+			if !isBool {
+				return invalid("drift.intent_enabled must be a boolean, got %v", v)
+			}
+			out.intent = &b
 		}
 	}
 
