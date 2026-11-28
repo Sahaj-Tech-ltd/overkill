@@ -1047,7 +1047,9 @@ func (s *Server) getOrCreateAdmittedAgent(ctx context.Context, sessionID string)
 }
 
 // saveSessionState persists the current agent state into the session store.
-// PCA-1: Also auto-titles the session on first turn using GenerateTitle.
+// PersistAgentSession titles an untitled session from its first user
+// message (session.AutoTitle, truncated to 72 characters); the model-written
+// Agent.GenerateTitle is not called.
 func (s *Server) saveSessionState(ctx context.Context, sessionID string, a *agent.Agent) error {
 	return PersistAgentSession(ctx, s.sessionStore, sessionID, a)
 }

@@ -1,6 +1,8 @@
 // Package main — `overkill orders add|rm|list|toggle` manages standing orders
-// (master plan §7.1). Stored at ~/.overkill/standing-orders.jsonl; loaded by
-// the TUI's per-turn context provider.
+// (master plan §7.1). Stored at ~/.overkill/standing-orders.jsonl. Nothing
+// injects them into the agent's prompt yet: the agent sees them only when it
+// calls the standing_order_list tool. The intent-drift check
+// (`overkill drift check`) reads the enabled ones as plan commitments.
 package main
 
 import (

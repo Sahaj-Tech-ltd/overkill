@@ -744,6 +744,8 @@ type SecurityConfig struct {
 }
 
 type SessionConfig struct {
+	// AutoTitle is read and written by config.get/update but gates nothing
+	// yet: sessions are always titled from their first user message.
 	AutoTitle   bool   `toml:"auto_title"`
 	MaxSessions int    `toml:"max_sessions"`
 	DataDir     string `toml:"data_dir"`
@@ -781,9 +783,10 @@ type CompactionConfig struct {
 	// compaction retains the legacy single-call path and automatic strategy
 	// compaction is disabled. Defaults to true for compatibility.
 	UseLCM bool `toml:"use_lcm"`
-	// PromptCompress, when true, runs the assembled system prompt through
+	// PromptCompress is meant to run the assembled system prompt through
 	// the LLMLingua-style compressor on high-utilization turns (≥0.7).
-	// Off by default — adds a per-turn LLM round-trip when triggered.
+	// Not wired yet: nothing reads this field and no session installs a
+	// prompt compressor, so setting it has no effect.
 	PromptCompress bool `toml:"prompt_compress"`
 }
 

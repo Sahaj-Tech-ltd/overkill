@@ -24,8 +24,10 @@ var introspectCmd = &cobra.Command{
 	Use:   "introspect",
 	Short: "Generate introspection files (CODEBASE.md, MODEL_CARD.md, etc.)",
 	Long: `introspect uses the current provider's cheapest model to generate
-self-knowledge files in ~/.overkill/introspection/. These files describe
-Overkill's codebase, model capabilities, known issues, and architecture.
+self-knowledge files in ~/.overkill/introspection/. Each file is written by
+the model from a short generic prompt for that file name; no repository
+content is read, so the results are the model's own notes, not a map of
+this or any repository.
 
 Files generated:
   CODEBASE.md      — project structure and key packages
