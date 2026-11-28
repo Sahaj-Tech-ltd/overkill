@@ -6,6 +6,12 @@
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'x-high'];
 const MODEL_ID = /^[\w./:@+-]{1,200}$/;
 const CHECKPOINT_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$/;
+// The server stops a completion audit after 5 minutes (internal/api/audit.go);
+// the client waits a little longer so it sees the server's own error.
+const AUDIT_TIMEOUT_MS = 330000;
+// speculation.next is asked to wait at most SPECULATION_WAIT_MS (the server
+// also caps it at the engine's own limit) inside a call that times out later.
+const SPECULATION_WAIT_MS = 25000, SPECULATION_TIMEOUT_MS = SPECULATION_WAIT_MS + 5000;
 const missingMethod = error => /unknown method|method not found|not wired|unavailable|HTTP 501/i.test(String(error?.message || error));
 
 // `overkill checkpoint list --json` gives [{id, session_id, reason, created_at, files…}];
@@ -114,14 +120,23 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
     audit: async input => {
       ready(); admit(); idle();
       const value = object(input), id = sessionID(value.sessionID);
-      if (value.action === 'snapshot') return backend.call('session.audit', {session_id: id, action: 'snapshot'});
+      if (value.action === 'snapshot') return backend.call('session.audit', {session_id: id, action: 'snapshot'}, {timeoutMs: AUDIT_TIMEOUT_MS});
       if (value.action !== 'run') throw new Error('Choose audit start or run.');
       if (!Array.isArray(value.claims) || !value.claims.length || value.claims.length > 50) throw new Error('Give 1 to 50 claims to audit.');
       const claims = value.claims.map(c => {
         const claim = object(c);
         return {description: text(claim.description, 'a claim description', 2000), files: Array.isArray(claim.files) ? claim.files.map(String).filter(f => f && f.length <= 4096 && !/[\0\r\n]/.test(f)).slice(0, 200) : [], tests_pass: claim.tests_pass === true, build_pass: claim.build_pass === true};
       });
-      return backend.call('session.audit', {session_id: id, action: 'run', claims});
+      return backend.call('session.audit', {session_id: id, action: 'run', claims}, {timeoutMs: AUDIT_TIMEOUT_MS});
+    },
+    // Idle-time speculation (feature flag "speculation"): the prediction is
+    // made after the turn ends, so it cannot ride on the turn stream.
+    // speculation.next waits while it runs (bounded by the engine's own
+    // limit on the server) and returns {available, state, summary}.
+    speculation: async id => {
+      ready();
+      try { return await backend.call('speculation.next', {session_id: sessionID(id), wait_ms: SPECULATION_WAIT_MS}, {timeoutMs: SPECULATION_TIMEOUT_MS}); }
+      catch (error) { if (missingMethod(error)) return {available: false}; throw error; }
     },
     goal: async id => {
       ready();

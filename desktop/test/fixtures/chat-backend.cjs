@@ -9,8 +9,10 @@ function fakeChatBackend(methods) {
     home: '/fixture/backend',
     executable: '/fixture/bin/overkill',
     calls,
-    async call(method, params) {
+    options: [],
+    async call(method, params, options) {
       calls.push([method, params]);
+      if (options !== undefined) this.options.push([method, options]);
       if (!Object.hasOwn(methods, method)) throw new Error(`unknown method: ${method}`);
       return methods[method](params);
     },

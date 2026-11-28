@@ -231,3 +231,36 @@ test('completion audit validates claims and calls session.audit', async () => {
   await assert.rejects(calls.audit({sessionID: 'chat-1', action: 'delete'}), /audit start or run/);
   await assert.rejects(calls.audit({sessionID: '../x', action: 'snapshot'}), /Invalid session/);
 });
+
+test('completion audit waits past the 30 s default RPC timeout (it runs builds and tests)', async () => {
+  const backend = fakeChatBackend({'session.audit': () => ({passed: true, findings: []})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  await calls.audit({sessionID: 'chat-1', action: 'run', claims: [{description: 'Fixed it'}]});
+  const [method, options] = backend.options.at(-1);
+  assert.equal(method, 'session.audit');
+  assert.ok(options.timeoutMs > 5 * 60 * 1000, 'longer than the server audit limit');
+});
+
+test('speculation reads the post-turn prediction with speculation.next', async () => {
+  const backend = fakeChatBackend({'speculation.next': () => ({available: true, state: 'ready', summary: 'Run the tests'})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await calls.speculation('chat-1'), {available: true, state: 'ready', summary: 'Run the tests'});
+  const [method, params] = backend.calls.at(-1);
+  assert.equal(method, 'speculation.next');
+  assert.equal(params.session_id, 'chat-1');
+  const [, options] = backend.options.at(-1);
+  assert.ok(options.timeoutMs > params.wait_ms, 'the call outlives the server-side wait');
+  await assert.rejects(calls.speculation('../x'), /Invalid session/);
+  // An older backend without the method degrades instead of failing.
+  const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID});
+  assert.deepEqual(await old.speculation('chat-1'), {available: false});
+});
+
+test('the chat asks for the speculation after a finished turn and shows it as a chip', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '../src/preload.cjs'), 'utf8');
+  assert.match(renderer, /if \(event\.type === 'done' && !data\.blocked\) void showSpeculation\(current\?\.id\);/);
+  assert.match(renderer, /async function showSpeculation[\s\S]{0,400}api\.chat\.speculation\(sessionID\)[\s\S]{0,400}addAdvisory\(item\)/);
+  assert.match(preload, /'audit', 'speculation'/);
+});

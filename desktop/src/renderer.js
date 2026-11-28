@@ -221,6 +221,7 @@ api.onEvent(event => {
     if (event.type === 'error') error(data.message || data.error || 'The response failed.');
     else { if (typeof data.response === 'string') { if (assistant) renderAnswer(assistant, data.response); else if (data.response) message('assistant', data.response); } if (data.blocked) error(data.block_reason || 'Agent stopped at a safety limit.'); }
     turnFinished(event.type, data); void harness.turnFinished(event.type);
+    if (event.type === 'done' && !data.blocked) void showSpeculation(current?.id);
     for (const [name, pending] of activeTools) for (const tool of pending) tool.firstChild.textContent = `${name} · No result received`;
     activeTools.clear(); running = null; assistant = null; finishReasoning(); $('activity').textContent = 'Ready when you are.'; controls();
     refresh().catch(e => error(e.message)); canvasPanel.refresh(); scroll();
@@ -458,6 +459,18 @@ function appendReasoning(text) {
   reasoningBlock.body.textContent += text; scroll();
 }
 function finishReasoning() { if (reasoningBlock) reasoningBlock.summary.textContent = `Thought process (${tools.shortNumber(reasoningBlock.body.textContent.length)} characters)`; reasoningBlock = null; }
+// Idle-time speculation (feature flag "speculation") predicts the next
+// request after a turn ends, so it is fetched once the turn is done instead of
+// arriving on the turn stream; a ready prediction becomes a chip.
+async function showSpeculation(sessionID) {
+  if (!sessionID || typeof api.chat?.speculation !== 'function') return;
+  try {
+    const result = await api.chat.speculation(sessionID);
+    if (current?.id !== sessionID || running || result?.state !== 'ready') return;
+    const item = window.overkillChatTools.advisoryText('speculation_ready', {content: result.summary});
+    if (item && result.summary) addAdvisory(item);
+  } catch {}
+}
 // Advisory chips (dismissible, one per kind).
 function addAdvisory(item) {
   const box = $('advisories');
