@@ -32,9 +32,11 @@ function readEntries(f) {
 export const CHAIN_TYPES = ['entry', 'config', 'output'];
 export const FLAG_STATUSES = ['??', 'claimed_only'];
 
-// The farthest point a feature without a chain reached: the tried entry with the
-// largest depth (ties: entry, config, output).
+// The point where a feature without a chain stops: the tried entry build.mjs names in
+// stop_type (stop node closest to a UI), else the one with the largest depth (ties: entry, config, output).
 export function farthest(f) {
+  // build.mjs names the search whose stop is closest to a UI (stop_type); older files fall back to depth
+  if (f.stop_type && f.tried && f.tried[f.stop_type]) return { type: f.stop_type, ...f.tried[f.stop_type] };
   let best = null;
   for (const t of CHAIN_TYPES) {
     const tr = f.tried && f.tried[t];
@@ -132,6 +134,8 @@ export function summarize(d) {
     input_warnings: (s.input_warnings || []).length,
     mapping_files: (s.mapping || {}).files || [],
     hubs: s.hubs,
+    generic_ui_nodes: s.generic_ui_nodes ?? 0,
+    generic_limit: (d.chains.rules || {}).generic_limit,
     coverage: d.coverage.totals,
     orphan_packages: Object.keys(d.members.orphans).length,
     graph_nodes: d.graph ? d.graph.nodes.length : null,

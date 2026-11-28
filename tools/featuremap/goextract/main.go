@@ -11,6 +11,11 @@
 // Usage (from this directory):
 //
 //	GOFLAGS=-mod=mod GOPROXY=off GOWORK=off go run . -repo ../../.. -out ../../../docs/featuremap/raw/go.json
+//
+// With -scip <path> it also writes a SCIP index of the module (scip.go):
+// one document per .go file, _test.go files included (a second load per
+// GOOS with Tests: true), for internal/codeintel's precise navigation.
+// -graph=false skips the graph and writes only the SCIP index.
 package main
 
 import (
@@ -29,6 +34,8 @@ func main() {
 	repoFlag := flag.String("repo", "../../..", "repository root (directory containing the main go.mod)")
 	outFlag := flag.String("out", "", "output path (default <repo>/docs/featuremap/raw/go.json)")
 	goosFlag := flag.String("goos", "windows,linux", "comma-separated GOOS values to load and union")
+	scipFlag := flag.String("scip", "", "also write a SCIP index of the module (tests included) to this path")
+	graphFlag := flag.Bool("graph", true, "write the graph (-out); false with -scip writes only the SCIP index")
 	flag.Parse()
 
 	repo, err := filepath.Abs(*repoFlag)
@@ -40,8 +47,32 @@ func main() {
 		out = filepath.Join(repo, "docs", "featuremap", "raw", "go.json")
 	}
 
-	g := newGraph()
+	var goosList []string
 	for _, goos := range strings.Split(*goosFlag, ",") {
+		if goos = strings.TrimSpace(goos); goos != "" {
+			goosList = append(goosList, goos)
+		}
+	}
+	if *graphFlag {
+		writeGoGraph(repo, modPath, out, goosList)
+	}
+	if *scipFlag != "" {
+		goVersion, err := readGoVersion(filepath.Join(repo, "go.mod"))
+		check(err)
+		em := newSCIPEmitter(repo, modPath, goVersion)
+		for _, goos := range goosList {
+			em.addLoad(loadPkgs(repo, goos, true))
+			fmt.Fprintf(os.Stderr, "goextract: scip GOOS=%s files=%d test_files=%d\n", goos, em.files, em.testFiles)
+		}
+		docs, occs, syms, err := em.write(*scipFlag)
+		check(err)
+		fmt.Fprintf(os.Stderr, "goextract: wrote %s (documents=%d occurrences=%d symbols=%d)\n", *scipFlag, docs, occs, syms)
+	}
+}
+
+func writeGoGraph(repo, modPath, out string, goosList []string) {
+	g := newGraph()
+	for _, goos := range goosList {
 		goos = strings.TrimSpace(goos)
 		if goos == "" {
 			continue
@@ -79,7 +110,10 @@ func printCounts(label string, m map[string]int) {
 	}
 }
 
-func load(repo, goos string) []*packages.Package {
+func load(repo, goos string) []*packages.Package { return loadPkgs(repo, goos, false) }
+
+// loadPkgs loads ./... for one GOOS; with tests, test variants too.
+func loadPkgs(repo, goos string, tests bool) []*packages.Package {
 	env := []string{}
 	override := map[string]string{
 		"GOOS":        goos,
@@ -109,7 +143,7 @@ func load(repo, goos string) []*packages.Package {
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedModule,
 		Dir:   repo,
 		Env:   env,
-		Tests: false,
+		Tests: tests,
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	check(err)
@@ -154,6 +188,22 @@ func readModulePath(gomod string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no module line in %s", gomod)
+}
+
+// readGoVersion is go.mod's go directive as a toolchain version ("go1.26.0"),
+// the version of the standard library symbols in the SCIP index.
+func readGoVersion(gomod string) (string, error) {
+	data, err := os.ReadFile(gomod)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[0] == "go" {
+			return "go" + f[1], nil
+		}
+	}
+	return "go", nil
 }
 
 func check(err error) {

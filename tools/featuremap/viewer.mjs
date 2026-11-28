@@ -76,12 +76,12 @@ const features = d.features.map(f => {
   for (const t of CHAIN_TYPES) {
     const list = (f.chains || {})[t];
     if (!list || !list.length) continue;
-    chains[t] = list.map(c => ({ cost: c.cost, len: c.length, ui: c.ui, seed: c.from_seed, exp: !!c.ends_expected, chat: !!c.via_chat, weak: c.weak_links || [], join: c.event_join || '', scope: c.seed_scope || '', steps: c.steps.map(step) }));
+    chains[t] = list.map(c => ({ cost: c.cost, len: c.length, ui: c.ui, seed: c.from_seed, exp: !!c.ends_expected, chat: !!c.via_chat, weak: c.weak_links || [], gen: c.generic ? c.generic.reason : '', join: c.event_join || '', scope: c.seed_scope || '', steps: c.steps.map(step) }));
   }
   const tried = {};
   for (const t of CHAIN_TYPES) {
     const tr = (f.tried || {})[t];
-    if (tr) tried[t] = { depth: tr.depth || 0, path: tr.path || '', reason: tr.reason || '', visited: tr.visited || 0, stop: tr.stopped_at ? tr.stopped_at.id : '' };
+    if (tr) tried[t] = { depth: tr.depth || 0, path: tr.path || '', reason: tr.reason || '', visited: tr.visited || 0, stop: tr.stopped_at ? tr.stopped_at.id : '', cat: tr.category || '', gstop: tr.generic_stop ? tr.generic_stop.id : '' };
   }
   const far = farthest(f);
   return {
@@ -94,7 +94,7 @@ const features = d.features.map(f => {
     evidence: (f.evidence || []).map(e => [e.node || '', e.file || '', e.line || 0, e.note || '']),
     hist: (f.history || []).map(h => [h.round || '', h.by || '', h.change || '']),
     overlays: f.overlays || [], nf: !!f.new_feature,
-    best: f.best_chain || '', ct: f.chain_text || '', chains, tried, far: far ? far.type : '',
+    best: f.best_chain || '', ct: f.chain_text || '', gr: f.generic_reason || '', chains, tried, far: far ? far.type : '',
     mem: { owns: m.owns || 0, shared: m.shared_reached || 0, kinds: byKind, top },
   };
 });
@@ -181,7 +181,7 @@ const loc = (f, l) => (f ? (l ? f + ':' + l : f) : '');
 const symIndex = new Map(SY.id.map((id, i) => [id, i]));
 const symLoc = id => { const i = symIndex.get(id); return i === undefined ? '' : loc(SY.files[SY.f[i]], SY.l[i]); };
 const symKind = id => { const i = symIndex.get(id); return i === undefined ? '' : SY.kinds[SY.k[i]]; };
-const statusCls = { confirmed: 'b-ok', derived: 'b-ok', via_chat: 'b-chat', claimed_only: 'b-bad', '??': 'b-bad' };
+const statusCls = { confirmed: 'b-ok', derived: 'b-ok', generic: 'b-mid', via_chat: 'b-chat', claimed_only: 'b-bad', '??': 'b-bad' };
 const ccCls = { matches: 'b-ok', partial: 'b-mid', contradicts: 'b-bad' };
 const implCls = { real: 'b-ok', partial: 'b-mid', stub: 'b-bad', missing: 'b-bad' };
 
@@ -283,14 +283,15 @@ function show(id, push = true) {
 
   R.append(h('h3', null, 'Chains'));
   if (f.ct) R.append(h('div', { class: 'small muted' }, 'best: ' + f.best));
+  if (f.gr) R.append(h('div', { class: 'small' }, h('b', null, 'generic: '), f.gr));
   let any = false;
   for (const t of ['entry', 'config', 'output']) {
     const list = f.chains[t]; if (!list) continue; any = true;
     list.forEach((c, i) => {
       const isBest = f.best === t + '[' + i + ']';
       R.append(h('div', { class: 'card' }, h('div', { class: 'chainhead' }, h('b', null, t + '[' + i + ']'), isBest ? badge('best', 'b-ok') : null, c.exp ? badge('ends at expected UI', 'b-ok') : null,
-        c.chat ? badge('via chat', 'b-chat') : null, c.join ? badge('event join ' + c.join) : null, badge('cost ' + c.cost), badge(c.len + ' hops'),
-        c.weak.map(w => badge('weak: ' + w, 'b-mid'))), chainView(c)));
+        c.chat ? badge('via chat', 'b-chat') : null, c.gen ? badge('generic UI end', 'b-mid') : null, c.join ? badge('event join ' + c.join) : null, badge('cost ' + c.cost), badge(c.len + ' hops'),
+        c.weak.map(w => badge('weak: ' + w, 'b-mid'))), c.gen ? h('div', { class: 'small muted' }, c.gen) : null, chainView(c)));
     });
   }
   const triedTypes = Object.keys(f.tried);
@@ -298,7 +299,8 @@ function show(id, push = true) {
   const order = triedTypes.sort((a, b) => f.tried[b].depth - f.tried[a].depth || ['entry', 'config', 'output'].indexOf(a) - ['entry', 'config', 'output'].indexOf(b));
   for (const t of order) {
     const tr = f.tried[t];
-    const body = h('div', { class: 'card' }, h('div', { class: 'chainhead' }, h('b', null, t), badge('depth ' + tr.depth), badge('visited ' + tr.visited), t === f.far ? badge('farthest', 'b-mid') : null), triedView(tr));
+    const body = h('div', { class: 'card' }, h('div', { class: 'chainhead' }, h('b', null, t), badge('depth ' + tr.depth), badge('visited ' + tr.visited), tr.cat ? badge(tr.cat, 'b-flag') : null, t === f.far ? badge('farthest', 'b-mid') : null), triedView(tr),
+      tr.gstop ? h('div', { class: 'small muted', style: 'margin-top:6px' }, 'the generic climb past this stop ended at ', h('code', null, tr.gstop)) : null);
     R.append(any ? h('details', null, h('summary', { class: 'muted small' }, 'no ' + t + ' chain: ' + tr.reason), body) : body);
   }
 

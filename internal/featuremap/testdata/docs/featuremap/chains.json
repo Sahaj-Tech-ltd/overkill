@@ -1,0 +1,42 @@
+{
+ "features": [
+  {
+   "id": "store-audit",
+   "name": "Store audit",
+   "category": "data",
+   "tier": "extra",
+   "ui_status": "??",
+   "ui": "??",
+   "chain_text": "",
+   "best_chain": null,
+   "chains": {},
+   "claim_check": "matches",
+   "implementation": "real",
+   "tried": {
+    "entry": {"category": "no frontend caller", "reason": "no frontend code calls the seeds", "stopped_at": {"id": "cli:x audit", "kind": "cli", "file": "cmd/audit.go", "line": 7}}
+   }
+  },
+  {
+   "id": "store-open",
+   "name": "Open a store",
+   "category": "data",
+   "tier": "core",
+   "ui_status": "confirmed",
+   "ui": ["ui:desktop#open-btn"],
+   "chain_text": "go:x/store.Open <-uses- go:x/app.Run <-registers- rpc:app.run <-binds- ui:desktop#open-btn",
+   "best_chain": "entry[0]",
+   "chains": {
+    "entry": [
+     {"steps": [
+      {"id": "go:x/store.Open", "kind": "func", "file": "store/store.go", "line": 4, "edge_kind_to_next": "uses"},
+      {"id": "go:x/app.Run", "kind": "func", "file": "app/app.go", "line": 5, "edge_kind_to_next": "registers"},
+      {"id": "rpc:app.run", "kind": "rpc", "file": "app/app.go", "line": 9, "edge_kind_to_next": "binds"},
+      {"id": "ui:desktop#open-btn", "kind": "ui", "file": "desktop/src/index.html", "line": 3, "edge_kind_to_next": null}
+     ]}
+    ]
+   },
+   "claim_check": "matches",
+   "implementation": "real"
+  }
+ ]
+}

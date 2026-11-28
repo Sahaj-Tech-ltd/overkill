@@ -232,3 +232,33 @@ func TestDetectSCIPIndexers(t *testing.T) {
 		t.Fatalf("indexers: %+v", got)
 	}
 }
+
+// SCIP numbers locals per document: "local 0" in two files are two symbols.
+func TestSCIPLocalsAreScopedToTheirDocument(t *testing.T) {
+	idx := encIndex("",
+		encDoc("a.go", []occ{
+			{sym: "local 0", line: 1, c1: 1, c2: 2, roles: RoleDefinition},
+			{sym: "local 0", line: 2, c1: 1, c2: 2},
+		}, encInfo("local 0", "")),
+		encDoc("b.go", []occ{
+			{sym: "local 0", line: 5, c1: 1, c2: 2, roles: RoleDefinition},
+		}),
+	)
+	n, err := ParseSCIP(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.build()
+	if got := len(n.bySymbol["local 0 a.go"]); got != 2 {
+		t.Fatalf("a.go local: %d occurrences, want 2 (%+v)", got, n.Occurrences)
+	}
+	if got := len(n.bySymbol["local 0 b.go"]); got != 1 {
+		t.Fatalf("b.go local: %d occurrences, want 1", got)
+	}
+	if _, ok := n.Symbols["local 0 a.go"]; !ok {
+		t.Fatalf("symbol info not scoped: %v", n.Symbols)
+	}
+	if sym := n.symbolAt("b.go", 6, 2); sym != "local 0 b.go" {
+		t.Fatalf("symbolAt = %q", sym)
+	}
+}

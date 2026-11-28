@@ -165,7 +165,7 @@ func parseMetadata(b []byte, nav *NavIndex) error {
 
 func parseDocument(b []byte, nav *NavIndex) error {
 	var rel string
-	var occs [][]byte
+	var occs, infos [][]byte
 	err := eachField(b, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
 		switch num {
 		case 1:
@@ -173,16 +173,20 @@ func parseDocument(b []byte, nav *NavIndex) error {
 		case 2:
 			occs = append(occs, v)
 		case 3:
-			info, err := parseSymbolInfo(v)
-			if err != nil {
-				return err
-			}
-			nav.Symbols[info.Symbol] = info
+			infos = append(infos, v)
 		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	for _, raw := range infos {
+		info, err := parseSymbolInfo(raw)
+		if err != nil {
+			return err
+		}
+		info.Symbol = scopeLocal(info.Symbol, rel)
+		nav.Symbols[info.Symbol] = info
 	}
 	for _, raw := range occs {
 		o, err := parseOccurrence(raw)
@@ -192,10 +196,21 @@ func parseDocument(b []byte, nav *NavIndex) error {
 		if o.Symbol == "" {
 			continue
 		}
+		o.Symbol = scopeLocal(o.Symbol, rel)
 		o.Path = rel
 		nav.Occurrences = append(nav.Occurrences, o)
 	}
 	return nil
+}
+
+// scopeLocal makes a document-local symbol ("local 12") unique to its
+// document ("local 12 path/to/file.go"): SCIP numbers locals per document,
+// so the same "local N" in two files names two different things.
+func scopeLocal(sym, rel string) string {
+	if strings.HasPrefix(sym, "local ") && strings.Count(sym, " ") == 1 {
+		return sym + " " + rel
+	}
+	return sym
 }
 
 // rangeOf turns SCIP's [startLine, startChar, (endLine,) endChar] (0-based)

@@ -58,6 +58,60 @@ A symbol can be given as `Serve`, `Server.Serve`, `Server#Serve`, a full SCIP sy
 
 Cross-repo callers work because SCIP symbols name their package and version. A caller in another registered repository that was compiled against an older release still matches: the lookup also ignores the version field.
 
+Locals (`local N`) are numbered per document in SCIP, so the decoder scopes them to their file (`local N path/to/file.go`). A position query on a local variable then returns that variable's uses only, not every `local N` in the repository.
+
+### Precise navigation without external indexers
+
+This repository generates its own SCIP indexes from the same type information the feature map uses (`tools/featuremap`, see `docs/featuremap/README.md`). `node tools/featuremap/run.mjs` writes them by default (`--no-scip` skips them), and the next `overkill index` ingests them:
+
+| File | Written by | What it holds |
+|---|---|---|
+| `.overkill/scip/overkill-go.scip` | `tools/featuremap/goextract -scip <path>` (`scip.go`) | one document per `.go` file, `_test.go` files included |
+| `.overkill/scip/overkill-js.scip` | `tools/featuremap/jsextract.mjs --scip <path>` (`emitScip`) | one document per lexed file in `desktop/src`, `tui/src`, `internal/web/static` and `ide/vscode` |
+
+`.overkill/scip/` is gitignored.
+
+**Go (an in-house scip-go).** The emitter loads the module with `go/packages` for GOOS windows and linux, with `Tests: true`, so references from test files count. A file is indexed from the first GOOS that builds it. It writes:
+
+- an occurrence for every identifier definition and reference in `types.Info.Defs` and `Uses`, with exact ranges in UTF-8 bytes;
+  - definitions carry the `Definition` role;
+  - assignment targets carry `WriteAccess`, import paths carry `Import`, and every occurrence in a `_test.go` file carries `Test`;
+  - type switch guards (`switch v := x.(type)`) are one local shared by all clauses;
+- an `enclosing_range` on the definitions of funcs, methods, types, struct fields, interface methods and package-level vars and consts. Callers grouping uses it;
+- `SymbolInformation` with kind, display name, the signature and the doc comment;
+- `is_implementation` relationships from concrete types and methods to the interfaces and interface methods they satisfy. These come from the same `implementations` function (`goextract/impl.go`) as the feature graph's `implements`/`dispatch` edges. Types declared in test files (mocks, fakes) are matched against the interfaces their test package can see.
+
+Symbols use scip-go's format, so a repository indexed with the real scip-go matches cross-repo:
+
+```
+scip-go gomod github.com/Sahaj-Tech-ltd/overkill . `github.com/Sahaj-Tech-ltd/overkill/internal/rewriter`/LLMRewriter#Rewrite().
+scip-go gomod github.com/Sahaj-Tech-ltd/overkill . `github.com/Sahaj-Tech-ltd/overkill/internal/rewriter`/Rewriter#Rewrite.
+scip-go gomod github.com/Sahaj-Tech-ltd/overkill . `github.com/Sahaj-Tech-ltd/overkill/internal/rewriter`/RewriteResult#Confidence.
+scip-go gomod github.com/golang/go/src go1.26.0 context/Context#
+local 12
+```
+
+The forms above are, in order, a concrete method, an interface method (scip-go writes these as terms, without `()`), a struct field, a standard-library type (the version is go.mod's `go` line) and a file-local symbol.
+
+- The main module's version is `.`.
+- Other modules use their path and version from `go.mod`.
+- Fields of anonymous structs nested in a named type are `Type#Outer.Inner.`.
+- Anything that is not package-level is a per-document `local N`. That covers parameters, local variables and types, type parameters, labels and fields of anonymous structs.
+
+**JS/TS (definitions plus resolved references).** jsextract has no type checker, so its index is precise where it speaks, not complete:
+
+- definitions sit at the name token of every named function, arrow, method, class and object literal it records, with an enclosing range over the body;
+- references sit at every identifier that its resolver follows to one of those definitions: bare names through scope bindings and relative imports, and member chains such as `this.x`, `obj.y` and `mod.z`;
+- import bindings carry the `Import` role.
+
+Plain variables, parameters, external packages and dynamic receivers get no occurrence. Positions are exact token offsets in UTF-16 code units. Symbols look like ``scip-typescript npm overkill-desktop . src/`main.cjs`/createWindow().``.
+
+**Checked on this repository** (2026-11-28, 1,539 Go documents, 607,655 occurrences; 152 JS/TS documents, 17,867 occurrences):
+
+- `overkill search callers LLMRewriter.Rewrite` used to return 14 search-based caller groups (46 locations). They included the regex strings `"[Rewrite guard: …"` in `anti_patterns.go`, `t.Errorf("Rewrite() …")` lines in tests, prose in `specdriver_test.go` and `git-graph.js`, and two `rewriter_runtime_test.go` files.
+- With the generated index it answers `precise (SCIP)` with 15 locations in 9 callers. They are `LLMRewriter.RewritePrompt` at `internal/rewriter/llm_rewriter.go:33`, which is the graph's only `uses` edge into `LLMRewriter.Rewrite`, plus the test functions in `options_test.go` and `rewriter_test.go`.
+- `Rewriter.Rewrite` (the interface method) has 0 precise callers, matching the graph, where only `contains` and `implements` edges point at it.
+
 ### Blast-radius hooks (optional)
 
 Turn them on with the `blast_radius` feature flag. In the desktop, that's the team view's feature flags. On the command line, add this to `features.toml`:
@@ -114,7 +168,7 @@ OVERKILL_DOCS_EMBED_URL / OVERKILL_DOCS_EMBED_MODEL / OVERKILL_DOCS_EMBED_API_KE
 
 ## MCP tools
 
-All seven are registered in `tools.NewDefaultRegistry` whenever there is a workspace. That means Overkill's native agent has them, and so do Claude Code and Codex sessions through `overkill tools-mcp` (none of them are in its skip list). All are read-only and safe to run concurrently.
+All eight are registered in `tools.NewDefaultRegistry` whenever there is a workspace. That means Overkill's native agent has them, and so do Claude Code and Codex sessions through `overkill tools-mcp` (none of them are in its skip list). All are read-only and safe to run concurrently.
 
 | Tool | Input | Output |
 |---|---|---|
@@ -125,6 +179,9 @@ All seven are registered in `tools.NewDefaultRegistry` whenever there is a works
 | `read_file_slice` | `path`, `start`, `end`, `rev`, `repo`, or `symbol` | numbered lines (≤600) and the definitions in them |
 | `resolve_library_id` | `name`, `limit` | library IDs with versions and snippet counts |
 | `query_docs` | `library_id`, `query`, `tokens`, `version` | budgeted TITLE/DESCRIPTION/SOURCE/CODE snippets |
+| `feature_lookup` | `query`: a symbol, `file:line`, feature-map node id or feature id | the features that own it (most specific first), each with `ui_status` and its best chain to a UI element with `file:line` per step, or where the chain search stopped (`??`) |
+
+`feature_lookup` reads `docs/featuremap/chains.json` and `members.json` (and `coverage.json` for shared/orphan status) from the workspace's repository, through `internal/featuremap`. A `file:line` is resolved to its enclosing definition through the code index. In a repository without a feature map it returns a short message saying so.
 
 `repo_map`, from `internal/repomap`, remains the ranked overview of a repository. The code index reuses its extractors.
 
@@ -142,6 +199,7 @@ overkill search <query…> [--max n] [--context n] [--all] [--json]
 overkill search symbol|refs|callers <symbol|path:line[:col]> [--json]
 overkill search slice <path|symbol> [start] [end] [--rev r]
 overkill search blast [symbols…] [--plan file|-] [--edited file --exclude f]…
+overkill search feature <symbol|file:line|node-id|feature-id> [--json]
 
 overkill docs list | resolve <name> | query <library-id> <question…> [--tokens n] [--version v] | reindex <id>
 ```
@@ -163,7 +221,11 @@ The main-process side is `desktop/src/codeintel-panel.cjs` (IPC `desktop:codeint
   - One shard per repository, kept in memory while in use, at most 50,000 files of up to 1 MiB each.
   - Trigrams are case-folded for ASCII only, so case-insensitive matches of non-ASCII letters rely on the regex pass over candidate files.
 - **Fallback precision.** Search-based references and callers match names, not bindings: two different `Open` functions look the same. Ingest a SCIP index for precise answers. Symbol extraction outside Go uses line rules, so nested or unusual definitions can be missed.
-- **No SCIP indexers bundled.** None is installed on this machine, so SCIP ingestion is tested with synthetic indexes in the format `scip-go` writes. Installing an indexer needs a download.
+- **No SCIP indexers bundled.** No external indexer is installed on this machine, and installing one needs a download.
+  - This repository's own Go and JS/TS indexes come from `tools/featuremap` (see *Precise navigation without external indexers*). Other repositories need an installed `scip-*` indexer for precise answers.
+  - The generated JS/TS index covers only what jsextract resolves (named functions, classes, objects and their references), not every identifier.
+  - The Go index covers windows and linux builds. Files for other GOOS values or build tags are not indexed.
+  - Calls through an interface reference the interface method, not its implementations. Use the implementation relationships (or `find_callers` on the interface method) for dynamic dispatch, as gopls does.
 - **Branches.** At most 63 extra branches per repository.
 - **Docs.**
   - Only dependencies already installed locally are covered; there is no hosted catalogue.

@@ -14,8 +14,8 @@ gets a `ui_status`. A feature with no chain is flagged `"ui": "??"`, or
 
 ```sh
 make featuremap                      # or: node tools/featuremap/run.mjs
-node tools/featuremap/run.mjs --hash # same, then print SHA-256 of every file in docs/featuremap (not _tmp/),
-                                     # of features.json and of mapping/*.json
+node tools/featuremap/run.mjs --hash # same, then print SHA-256 of every file in docs/featuremap (not _tmp/), docs/wiki,
+                                     # .overkill/scip/*.scip, features.json and mapping/*.json
 
 # build only (reuses raw/*.json), into a private folder, for some features:
 node tools/featuremap/build.mjs --out docs/featuremap/_tmp/<label> --only <id>,<id>
@@ -35,7 +35,8 @@ node tools/featuremap/build.mjs --out docs/featuremap/_tmp/<label> --only <id>,<
 `run.mjs` runs these steps in order, offline:
 
 1. `tools/featuremap/goextract` (Go, `golang.org/x/tools/go/packages`) writes `raw/go.json`.
-   It runs with `GOPROXY=off GOWORK=off`, loads the main module read-only for GOOS windows and linux, and skips tests.
+   It runs with `GOPROXY=off GOWORK=off`, loads the main module read-only for GOOS windows and linux, and skips tests
+   (the SCIP pass below loads tests separately).
 2. `tools/featuremap/jsextract.mjs` (Node built-ins only, with its own tokenizer) writes
    `raw/desktop.json` (`desktop/src`, including the phone remote page), `raw/tui.json` (`tui/src`),
    `raw/web.json` (`internal/web/static`, the browser SPA `overkill web` embeds and serves),
@@ -47,23 +48,114 @@ node tools/featuremap/build.mjs --out docs/featuremap/_tmp/<label> --only <id>,<
 5. `tools/featuremap/viewer.mjs` writes `index.html`, one self-contained page (inline CSS/JS, no network).
 6. `tools/featuremap/viewer_check.mjs` parses the JSON embedded in `index.html`, checks its counts against `REPORT.md`
    and `chains.json`, and runs the page script in a small stand-in DOM (no browser). A failed check stops `run.mjs`.
+7. `tools/featuremap/wiki.mjs` writes the wiki in `docs/wiki/` (see "Wiki" below). It stops `run.mjs` only when a
+   generated source link points past the end of a file or the citation gate's self-test fails.
 
-`report.mjs`, `viewer.mjs` and `viewer_check.mjs` share their loader, `tools/featuremap/fmdata.mjs`.
+`report.mjs`, `viewer.mjs`, `viewer_check.mjs` and `wiki.mjs` share their loader, `tools/featuremap/fmdata.mjs`.
 
-A warm run takes about 30 seconds. The first Go run on a cold build cache takes about 6 minutes.
+A warm run takes about 30 seconds plus about 17 for the wiki. The first Go run on a cold build cache takes about 6 minutes.
+
+### Wiki (`docs/wiki/`)
+
+`wiki.mjs` builds a static wiki in the spirit of DeepWiki, where nothing can be invented. The pages are
+self-contained HTML (`docs/wiki/*.html`, `feature/<id>.html`, `ref/<kind>.html`) plus one shared
+`assets/wiki.css` and `assets/wiki.js`, a search index (`search.json`, and the same data as
+`assets/search-index.js` so search also works from `file://`), and the same pages as Markdown in `docs/wiki/md/`.
+It makes no network requests. The Markdown mirror (about 11 MB) is gitignored by `docs/wiki/.gitignore`, which keeps
+the tracked part at about 20 MB. That file also re-includes `*.html` over the root rule.
+
+```sh
+node tools/featuremap/wiki.mjs           # write docs/wiki (needs docs/featuremap/graph.json)
+node tools/featuremap/wiki.mjs --check   # citation gate on tools/featuremap/wiki/prose/*.md only; exit 1 on any failure
+node tools/featuremap/wiki.mjs --pages   # the subsystem pages (slug, title, section, units) as JSON
+```
+
+**Subsystem pages come from the graph.** Units are Go packages (`internal/x/...` folded into `internal/x`;
+packages with more than 600 symbols, such as `cmd/overkill`, `internal/tools` and `internal/agent`, split into one
+unit per file) and frontend files (`desktop/src/<stem>`, `tui/src/<dir>`, `internal/web/static`, `ide/vscode/<stem>`,
+`website`). Units are joined by their code edges and by the RPC, IPC, preload, CLI, tool, slash, HTTP, event and
+config nodes between them (caller unit to handler unit). A deterministic Louvain pass (resolution 3, log-weighted)
+clusters them, and clusters under 80 symbols merge into their most-coupled neighbour. `TITLE_RULES` in `wiki.mjs`
+only names clusters. Each cluster takes the rule whose file patterns and feature categories match most of it. A
+second rule that scores at least 0.12 on the same cluster takes the units whose files match it better. A rule that
+fully matches at most 12 units pulls them onto its page, so `desktop/src/git-graph.*` joins Git features and
+`desktop/src/codeintel-panel.*` joins Code intelligence. A cluster that no rule matches is titled after its two
+biggest units. Each feature's home page is where most of its seeds live.
+
+**Each subsystem page** lists:
+
+- the relevant source files;
+- the curated prose slot;
+- its units and files with line counts;
+- key types and functions, ranked by in-degree (distinct callers over `uses`, `dispatch`, `registers`, `handles`,
+  `binds`, `invokes` and `matches`) and linked to their `file:line`;
+- its features, each with a `ui_status` badge (`??` and `??claimed` in red) and its best chain as an inline SVG step
+  diagram that ends at a UI element or at a `??` box giving the stop reason;
+- the surfaces its code registers, handles, reads, emits, listens to, calls or renders;
+- claim_check `partial`/`contradicts` findings;
+- dead-code candidates (coverage `??`, in-degree 0, and not an interface method, `main`/`init` or a test helper);
+- the pages it calls into and is called from.
+
+Feature pages carry the claim, sources, every chain, where each search stopped, ui_expected against derived UI,
+seeds, evidence, claim_note, history rounds, mapping files and members by kind. Reference pages list every rpc, cli,
+tool, cfg, event, ipc, preload, ui, slash and http node with its handlers, callers, features and page.
+
+**Prose and the citation gate.** A page named `<slug>` may take curated prose from
+`tools/featuremap/wiki/prose/<slug>.md`. The slugs are `index`, `getting-started`, `glossary` and the subsystem slugs
+from `--pages`. Prose may refer to code only through markers, each of which must resolve:
+
+| Marker | Resolves when |
+|---|---|
+| `[[go:internal/api.Server.handleRPC]]` (also `~/...` or the full module path) | the node exists, and its file has the declaration line, which contains the symbol's name |
+| `[[js:desktop/src/codeintel-panel.js#paintStatus]]` | the same, for a JS node |
+| `[[file:path]]`, `[[file:path#L10]]`, `[[file:path#L10-L20]]` | the file (or folder, without lines) exists, and the lines are within the file |
+| `[[feature:<id>]]`, `[[page:<slug>]]` | the feature or page exists |
+| `[[rpc:x]]` `[[cli:overkill index]]` `[[tool:x]]` `[[cfg:x]]` `[[event:x]]` `[[ipc:x]]` `[[preload:x]]` `[[ui:x]]` `[[slash:x]]` `[[http:x]]` `[[site:x]]` | the node exists in `graph.json` |
+
+Outside markers, the gate fails a page on any of these:
+
+- a backticked symbol-looking identifier (anything with a dot, an underscore or a capital) that is not the name or id
+  suffix of a graph node (an `ALL_CAPS_ENV` constant may instead appear literally in the source);
+- a backticked path, or a plain-text `path/with/slash` or `file.ext:line`, whose file does not exist or whose lines
+  fall outside the file;
+- `path:NaN`;
+- a backticked `overkill <cmd>` that is not a CLI node;
+- an external link, or a link to a missing repo file;
+- a `go`/`js`/`ts`/`json`/... fenced code block (only `sh`/`text` fences are allowed, so code samples must be cited
+  with `[[file:...]]` rather than written out);
+- a prose file whose slug matches no page.
+
+A failing page is still rendered, with a red "Unverified" banner that lists each failure, and its bad references
+are struck through. `--check` exits 1. Every run also runs a self-test: invented citations in the style of a public
+wiki page for this repo (`prompt.Builder`, `internal/prompt/builder.go`, `ChipRegistry`, `FilterResponse`,
+`RunTurn`, `README.md:NaN`, a Go code block) must all fail, and a real citation must pass. Markers render as links to
+the symbol's `file:line`, and a symbol owned by at most 3 features also links to those feature pages.
+
+### SCIP indexes (`--scip`, on by default)
+
+`run.mjs` also writes two SCIP indexes for `internal/codeintel` (see "Precise navigation without external indexers" in `docs/code-intelligence.md`). `--no-scip` skips them.
+
+- **`.overkill/scip/overkill-go.scip`**: `goextract -scip <path>` (`goextract/scip.go`).
+  - It loads the module a second time per GOOS with `Tests: true`, so `_test.go` files are indexed and their occurrences carry the SCIP `Test` role.
+  - It writes one document per `.go` file, an occurrence for every identifier in `types.Info.Defs`/`Uses` and enclosing ranges on declarations.
+  - Symbols use scip-go's format. `is_implementation` relationships come from `goextract/impl.go`, the function the graph's `implements`/`dispatch` edges use.
+  - `-graph=false` writes only the index.
+- **`.overkill/scip/overkill-js.scip`**: `jsextract.mjs --scip <path>` (`emitScip`). It holds definitions and resolved references for the functions, classes and objects jsextract records, at exact token positions.
+
+Both files are deterministic: documents are sorted by path, occurrences by range and symbols by name, and there are no timestamps. The project root is an absolute `file://` URI, so the files are machine-specific. They are gitignored. The Go pass adds a few minutes to a run, because test packages are type-checked from source. The graph output does not change: `raw/go.json` is byte-identical with and without `-scip`.
 
 ## Files
 
 | File | Tracked | What it is |
 |---|---|---|
-| `graph.json` | no (about 26 MB, see `.gitignore`) | The merged graph: every node and edge from the raw files, plus derived `matches` edges. |
+| `graph.json` | no (about 28 MB, see `.gitignore`) | The merged graph: every node and edge from the raw files, plus derived `matches` edges. |
 | `REPORT.md` | yes | The readable report: summary counts, every `??`/`??claimed` feature with where its search stopped, claim contradictions with file:line, stub/missing implementations, bridge breaks, top orphan packages and the 32 website exclusives. Go ids are written `go:~/...` (module path dropped). |
-| `index.html` | yes (about 4 MB; `docs/featuremap/.gitignore` re-includes it over the root `*.html` rule) | The viewer. Features tab: search and filters (tier, category, ui_status, claim_check, implementation), claim and sources, seeds, every chain as a vertical step diagram with file:line per step (a missing UI end is a `??` box), ui_expected vs derived, evidence, history and members by kind (counts plus the top 50 member ids). Symbols tab: any graph node id or name, with the features that own it, `shared`, or orphan. Bridges tab: every bridge break list and the orphan packages. Light and dark follow the system. |
+| `index.html` | yes (about 5 MB; `docs/featuremap/.gitignore` re-includes it over the root `*.html` rule) | The viewer. Features tab: search and filters (tier, category, ui_status, claim_check, implementation), claim and sources, seeds, every chain as a vertical step diagram with file:line per step (a missing UI end is a `??` box), ui_expected vs derived, evidence, history and members by kind (counts plus the top 50 member ids). Symbols tab: any graph node id or name, with the features that own it, `shared`, or orphan. Bridges tab: every bridge break list and the orphan packages. Light and dark follow the system. |
 | `bridges.json` | yes | How well the Go side and the frontends join, for each bridge kind. Lists RPC methods a frontend calls that have no Go handler, Go handlers no frontend calls, config keys a frontend writes that no Go field reads, Go config keys the desktop never writes, events emitted but never listened to (and the reverse), IPC channels registered but never invoked (and the reverse), push channels, preload APIs with no renderer caller, CLI/HTTP/slash joins, and the detected dispatchers. |
-| `chains.json` | yes | For each feature: up to 3 cheapest chains to a `ui:*` node for each chain type, `ui_status`, `chain_text` (the best chain on one line) and `best_chain`. Each feature also carries `ui`, `ui_expected`, `ui_evidence`, `ui_quality`, `seed_issues`, `seeds_missing` and the curated overlay fields. When a chain type finds nothing, `tried` records where it stopped and why. `summary` counts statuses and lists `input_errors` and `input_warnings` from the mapping files. `hubs` lists the nodes searches do not expand through. |
-| `members.json` | yes | For each feature: every node it owns (reached forward from its seeds, owned rather than shared), grouped by node kind and then by Go package or JS file. Also the orphan Go/JS symbols, grouped by package with counts. This is the "every symbol mapped to a feature" view. |
+| `chains.json` | yes | For each feature: up to 3 cheapest chains to a `ui:*` node for each chain type, `ui_status`, `chain_text` (the best chain on one line) and `best_chain`. Each feature also carries `ui`, `ui_expected`, `ui_evidence`, `ui_quality`, `seed_issues`, `seeds_missing` and the curated overlay fields. Chains that end at a generic UI node, or reach their UI only through a generic node or a config key accessor, carry `generic`. When a chain type finds nothing, `tried` records the last feature-specific node it reached, the stop `category` and why. `generic_ui` lists the generic UI nodes with how many features' entry walks reach them. `summary` counts statuses and lists `input_errors` and `input_warnings` from the mapping files. `hubs` lists the nodes searches do not expand through. |
+| `members.json` | no (about 12 MB, regenerated; see `.gitignore`) | For each feature: every node it owns (reached forward from its seeds, owned rather than shared), grouped by node kind and then by Go package or JS file. Also the orphan Go/JS symbols, grouped by package with counts. This is the "every symbol mapped to a feature" view. |
 | `_tmp/<label>/` | no | Private builds made with `build.mjs --out`. |
-| `coverage.json` | yes | For each Go/JS symbol: the features that own it, `shared:<n>`, or `??` (orphan). Also counts by package and by feature. |
+| `coverage.json` | no (about 12 MB, regenerated; see `.gitignore`) | For each Go/JS symbol: the features that own it, `shared:<n>`, or `??` (orphan). Also counts by package and by feature. |
 | `raw/*.json` | no (regenerated) | Output of each extractor, in the shared graph format. |
 | `raw/surfaces.json` | yes | Input to the catalog scripts (`tools/featuremap/surfaces.py`, `build_features.py`). `run.mjs` does not regenerate it, and `build.mjs` skips it. |
 
@@ -160,8 +252,14 @@ line.
 - **entry**: walk callers from the seed. That means going backwards along `uses`, `dispatch`, `registers`, `handles`, `invokes`, `binds` and `matches` until a UI node is reached:
   `ui -binds-> js -invokes-> preload -invokes-> ipc -handles-> js -invokes-> rpc -registers-> handler -uses-> … -> seed`.
   There is one more allowed step: a TUI function that renders its own component (`App -renders-> ui:tui#App`). It is flagged as a weak link.
-- **config**: start at the seed and follow `uses`, `registers` or `dispatch` forward, at most 3 hops, until reaching a Go field that a cfg key `reads_cfg`. Only nodes inside the seed's packages are expanded, but fields in any package may be entered. From the cfg key, go to a frontend writer (`writes_cfg`) or to Go code that names the key, then walk callers as in the entry chain until reaching a UI node.
-- **output**: start at the seed (or code it calls, at most 3 hops) and follow `emits` to an event, then optionally to its wire-name event. Then go to a listener (`listens`), then at most 3 `uses`/`invokes` hops, then `renders` to a UI node.
+  The chain is monotone: every hop goes to a caller, so it can never climb into a shared node and come back down into a sibling branch.
+- **config**: start at the seed and follow `uses`, `registers` or `dispatch` forward, at most 3 hops, until reaching a Go field that a cfg key `reads_cfg`. Only nodes inside the seed's packages are expanded, but fields in any package may be entered. From the cfg key, go to a frontend writer (`writes_cfg`) or to Go code that names the key, then walk callers as in the entry chain until reaching a UI node. After the forward phase the walk only moves to callers.
+- **output**: start at the seed (or code it calls, at most 3 hops, along `uses`/`registers`/`dispatch`) and follow `emits` to an event, then optionally to its wire-name event. Then go to a listener (`listens`), then at most 3 `uses`/`invokes` hops, then `renders` to a UI node. The listener side never emits again: a listener (or a helper it calls) that emits another event is not relaying this one, and following it climbed into shared listeners and down into unrelated UI (`event:hello <-listens- IdeBridge.onMessage -emits-> event:error <-listens- team.js browser.onEvent`).
+- **Direction rules are checked**: every chain written is matched against its type's pattern over the hop tokens (`<kind` when the edge points back toward the seed, `>kind` when it points toward the UI):
+  entry `(<caller)* (>renders)?`; config `((>uses|>registers|>dispatch){0,3} <reads_cfg)? <(writes_cfg|uses) (<caller)*`;
+  output `((>uses|>registers|>dispatch){0,3} >emits)? (>emits)* <listens (>uses|>invokes){0,3} >renders`, where `<caller` is
+  `<uses|<dispatch|<registers|<handles|<invokes|<binds|<matches`. The patterns are in `rules.direction`; a chain that breaks one is listed in
+  `summary.rule_violations` and logged (there are none).
 - Search is a deterministic Dijkstra over (node, phase) states. Entering node X costs
   `1000 * (1 + log2(1 + deg(X)))`, rounded to an integer, where `deg(X)` counts X's edges of every kind except `contains` and
   `implements` (which mirrors `dispatch`). Integer costs keep sums exact. The heap key is `(cost, state)`, and states are
@@ -178,8 +276,29 @@ line.
 - **Chat dispatch**: an abstract interface method that dispatches to a handler that some `tool:<name>` registers
   (`tools.Tool.Execute`, `subagent.Tool.Execute`, `toolsmcp.Tool.Execute`, listed in `rules.chat_dispatch`). A chain through one
   exists only because the model calls the tool during a chat turn. It is flagged `via_chat` and has an "agent tool" weak link.
+- **Specificity**: `build.mjs` runs every feature's entry walk first (also under `--only`) and counts, for each node, how many
+  features' entry walks settle it (`walkReach`). A node in the entry walks of more than 8% of all features (`rules.generic_share`;
+  today more than 21 of 273, `rules.generic_limit`) is **generic**: it is shared runtime that many features climb into, such as
+  `Agent.Run`/`Server.handleAgentSend` behind `rpc:agent.send` (the chat send path), `renderer.js#applyState` (the state refresh the
+  emergency stop and other buttons call), `harness.js#create.stateChanged`, `Server.createAgent`, a daemon start function, the
+  exclusives catalogue, or the settings-form submit handler. From such a node the walk reaches every UI that touches it, so a UI end
+  only a generic node leads to says nothing about the feature.
+  The 8% is read off the distribution of `walkReach` over UI nodes (`rules.ui_reach_distribution`, pairs of
+  `[features, ui nodes]`): UI nodes reached by up to 19 features (7.0%: the automation, memory and team tabs of one product area)
+  are followed by none until 24 features (8.8%: the exclusives panel; then `team-ext-tabs` 55, `emergency-stop` 61,
+  `settings-form` 64, `web#composer` 114, the desktop chat box 159-161, `tui#App` 162). 8% sits in that gap. 68 UI nodes are
+  generic today; `generic_ui` in `chains.json` lists them with their counts.
+  A chain that does not end at a `ui_expected` id gets `generic` (`ui_reach`, `through`: the first generic node on the chain,
+  `through_reach`, `reason`) when:
+  - it ends at a generic UI node; or
+  - it is a config chain that steps from the key to a **key accessor**: Go code that names more than one cfg key
+    (`Config.credentialFields` names 40, `pluginHostBridge.ConfigValue` and the exclusives catalogue 4 each). Such code serves every key
+    it names, so what calls it says nothing about this key (`key_accessor: true`); or
+  - it starts at or passes through a generic node before reaching a specific UI (an output chain that goes down into
+    `Agent.runAdmitted` and emits the agent's `error` event, which an unrelated browser-pane listener renders).
 - Up to 3 chains are kept for each chain type. Chains ending at a `ui_expected` id come first (cheapest first, flagged `ends_expected`).
-  Then the cheapest chain, then chains from seeds not yet covered, then chains on surfaces not yet covered, then the rest.
+  Then, first among specific UI ends and after them among generic UI ends: the cheapest chain, then chains from seeds not yet
+  covered, then chains on surfaces not yet covered, then the rest. A feature with three specific UI ends therefore shows no generic one.
 - `gopkg:` seeds expand to every declaration in the package. `ui:` ids are curated evidence. They live in `ui_expected`, never in
   `seeds`, and are not start nodes, so they cannot hide whether the code is wired to a UI.
 - **Dispatchers**: a Go function holding a method switch, such as `handleRPC`, is registered by every rpc it routes. A node counts as a dispatcher when a bridge node registers both it and a handler it calls. Chains and coverage skip `registers` edges into dispatchers and never step onto one while walking callers. The list is in `bridges.json` under `dispatchers`.
@@ -195,13 +314,28 @@ line.
 - Per feature:
   - `ui_status`:
     - `confirmed`: a chain ends at a `ui_expected` id;
-    - `derived`: a chain that does not go through chat dispatch reaches some UI, but no expected one (or none is expected);
+    - `derived`: a chain that does not go through chat dispatch and is not `generic` reaches some UI, but no expected one (or none is expected);
+    - `generic`: non-chat chains reach a UI, but every one is `generic` (see Specificity): the feature runs somewhere behind the
+      chat send path, a state refresh, a shared form or a key accessor, and no UI specific to it is wired. `generic_reason` gives the
+      best chain's reason;
     - `via_chat`: only chains through chat dispatch reach a UI, so the model calls it and the user cannot click it directly;
     - `claimed_only`: `ui_expected` is given but no chain reaches any UI (`ui` is `"??claimed"`);
     - `??`: nothing.
   - `best_chain` (for example `entry[0]`) and `chain_text` name the best chain. It is picked among the chains ending at an expected
-    UI, else among non-chat chains, else among chat chains. Within that group, the chain with the fewest weak links wins, then the
-    cheapest, then entry before config before output, then the smaller UI id.
+    UI, else among non-chat chains that are not generic, else among generic non-chat chains, else among chat chains. Within that
+    group, the chain with the fewest weak links wins, then the cheapest, then entry before config before output, then the smaller UI id.
+  - `tried.<type>` (a chain type with no chain) says where that search stopped. `stopped_at` is the **last feature-specific node**:
+    among the states whose path from the seed stays on non-generic nodes, the one closest to a UI by phase, then node kind
+    (`ui` > `preload` > `ipc` > `jsfunc` > bridge nodes > `event`/`cfg` > Go code), then, in caller walks, a node whose callers are
+    all generic (the walk goes on only through shared code) before one with no caller before one that still has a specific caller,
+    then depth, then the smaller id. `category` is `no frontend caller` (a bridge node or frontend function nothing UI-bound
+    calls), `only Go callers`, `only shared callers`, `only via chat turn` (an agent tool or chat dispatch lies past it), `no caller`,
+    `depth limit`, `hub`, or the phase reason of a config/output walk (`no config field`, `no config writer`, `no event`,
+    `no listener`, `listener renders nothing`). `reason` is the sentence, naming the first shared caller when there is one.
+    When the walk went on through generic nodes, `generic_stop` names where that climb ended (for example
+    `js:tui/src/backend/client.ts#BackendClient.estop`, which `rpc:estop` reaches because `cmd/overkill/daemon.go:446` registers it
+    inside `runDaemonStart`). A feature with no chain at all also gets `stop_type`: the search whose stop node is closest to a UI
+    (node kind, then entry, config, output, then depth); `REPORT.md` and the viewer show that one.
   - `ui_expected_reached` / `ui_expected_unreached` split `ui_expected` when there are chains.
   - `ui` is the sorted list of derived UI ends, or `"??claimed"` / `"??"`.
   - `ui_evidence` is `derived`, `curated` (only `ui_expected`), `derived+curated` or `none`.
@@ -238,7 +372,7 @@ The same commit gives byte-identical output, which `run.mjs --hash` lets you che
 
 The curated inputs are `tools/featuremap/features.json` and `tools/featuremap/mapping/*.json`,
 especially each feature's `seeds` and `ui_expected`. Precise seeds go in the mapping part files.
-The catalog, `features.json`, It is generated from `tools/featuremap/catalog.py` and
+The catalog, `features.json`, is generated from `tools/featuremap/catalog.py` and
 `catalog_parts/` by `build_features.py`, which also resolves every quoted
 source to its line. Never edit the outputs. A feature without
 good seeds gets `"??"` or weak chains, which is the signal to improve its seeds.
@@ -308,4 +442,6 @@ The extractor gaps are listed in their own headers and the `known_gaps` notes of
 - Installers, release scripts, Docker files and license files (`install.sh`, `install.ps1`, `scripts/*`, `Dockerfile`, `docker-compose.yml`, `LICENSE-*`) are not source the extractors read.
 - Agent tools have no static caller. Their entry chains go through the agent loop and are flagged (`via_chat`).
 - Which UI a chat-only chain ends at (for example `compact-now` rather than `composer`, since both call `submitMessage`) is decided
-  by cost. Read `ui_status: via_chat` as "the chat box".
+  by cost. Read `ui_status: via_chat` as "the chat box", and a `generic` chain's UI end as "somewhere behind `through`".
+- `walkReach` counts entry walks only. A UI node that only config or output walks reach often (a settings writer) is judged by its
+  entry-walk count; the key-accessor and passes-through-generic rules cover the config and output cases seen so far.

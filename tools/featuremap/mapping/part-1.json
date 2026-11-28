@@ -52,13 +52,13 @@
         {
           "node": "js:desktop/src/main.cjs#cliCalls.monitorScan",
           "file": "desktop/src/main.cjs",
-          "line": 452,
+          "line": 456,
           "note": "desktop runs monitor scan / scan-day"
         },
         {
           "node": "ui:desktop#dyn:team.js:MEMORY_TABS[journal].render/button:Behaviour scan",
           "file": "desktop/src/team.js",
-          "line": 3256,
+          "line": 3257,
           "note": "per-session Behaviour scan button (team.js:3256); the \"Scan today\" busyButton at team.js:3260 has no ui node"
         }
       ],
@@ -67,6 +67,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:452 -> 456; evidence desktop/src/team.js:3256 -> 3257"
         }
       ]
     },
@@ -481,7 +486,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDiagramTool",
           "file": "internal/tools/factory.go",
-          "line": 400,
+          "line": 408,
           "note": "registered with nil renderer in NewDefaultRegistry"
         }
       ],
@@ -490,6 +495,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:400 -> 408"
         }
       ]
     },
@@ -556,7 +566,7 @@
         {
           "node": "js:desktop/src/team.js#renderPairing",
           "file": "desktop/src/team.js",
-          "line": 4018,
+          "line": 4019,
           "note": "renders pending/known senders"
         },
         {
@@ -581,6 +591,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: Dispatcher.Pairing is never assigned (dispatch.go:69, 262, 270 only); IssueChallenge takes 3 args (security/pairing.go:115) vs PairingGate (gateway/pairing.go:10-12); the /api/pairing/* routes (web/pairing.go:13-18) are served by `overkill web` with a real store (cmd/overkill/web.go:206)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4018 -> 4019"
         }
       ]
     },
@@ -678,7 +693,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:estop",
           "file": "desktop/src/main.cjs",
-          "line": 842,
+          "line": 846,
           "note": "desktop stop-all halts the owned backend"
         },
         {
@@ -699,6 +714,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:842 -> 846"
         }
       ]
     },
@@ -819,7 +839,7 @@
         {
           "node": "ui:desktop#gw-*-enabled",
           "file": "desktop/src/team.js",
-          "line": 4014,
+          "line": 4015,
           "note": "per-channel enable checkbox rendered from gateways.cjs CHANNELS (team.js:3980-4014)"
         }
       ],
@@ -838,6 +858,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: buildChatGateways builds five channels (chat_gateways.go:145-205); openConnection POSTs /v1.0/gateway/connections/open (dingtalk/bot.go:215). The derived chain through Config.credentialFields/RedactionSecrets is not exposure; the real UI (desktop Gateways form, gateways.cjs CHANNELS + toToml :150-163, spawn :355) has no writes_cfg/invokes edges"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4014 -> 4015"
         }
       ]
     },
@@ -1168,7 +1193,7 @@
         {
           "node": "ui:desktop#team-gw-toggle",
           "file": "desktop/src/index.html",
-          "line": 811,
+          "line": 814,
           "note": "start/stop button (team.js:4059-4068)"
         }
       ],
@@ -1177,6 +1202,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:811 -> 814"
         }
       ]
     },
@@ -1971,7 +2001,7 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "GitTool.Execute handles status, diff, log, add, commit, push, reset and stash (tools/git.go:58-77), but push is a plain `git push` (git.go:70); ScanForSecrets/GeneratePushPreview (gitpreview.go:43-67) have no caller outside that file, so no secret scan runs on diffs.",
+      "claim_note": "GitTool.Execute handles status, diff, log, add, commit, push, reset and stash (tools/git.go:58-77), but push is a plain `git push` (git.go:70); ScanForSecrets/GeneratePushPreview (gitpreview.go:43-67) have no caller outside that file, so no secret scan runs on diffs. Since the feat/git-features merge, the read-only git_history/git_blame/git_show_commit/git_branch_summary/pr_inbox tools are separate (git-insight-agent-tools, factory.go:354-358); this git tool is unchanged and is still skipped by tools-mcp (cmd/overkill/tools_mcp_cmd.go:27).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitTool.Execute",
@@ -2002,6 +2032,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with mapper: action switch git.go:58-77, push is plain `git push` (git.go:70); ScanForSecrets/GeneratePushPreview are only called inside gitpreview.go (:43-67)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, the read-only git_history/git_blame/git_show_commit/git_branch_summary/pr_inbox tools are separate (git-insight-agent-tools, factory.go:354-358); this git tool is unchanged and is still skipped by tools-mcp (cmd/overkill/tools_mcp_cmd.go:27)."
         }
       ]
     },
@@ -2142,7 +2177,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "lsp.NewManager(cfg.LSP, workspace) and the adapter are wired per session (runtime_setup.go:331,349), registering hover/definition/references/symbols (factory.go:215-222); the manager routes by file extension (lsp/manager.go:215). No desktop/TUI setting edits lsp.servers.",
+      "claim_note": "lsp.NewManager(cfg.LSP, workspace) and the adapter are wired per session (runtime_setup.go:331,349), registering hover/definition/references/symbols (factory.go:215-222); the manager routes by file extension (lsp/manager.go:215). No desktop/TUI setting edits lsp.servers. Unchanged by the feat/code-intel merge: symbol_lookup/find_references/find_callers are index- and SCIP-based (code-intel-agent-tools, scip-precise-navigation), not LSP, and coexist with these lsp_* tools.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/lsp.Manager.ClientForFile",
@@ -2168,6 +2203,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Unchanged by the feat/code-intel merge: symbol_lookup/find_references/find_callers are index- and SCIP-based (code-intel-agent-tools, scip-precise-navigation), not LSP, and coexist with these lsp_* tools."
         }
       ]
     },
@@ -2547,7 +2587,7 @@
         {
           "node": "preload:overkill.chat.pickPlan",
           "file": "desktop/src/preload.cjs",
-          "line": 82,
+          "line": 84,
           "note": "Build mode file picker"
         }
       ],
@@ -2556,6 +2596,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:82 -> 84"
         }
       ]
     },
@@ -2933,7 +2978,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:stop",
           "file": "desktop/src/main.cjs",
-          "line": 859,
+          "line": 863,
           "note": "desktop Stop response"
         },
         {
@@ -2954,6 +2999,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:859 -> 863"
         }
       ]
     },
@@ -2982,7 +3032,7 @@
         {
           "node": "ui:desktop#team-git-diff",
           "file": "desktop/src/index.html",
-          "line": 636,
+          "line": 639,
           "note": "diff box filled at team.js:2963"
         },
         {
@@ -2997,6 +3047,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:636 -> 639"
         }
       ]
     },

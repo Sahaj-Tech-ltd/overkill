@@ -627,48 +627,121 @@ function renderChain(res, target) {
 const chainText = ch => ch.map(s => s.id + (s.edge_kind_to_next ? (s.dir === '->' ? ` -${s.edge_kind_to_next}-> ` : ` <-${s.edge_kind_to_next}- `) : '')).join('');
 
 const KIND_RANK = { ui: 9, preload: 8, ipc: 7, jsfunc: 6, slash: 5, cli: 5, http: 5, rpc: 5, tool: 5, event: 4, cfg: 4, func: 1, method: 1, type: 1, field: 1, var: 1, const: 1, gopkg: 0, claim: 0 };
-function farthest(res, phaseOf = () => 0) {
+// Specificity (filled in after every feature's walks ran, see "4b. specificity"):
+// walkReach[n] = number of features whose entry walk settles node n. A node reached by
+// more than genericLimit features is shared runtime (the agent loop, a state refresh, a
+// shared client); a UI node above the limit is a generic UI end.
+let walkReach = null, genericLimit = Infinity;
+const isGenericNode = i => walkReach !== null && walkReach[i] > genericLimit;
+// pathSpecific(res): the settled states whose path from the start stays on feature-specific
+// nodes. Parents settle before children, so one pass over res.order is enough.
+function pathSpecific(res) {
+  const ok = new Set();
+  for (const s of res.order) { const p = res.parent.get(s); if (!isGenericNode(s >> 4) && (!p || ok.has(p[0]))) ok.add(s); }
+  return ok;
+}
+// a node's callers under the entry rule (also the rule of the config caller walk), sorted by id
+const callersOf = i => uniqSorted(inn[i].filter(ei => revOK(ei) && !isUnresolved(EF[ei])).map(ei => nodeIds[EF[ei]])).map(c => idx.get(c));
+// farthest state by (phase, kind rank, extra(s), depth, smaller id); only among `allowed` when given
+function farthest(res, phaseOf = () => 0, allowed = null, extra = () => 0) {
   let best = null, bestKey = null;
   for (const s of res.order) {
+    if (allowed && !allowed.has(s)) continue;
     const i = s >> 4;
-    const key = [phaseOf(s & 15), KIND_RANK[nk(i)] ?? 0, res.depth.get(s)];
-    if (!best || key[0] > bestKey[0] || (key[0] === bestKey[0] && (key[1] > bestKey[1] || (key[1] === bestKey[1] && (key[2] > bestKey[2] || (key[2] === bestKey[2] && cmp(nodeIds[i], nodeIds[best >> 4]) < 0)))))) { best = s; bestKey = key; }
+    const key = [phaseOf(s & 15), KIND_RANK[nk(i)] ?? 0, extra(s), res.depth.get(s)];
+    let better = !best;
+    for (let k = 0; !better && k < key.length; k++) { if (key[k] !== bestKey[k]) { better = key[k] > bestKey[k]; break; } if (k === key.length - 1) better = cmp(nodeIds[i], nodeIds[best >> 4]) < 0; }
+    if (better) { best = s; bestKey = key; }
   }
   return best;
 }
 let currentRoot = new Map(); // start node -> the seed id it came from (per feature)
 let currentExpected = new Set(); // ui_expected ids of the feature being searched
+// UI ends rank by specificity: ui_expected ends (0), specific UI ends (1), generic UI ends (2)
+const uiRank = s => (currentExpected.has(nodeIds[s >> 4]) ? 0 : isGenericNode(s >> 4) ? 2 : 1);
 function pickTargets(res, maxN = 3) {
   // res.order is settled order: (cost, node id) ascending
   const seenNode = new Set(); const uniq = [];
   for (const s of res.order) if (isUI(s >> 4) && res.depth.get(s) > 0 && !seenNode.has(s >> 4)) { seenNode.add(s >> 4); uniq.push(s); }
-  const isExp = s => (currentExpected.has(nodeIds[s >> 4]) ? 0 : 1);
-  // expected UI ends first (cheapest first); then the cheapest chain; then a
-  // chain from a seed not covered yet, then a surface not covered yet, then the rest
+  // expected UI ends first (cheapest first); then among specific UI ends, and after them
+  // among generic ones: the cheapest chain, then a chain from a seed not covered yet, then
+  // a surface not covered yet, then the rest
   const rootOf = s => { let cur = s; for (;;) { const p = res.parent.get(cur); if (!p) return currentRoot.get(cur >> 4) ?? nodeIds[cur >> 4]; cur = p[0]; } };
   const picked = []; const roots = new Set(); const surf = new Set();
   const take = s => { picked.push(s); roots.add(rootOf(s)); surf.add(surfaceOf(nodeIds[s >> 4])); };
-  for (const s of uniq) { if (picked.length >= maxN) break; if (isExp(s) === 0) take(s); }
-  for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s) && (!picked.length || !roots.has(rootOf(s)))) take(s); }
-  for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s) && !surf.has(surfaceOf(nodeIds[s >> 4]))) take(s); }
-  for (const s of uniq) { if (picked.length >= maxN) break; if (!picked.includes(s)) take(s); }
-  picked.sort((a, b) => isExp(a) - isExp(b) || res.dist.get(a) - res.dist.get(b) || cmp(nodeIds[a >> 4], nodeIds[b >> 4]) || a - b);
+  for (const s of uniq) { if (picked.length >= maxN) break; if (uiRank(s) === 0) take(s); }
+  for (const rank of [1, 2]) {
+    const list = uniq.filter(s => uiRank(s) === rank);
+    let first = !picked.length;
+    for (const s of list) { if (picked.length >= maxN) break; if (first || !roots.has(rootOf(s))) { take(s); first = false; } }
+    for (const s of list) { if (picked.length >= maxN) break; if (!picked.includes(s) && !surf.has(surfaceOf(nodeIds[s >> 4]))) take(s); }
+    for (const s of list) { if (picked.length >= maxN) break; if (!picked.includes(s)) take(s); }
+  }
+  picked.sort((a, b) => uiRank(a) - uiRank(b) || res.dist.get(a) - res.dist.get(b) || cmp(nodeIds[a >> 4], nodeIds[b >> 4]) || a - b);
   return picked;
 }
-function stopInfo(res, phaseOf, reasonFn) {
-  const s = farthest(res, phaseOf);
-  if (s === null || s === undefined) return { stopped_at: null, visited: 0, reason: 'no start node in the graph' };
-  const i = s >> 4;
-  const atLimit = res.depth.get(s) >= MAX_DEPTH;
-  const reason = atLimit ? `depth limit ${MAX_DEPTH} reached at ${nodeIds[i]}` : hub[i] && res.depth.get(s) > 0 ? `${nodeIds[i]} is a hub (see hubs); the search does not expand through it` : reasonFn(s);
-  return { stopped_at: { id: nodeIds[i], kind: nk(i), file: nodes[i].file, line: nodes[i].line }, depth: res.depth.get(s), visited: res.order.length, reason, path: chainText(renderChain(res, s)) };
+const BRIDGE_STOP = new Set(['rpc', 'cli', 'http', 'slash', 'ipc', 'preload']);
+// What lies past the stop state s: its subtree in the search tree (states first reached through s).
+function subtreeOf(res, s) {
+  const kids = new Map();
+  for (const t of res.order) { const p = res.parent.get(t); if (p) { if (!kids.has(p[0])) kids.set(p[0], []); kids.get(p[0]).push(t); } }
+  const sub = []; const stack = [...(kids.get(s) || [])];
+  while (stack.length) { const t = stack.pop(); sub.push(t); for (const c of kids.get(t) || []) stack.push(c); }
+  return sub.sort((a, b) => a - b);
 }
-const finish = (res, phase, reasonFn) => {
-  const targets = pickTargets(res);
-  return { chains: targets.map(t => ({ steps: renderChain(res, t), cost: res.dist.get(t) })), stop: targets.length ? null : stopInfo(res, phase, reasonFn) };
+// Where a search without a chain stopped. stopped_at is the node closest to a UI (phase,
+// then kind rank, then depth) along a path that stays on feature-specific nodes, so a climb
+// through shared runtime (a daemon start function, the agent loop, a shared client) does not
+// pick the stop; that climb's end is reported apart as generic_stop. category is one of:
+// "only via chat turn", "no frontend caller", "only Go callers", "only shared callers",
+// "no caller", "depth limit", "hub", or the phase reason of a config/output walk.
+function stopInfo(res, phaseOf, reasonFn) {
+  const whole = farthest(res, phaseOf);
+  if (whole === null || whole === undefined) return { stopped_at: null, visited: 0, category: 'no start node', reason: 'no start node in the graph' };
+  // in caller-walk states (entry, config writer/caller walk), prefer the frontier of the
+  // feature's own code: a node whose callers are all shared (2: the walk goes on only through
+  // shared runtime), then one with no caller at all (1), over one that still has a specific
+  // caller (0); forward phases of config/output walks keep the plain order
+  const frontier = t => {
+    if (reasonFn(t).category) return 0;
+    const cs = callersOf(t >> 4);
+    return !cs.length ? 1 : cs.every(isGenericNode) ? 2 : 0;
+  };
+  const sp = farthest(res, phaseOf, pathSpecific(res), frontier);
+  const s = sp === null || sp === undefined ? whole : sp;
+  const i = s >> 4, id = nodeIds[i], k = nk(i);
+  const why = reasonFn(s); // {category?, text}
+  // the stop's callers under the entry rule (also the rule of the config caller walk)
+  const callers = callersOf(i);
+  const sharedCallers = callers.filter(isGenericNode);
+  const beyond = subtreeOf(res, s);
+  const chatPast = k === 'tool' || callers.some(c => chatDispatch.has(c) || nk(c) === 'tool') || beyond.some(t => chatDispatch.has(t >> 4) || nk(t >> 4) === 'tool');
+  const tail = sharedCallers.length ? `; its callers are shared code (${nodeIds[sharedCallers[0]]}, in the entry walk of ${walkReach[sharedCallers[0]]} features${sharedCallers.length > 1 ? `, and ${sharedCallers.length - 1} more` : ''}), and climbing them reaches no UI either` : '';
+  let category, reason;
+  if (res.depth.get(s) >= MAX_DEPTH) { category = 'depth limit'; reason = `depth limit ${MAX_DEPTH} reached at ${id}`; }
+  else if (hub[i] && res.depth.get(s) > 0) { category = 'hub'; reason = `${id} is a hub (see hubs); the search does not expand through it`; }
+  else if (why.category) { category = why.category; reason = why.text; }
+  else if (chatPast) { category = 'only via chat turn'; reason = `${id} is reached only through an agent tool or chat dispatch: the model calls it during a chat turn, and no static caller reaches a UI${tail}`; }
+  else if (!callers.length) { category = BRIDGE_STOP.has(k) || k === 'jsfunc' ? 'no frontend caller' : 'no caller'; reason = category === 'no caller' && isCode(i) ? `nothing calls ${id}, so no rpc/http/cli/slash/ipc registration or UI reaches it` : why.text; }
+  else if (callers.every(c => nodeIds[c].startsWith('go:'))) { category = 'only Go callers'; reason = `${id} is called only from Go code (${nodeIds[callers[0]]}${callers.length > 1 ? ` and ${callers.length - 1} more` : ''})${tail || ', and climbing them reaches no UI'}`; }
+  else { category = 'only shared callers'; reason = `${why.text}${tail}`; }
+  const at = j => ({ id: nodeIds[j], kind: nk(j), file: nodes[j].file, line: nodes[j].line });
+  const r = { stopped_at: at(i), depth: res.depth.get(s), visited: res.order.length, category, reason, path: chainText(renderChain(res, s)) };
+  if (whole !== s) r.generic_stop = { ...at(whole >> 4), depth: res.depth.get(whole), path: chainText(renderChain(res, whole)) };
+  return r;
+}
+// a walk: the search result plus how to name its phases and why it stops; finished per feature
+// once the specificity counts exist
+const walk = (res, phaseOf, reasonFn) => ({ res, phaseOf, reasonFn });
+const finish = w => {
+  const targets = pickTargets(w.res);
+  return { chains: targets.map(t => ({ steps: renderChain(w.res, t), cost: w.res.dist.get(t) })), stop: targets.length ? null : stopInfo(w.res, w.phaseOf, w.reasonFn) };
 };
 
-// (a) entry chain: callers up to a ui node
+// (a) entry chain: callers up to a ui node. Direction rule: every hop goes from a node to
+// one of its callers (`<-` along ENTRY_REV), so a chain cannot climb into a shared node and
+// come back down into a sibling branch; the only `->` hop is a final component-render onto
+// the TUI component a function renders (weak link).
 function entryChains(starts) {
   const res = search(starts.map(i => i * 16), s => {
     const i = s >> 4, r = [];
@@ -681,18 +754,21 @@ function entryChains(starts) {
     }
     return r;
   });
-  return finish(res, () => 0, s => {
+  return walk(res, () => 0, s => {
     const i = s >> 4, id = nodeIds[i], k = nk(i);
-    if (k === 'tool') return `${id} is an agent tool: the model calls it at runtime, so no static caller reaches a UI`;
-    if (['rpc', 'cli', 'http', 'slash'].includes(k)) return `${id} has no caller in the desktop or TUI graph`;
-    if (k === 'preload' || k === 'ipc') return `${id} has no renderer caller bound to a UI element`;
-    if (k === 'jsfunc') return `no UI element binds to ${id} or any of its callers`;
-    if (k === 'cfg') return `${id} is not referenced by code that a UI reaches`;
-    return `no rpc/http/cli/slash/ipc registration reaches ${id}`;
+    if (k === 'tool') return { text: `${id} is an agent tool: the model calls it at runtime, so no static caller reaches a UI` };
+    if (['rpc', 'cli', 'http', 'slash'].includes(k)) return { text: `${id} has no caller in the desktop, TUI, web or IDE graph` };
+    if (k === 'preload' || k === 'ipc') return { text: `${id} has no renderer caller bound to a UI element` };
+    if (k === 'jsfunc') return { text: `no UI element binds to ${id} or any of its callers` };
+    if (k === 'cfg') return { text: `${id} is not referenced by code that a UI reaches` };
+    return { text: `no rpc/http/cli/slash/ipc registration reaches ${id}` };
   });
 }
 
 // (b) config chain. subs: 0..3 forward uses depth from seed; 4 cfg key; 5 caller walk (entry rules)
+// Direction rule: seed -(uses|registers|dispatch){0,3}-> field <-reads_cfg- cfg key
+// <-(writes_cfg|uses)- writer or Go code naming the key <-callers*- ui. Once the walk has
+// left the forward phase it only moves to callers.
 function configChains(starts, seedPkgs) {
   const initial = starts.map(i => (nk(i) === 'cfg' ? i * 16 + 4 : i * 16 + 0));
   const res = search(initial, s => {
@@ -715,26 +791,33 @@ function configChains(starts, seedPkgs) {
     }
     return r;
   });
-  return finish(res, sub => (sub <= 3 ? 0 : sub === 4 ? 1 : 2), s => {
+  return walk(res, sub => (sub <= 3 ? 0 : sub === 4 ? 1 : 2), s => {
     const i = s >> 4, sub = s & 15, id = nodeIds[i];
-    if (sub <= 3) return 'no config field (a Go field some cfg key reads_cfg) within 3 uses of the seed';
-    if (sub === 4) return `${id} has no frontend writer and no code a UI reaches references it`;
-    return `cfg reached, but no UI element reaches ${id} (writer/caller walk stopped)`;
+    if (sub <= 3) return { category: 'no config field', text: 'no config field (a Go field some cfg key reads_cfg) within 3 uses of the seed' };
+    if (sub === 4) return { category: 'no config writer', text: `${id} has no frontend writer and no code a UI reaches references it` };
+    return { text: `cfg reached, but no UI element reaches ${id} (writer/caller walk stopped)` };
   });
 }
 
 // (c) output chain. subs: 0..3 forward from seed; 6 event; 8..11 listener forward depth; 12 target ui
+// Direction rule: seed -(uses|registers|dispatch){0,3}-> code -emits-> event (-emits-> wire-name
+// event)* <-listens- listener -(uses|invokes){0,3}-> code -renders-> ui. The listener side
+// never emits again: a listener (or a helper it calls) that emits another event is not
+// relaying this one, so following it walks up into a shared listener and down into an
+// unrelated event's UI (event:hello <-listens- IdeBridge.onMessage -emits-> event:error
+// <-listens- team.js browser.onEvent).
 function outputChains(starts) {
   const initial = starts.map(i => (nk(i) === 'event' ? i * 16 + 6 : i * 16));
   const res = search(initial, s => {
     const i = s >> 4, sub = s & 15, r = [];
     if (sub <= 3 || (sub >= 8 && sub <= 11)) {
-      for (const ei of out[i]) if (EK[ei] === KC.emits && nk(ET[ei]) === 'event') r.push([ET[ei] * 16 + 6, ei, '->']);
+      if (sub <= 3) for (const ei of out[i]) if (EK[ei] === KC.emits && nk(ET[ei]) === 'event') r.push([ET[ei] * 16 + 6, ei, '->']);
       if (sub >= 8) for (const ei of out[i]) if (EK[ei] === KC.renders) r.push([ET[ei] * 16 + 12, ei, '->']);
       const lim = sub <= 3 ? 3 : 11;
       if (sub < lim) for (const ei of out[i]) {
         if (skipEdge(ei)) continue;
-        if (EK[ei] === KC.uses || EK[ei] === KC.registers || EK[ei] === KC.dispatch || (sub >= 8 && EK[ei] === KC.invokes)) {
+        const k = EK[ei];
+        if (sub <= 3 ? (k === KC.uses || k === KC.registers || k === KC.dispatch) : (k === KC.uses || k === KC.invokes)) {
           const t = ET[ei]; if (nk(t) === 'ui' || nk(t) === 'event') continue;
           r.push([t * 16 + sub + 1, ei, '->']);
         }
@@ -745,11 +828,11 @@ function outputChains(starts) {
     }
     return r;
   });
-  return finish(res, sub => (sub <= 3 ? 0 : sub === 6 ? 1 : sub >= 8 && sub <= 11 ? 2 : 3), s => {
+  return walk(res, sub => (sub <= 3 ? 0 : sub === 6 ? 1 : sub >= 8 && sub <= 11 ? 2 : 3), s => {
     const i = s >> 4, sub = s & 15, id = nodeIds[i];
-    if (sub <= 3) return 'no event emitted by the seed or code it calls within 3 hops';
-    if (sub === 6) return `${id} is emitted but has no listener`;
-    return `listener ${id} renders no UI element within 3 calls`;
+    if (sub <= 3) return { category: 'no event', text: 'no event emitted by the seed or code it calls within 3 hops' };
+    if (sub === 6) return { category: 'no listener', text: `${id} is emitted but has no listener` };
+    return { category: 'listener renders nothing', text: `listener ${id} renders no UI element within 3 calls` };
   });
 }
 
@@ -787,6 +870,65 @@ const prep = features.map(f => {
 });
 
 const CHAIN_TYPES = ['entry', 'config', 'output'];
+// Every feature's walks run first, also under --only: the specificity counts below need
+// every feature's entry walk, so a feature's entry is the same as in a full build.
+const walks = features.map((f, fi) => {
+  const p = prep[fi];
+  if (!p.starts.length) return null;
+  const seedPkgs = new Set();
+  for (const i of p.startIdx) {
+    const q = pkgOf(nodeIds[i]); if (q) seedPkgs.add(q);
+    if (!nodeIds[i].startsWith('go:') && !nodeIds[i].startsWith('gopkg:')) for (const x of neighbours(i, 'out', ['registers'])) { const r = pkgOf(nodeIds[x.n]); if (r) seedPkgs.add(r); }
+  }
+  return { entry: entryChains(p.starts), config: configChains(p.starts, seedPkgs), output: outputChains(p.starts) };
+});
+
+// ---------------------------------------------------------------- 4b. specificity
+// walkReach[n]: how many features' entry walks settle node n (UI ends included). A node
+// above GENERIC_SHARE of all features is generic: the entry walk climbs from feature code
+// into shared runtime (Agent.Run behind rpc:agent.send, renderer.js#applyState, a daemon
+// start function) and from there reaches every UI that touches it. A chain that ends at a
+// generic UI node that is not in ui_expected is labelled generic, and the ?? stop is the
+// last node before the walk enters generic nodes. GENERIC_SHARE is read off the
+// distribution of walkReach over UI nodes (rules.ui_reach_distribution in chains.json; README,
+// "Specificity"): UI nodes reached by up to 19 features (7.0% of 273: the automation, memory
+// and team tabs of one product area) are followed by nothing until 24 features (8.8%: the
+// exclusives panel, then settings, emergency stop, chat). 8% (limit 21) sits in that gap.
+const GENERIC_SHARE = 0.08;
+walkReach = new Int32Array(N);
+{
+  const seen = new Int32Array(N).fill(-1);
+  walks.forEach((w, fi) => { if (w) for (const s of w.entry.res.order) { const i = s >> 4; if (seen[i] !== fi) { seen[i] = fi; walkReach[i]++; } } });
+}
+genericLimit = Math.floor(features.length * GENERIC_SHARE);
+const genericUI = [];
+for (let i = 0; i < N; i++) if (isUI(i) && walkReach[i] > genericLimit) genericUI.push(i);
+genericUI.sort((a, b) => walkReach[b] - walkReach[a] || a - b);
+// [features reaching it, number of UI nodes], most reached first: the distribution GENERIC_SHARE is read from
+const uiReachDistribution = (() => { const m = new Map(); for (let i = 0; i < N; i++) if (isUI(i) && walkReach[i] > 0) m.set(walkReach[i], (m.get(walkReach[i]) || 0) + 1); return [...m].sort((a, b) => b[0] - a[0]); })();
+// the first node of a chain (from the seed) that is generic: where it enters shared runtime
+const sharedEntry = ch => { for (const st of ch) if (isGenericNode(idx.get(st.id))) return st.id; return ch[ch.length - 1].id; };
+// Key accessors: Go code that names more than one cfg key (Config.credentialFields lists every
+// credential, pluginHostBridge.ConfigValue serves whichever key a plugin asks for, the
+// exclusives catalogue). The config walk may step from a key to Go code that names it; through
+// an accessor that step lands on code that serves every key it names, so what calls the
+// accessor says nothing about this key, and the chain is labelled generic.
+const cfgNamed = new Int32Array(N);
+for (let i = 0; i < N; i++) if (nodeIds[i].startsWith('go:')) { const ks = new Set(); for (const ei of out[i]) if (EK[ei] === KC.uses && nk(ET[ei]) === 'cfg') ks.add(ET[ei]); cfgNamed[i] = ks.size; }
+const keyAccessorStep = ch => { for (let k = 0; k + 1 < ch.length; k++) if (ch[k].kind === 'cfg' && ch[k].dir === '<-' && ch[k].edge_kind_to_next === 'uses' && cfgNamed[idx.get(ch[k + 1].id)] > 1) return k; return -1; };
+
+// Direction rules, checked on every chain written (a violation is listed in
+// summary.rule_violations; there should be none). Hop tokens: "<kind" when the edge points
+// back toward the seed (a caller step), ">kind" when it points toward the UI.
+const CALLER = '<(uses|dispatch|registers|handles|invokes|binds|matches) ';
+const SHAPES = {
+  entry: new RegExp(`^(${CALLER})*(>renders )?$`),
+  config: new RegExp(`^((>(uses|registers|dispatch) ){0,3}<reads_cfg )?<(writes_cfg|uses) (${CALLER})*$`),
+  output: new RegExp('^((>(uses|registers|dispatch) ){0,3}>emits )?(>emits )*<listens (>(uses|invokes) ){0,3}>renders $'),
+};
+const hopSig = ch => ch.slice(0, -1).map(st => (st.dir === '<-' ? '<' : '>') + st.edge_kind_to_next + ' ').join('');
+const ruleViolations = [];
+
 const chainOut = [];
 const chainTypeCounts = { entry: 0, config: 0, output: 0 };
 features.forEach((f, fi) => {
@@ -815,12 +957,7 @@ features.forEach((f, fi) => {
   }
   currentRoot = p.root;
   currentExpected = new Set(f.ui_expected);
-  const seedPkgs = new Set();
-  for (const i of p.startIdx) {
-    const q = pkgOf(nodeIds[i]); if (q) seedPkgs.add(q);
-    if (!nodeIds[i].startsWith('go:') && !nodeIds[i].startsWith('gopkg:')) for (const x of neighbours(i, 'out', ['registers'])) { const r = pkgOf(nodeIds[x.n]); if (r) seedPkgs.add(r); }
-  }
-  const results = { entry: entryChains(p.starts), config: configChains(p.starts, seedPkgs), output: outputChains(p.starts) };
+  const results = Object.fromEntries(CHAIN_TYPES.map(t => [t, finish(walks[fi][t])]));
   const chains = {}; const tried = {}; const all = [];
   for (const name of CHAIN_TYPES) {
     const r = results[name];
@@ -844,6 +981,26 @@ features.forEach((f, fi) => {
         if (c.event_join === 'name-only') weak.push('event joined by name only (the name may belong to another protocol)');
       }
       if (weak.length) c.weak_links = uniqSorted(weak);
+      // generic UI end: many features' entry walks reach it, so the chain shows only that the
+      // code runs somewhere behind it (ui_expected ends are never generic)
+      const ui_i = idx.get(ui), acc = name === 'config' ? keyAccessorStep(ch) : -1;
+      if (!c.ends_expected && isGenericNode(ui_i)) {
+        const through = sharedEntry(ch), ti = idx.get(through);
+        c.generic = { ui_reach: walkReach[ui_i], through, through_reach: walkReach[ti],
+          reason: `${ui} is in the entry walk of ${walkReach[ui_i]} of ${features.length} features (generic above ${genericLimit}); this chain reaches it only through shared ${through} (in the entry walk of ${walkReach[ti]} features)` };
+      } else if (!c.ends_expected && acc >= 0) {
+        const through = ch[acc + 1].id, ti = idx.get(through);
+        c.generic = { ui_reach: walkReach[ui_i], through, through_reach: walkReach[ti], key_accessor: true,
+          reason: `this chain reaches ${ui} only through ${through}, Go code that names ${cfgNamed[ti]} config keys (a key accessor, not a writer of ${ch[acc].id})` };
+      } else if (!c.ends_expected && ch.slice(0, -1).some(st => isGenericNode(idx.get(st.id)))) {
+        // a specific UI end reached from or through a generic node: a config/output chain that
+        // starts in or goes down into shared runtime (Agent.Run -> runAdmitted -> emitRecovery
+        // -emits-> error) before reaching a UI that only a few features reach
+        const through = ch.slice(0, -1).find(st => isGenericNode(idx.get(st.id))).id, ti = idx.get(through);
+        c.generic = { ui_reach: walkReach[ui_i], through, through_reach: walkReach[ti],
+          reason: `this chain reaches ${ui} only through shared ${through} (in the entry walk of ${walkReach[ti]} of ${features.length} features, generic above ${genericLimit})` };
+      }
+      if (!SHAPES[name].test(hopSig(ch))) ruleViolations.push(`${f.id} ${name}[${ci}]: ${hopSig(ch).trim()}`);
       all.push({ c, type: name, ci, typeRank: CHAIN_TYPES.indexOf(name) });
       return c;
     });
@@ -851,10 +1008,12 @@ features.forEach((f, fi) => {
   }
   // best chain: fewest weak links first, then cheapest, then entry < config < output, then ui id
   const best = l => l.slice().sort((a, b) => (a.c.weak_links || []).length - (b.c.weak_links || []).length || a.c.cost - b.c.cost || a.typeRank - b.typeRank || cmp(a.c.ui, b.c.ui) || a.ci - b.ci)[0];
-  const exp = all.filter(x => x.c.ends_expected), plain = all.filter(x => !x.c.via_chat), chat = all.filter(x => x.c.via_chat);
+  const exp = all.filter(x => x.c.ends_expected), plain = all.filter(x => !x.c.via_chat && !x.c.generic),
+    gen = all.filter(x => !x.c.via_chat && x.c.generic), chat = all.filter(x => x.c.via_chat);
   let pick = null;
   if (exp.length) { entry.ui_status = 'confirmed'; pick = best(exp); }
   else if (plain.length) { entry.ui_status = 'derived'; pick = best(plain); }
+  else if (gen.length) { entry.ui_status = 'generic'; pick = best(gen); entry.generic_reason = pick.c.generic.reason; }
   else if (chat.length) { entry.ui_status = 'via_chat'; pick = best(chat); }
   else entry.ui_status = hasExp ? 'claimed_only' : '??';
   const derived = uniqSorted(all.map(x => x.c.ui));
@@ -872,28 +1031,43 @@ features.forEach((f, fi) => {
   entry.surfaces_reached = derived.length ? uniqSorted(derived.map(surfaceOf)) : undefined;
   entry.chains = Object.keys(chains).length ? chains : undefined;
   entry.tried = Object.keys(tried).length ? tried : undefined;
+  // a feature without any chain: the search whose stop is closest to a UI (kind rank of the
+  // stop node, then entry < config < output, then depth) names where the feature stops
+  if (!all.length) {
+    const key = t => { const tr = tried[t]; return [KIND_RANK[tr.stopped_at ? tr.stopped_at.kind : ''] ?? 0, 2 - CHAIN_TYPES.indexOf(t), tr.depth || 0]; };
+    entry.stop_type = CHAIN_TYPES.filter(t => tried[t]).sort((a, b) => { const x = key(a), y = key(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; })[0];
+  }
   chainOut.push(entry);
 });
-const UI_STATUSES = ['confirmed', 'derived', 'via_chat', 'claimed_only', '??'];
+const UI_STATUSES = ['confirmed', 'derived', 'generic', 'via_chat', 'claimed_only', '??'];
+ruleViolations.sort(cmp);
+for (const v of ruleViolations) log(`build: chain breaks its direction rule: ${v}`);
 const statusCounts = Object.fromEntries(UI_STATUSES.map(s => [s, chainOut.filter(x => x.ui_status === s).length]));
 const chainsDoc = {
-  about: 'Per feature: up to 3 cheapest chains from its seeds to ui:* nodes, per chain type (entry: callers up to a UI; config: seed -> Go field <- cfg key <- frontend writer <- UI; output: seed -> event <- listener -> UI). Steps run seed -> UI; dir "->" means the edge points toward the UI end, "<-" means it points back toward the seed. ui_status: confirmed (a chain ends at a ui_expected id), derived (a chain reaches some other UI), via_chat (only chains through agent tool dispatch), claimed_only (ui_expected given, no chain; ui is "??claimed"), ?? (nothing). "tried" says where each chain type without a chain stopped.',
+  about: 'Per feature: up to 3 cheapest chains from its seeds to ui:* nodes, per chain type (entry: callers up to a UI; config: seed -> Go field <- cfg key <- frontend writer <- UI; output: seed -> event <- listener -> UI). Steps run seed -> UI; dir "->" means the edge points toward the UI end, "<-" means it points back toward the seed. ui_status: confirmed (a chain ends at a ui_expected id), derived (a non-chat chain reaches some other, specific UI), generic (non-chat chains reach only generic UI ends: UI nodes in the entry walk of more than rules.generic_limit features, reached through shared runtime such as the chat send path or a state refresh), via_chat (only chains through agent tool dispatch), claimed_only (ui_expected given, no chain; ui is "??claimed"), ?? (nothing). "tried" says where each chain type without a chain stopped.',
   rules: {
     max_depth: MAX_DEPTH,
     search: `Dijkstra over (node, phase) states; entering node X costs ${COST_UNIT} * (1 + log2(1 + deg(X))) rounded to an integer, deg = X's edges of every kind except contains/implements; ties by node id`,
     hubs: `go/js symbols with >= ${hubThreshold} distinct uses-callers (the ${HUB_PERCENTILE * 100}th percentile over symbols with a caller, min ${HUB_MIN}), except abstract interface methods and entry points (registered by a bridge node, ipc handler, UI-bound); never expanded unless a start node`,
     hub_threshold: hubThreshold,
-    target_choice: 'per chain type: ui_expected ends first, then cheapest, then new seed, then new surface; best chain = among expected ends, else non-chat chains, else chat chains: fewest weak links first, then cheapest, then entry < config < output, then ui id',
+    target_choice: 'per chain type: ui_expected ends first, then specific UI ends, then generic UI ends; within each: cheapest, then new seed, then new surface; best chain = among expected ends, else non-chat chains to specific UI ends, else non-chat chains to generic UI ends, else chat chains: fewest weak links first, then cheapest, then entry < config < output, then ui id',
+    generic_share: GENERIC_SHARE,
+    generic_limit: genericLimit,
+    ui_reach_distribution: uiReachDistribution,
+    generic: `a node is generic when the entry walks of more than ${genericLimit} features (${GENERIC_SHARE * 100}% of ${features.length}) settle it; a chain ending at a generic UI node not in ui_expected is labelled generic; a search without a chain stops at the last node of a path that stays on non-generic nodes (stopped_at), and the generic climb past it is generic_stop`,
+    direction: { entry: SHAPES.entry.source, config: SHAPES.config.source, output: SHAPES.output.source, tokens: '"<kind " = edge points back toward the seed (caller step), ">kind " = edge points toward the UI' },
     chat_dispatch: chatDispatchIds,
     entry_reverse_kinds: ['binds', 'dispatch', 'handles', 'invokes', 'matches', 'registers', 'uses'],
     config_forward: 'uses/registers/dispatch, depth <= 3, expanding only inside the seed packages (fields of any package may be entered)',
-    output_forward: 'uses/registers/dispatch depth <= 3 to an emits edge; listener side uses/invokes depth <= 3 to a renders edge',
+    output_forward: 'uses/registers/dispatch depth <= 3 to an emits edge, optional wire-name emits, then a listener; listener side uses/invokes depth <= 3 to a renders edge, never another emits',
     skip: 'js:?unresolved placeholder nodes are never traversed; gopkg seeds expand to every declaration in the package; ui seeds become ui_expected',
   },
   summary: {
     features: chainOut.length, features_total: features.length, only: onlySet ? [...onlySet].sort(cmp) : undefined,
     ui_status: statusCounts,
-    with_ui: statusCounts.confirmed + statusCounts.derived + statusCounts.via_chat,
+    with_ui: statusCounts.confirmed + statusCounts.derived + statusCounts.generic + statusCounts.via_chat,
+    generic_ui_nodes: genericUI.length,
+    rule_violations: ruleViolations,
     flagged_unmapped: statusCounts.claimed_only + statusCounts['??'],
     ui_evidence: countBy(chainOut, x => x.ui_evidence), ui_quality: countBy(chainOut.filter(x => x.ui_quality), x => x.ui_quality),
     features_with_chain_type: chainTypeCounts, features_with_missing_seeds: chainOut.filter(x => x.seeds_missing).length,
@@ -903,6 +1077,7 @@ const chainsDoc = {
     input_errors: inputErrors, input_warnings: inputWarnings,
   },
   hubs: hubIds,
+  generic_ui: genericUI.map(i => ({ id: nodeIds[i], features: walkReach[i] })),
   features: chainOut,
 };
 const chainsBytes = writeJSON(path.join(OUT, 'chains.json'), chainsDoc, ['features']);

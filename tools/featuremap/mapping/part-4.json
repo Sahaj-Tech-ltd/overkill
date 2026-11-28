@@ -174,7 +174,7 @@
         {
           "node": "preload:overkillTeam.acpStart",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop spawns `overkill acp serve` (desktop/src/team-extras.cjs:162-170)"
         }
       ],
@@ -183,6 +183,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96"
         }
       ]
     },
@@ -245,7 +250,7 @@
         {
           "node": "js:desktop/src/team.js#autoCall",
           "file": "desktop/src/team.js",
-          "line": 3350,
+          "line": 3351,
           "note": "Automation > Alarms tab calls alarm_set / alarm_list / alarm_cancel through the overkill-tools pool"
         }
       ],
@@ -254,6 +259,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3350 -> 3351"
         }
       ]
     },
@@ -574,7 +584,7 @@
         {
           "node": "js:desktop/src/team.js#memCall",
           "file": "desktop/src/team.js",
-          "line": 3230,
+          "line": 3231,
           "note": "desktop Notes tab calls segment_list / segment_load / segment_delete"
         }
       ],
@@ -593,6 +603,11 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed checker note: ToolsPool session desktop (main.cjs:344) -> tools-mcp session mcp-desktop (tools_mcp_cmd.go:86), store per session dir (runtime_setup.go:308)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3230 -> 3231"
         }
       ]
     },
@@ -1359,7 +1374,7 @@
         {
           "node": "preload:overkill.daemon.start",
           "file": "desktop/src/preload.cjs",
-          "line": 73,
+          "line": 75,
           "note": "desktop Automation > Setup starts `overkill daemon start` as a child (desktop/src/daemon.cjs:14-25)"
         }
       ],
@@ -1368,6 +1383,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:73 -> 75"
         }
       ]
     },
@@ -1409,7 +1429,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:send",
           "file": "desktop/src/main.cjs",
-          "line": 799,
+          "line": 803,
           "note": "awaits admission, emits admitted"
         },
         {
@@ -1434,6 +1454,11 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed checker citation: handleStream server.go:718, 409 at 759-762; handleSSE 643, 656-659"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:799 -> 803"
         }
       ]
     },
@@ -1541,7 +1566,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:send",
           "file": "desktop/src/main.cjs",
-          "line": 799,
+          "line": 803,
           "note": "opens /stream on the bundled Go backend"
         },
         {
@@ -1572,6 +1597,11 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed checker line swap: stop renderer.js:148, chat-mode :184, workspace :140"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:799 -> 803"
         }
       ]
     },
@@ -1679,7 +1709,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:settings",
           "file": "desktop/src/main.cjs",
-          "line": 743,
+          "line": 747,
           "note": "save + backend restart"
         },
         {
@@ -1700,6 +1730,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:743 -> 747"
         }
       ]
     },
@@ -1852,7 +1887,7 @@
         {
           "node": "preload:overkill.cli.toggleExtension",
           "file": "desktop/src/preload.cjs",
-          "line": 68,
+          "line": 69,
           "note": "desktop Installed tab checkbox"
         }
       ],
@@ -1861,6 +1896,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:68 -> 69"
         }
       ]
     },
@@ -2179,7 +2219,7 @@
         "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.modulesUpdateCmd"
       ],
       "ui_expected": [
-        "ui:desktop#dyn:team.js:EXT_TABS[updates].render/button:Check modules"
+        "ui:desktop#dyn:team.js:EXT_TABS[updates].render/busyButton:Check modules"
       ],
       "implementation": "partial",
       "claim_check": "partial",
@@ -2206,7 +2246,7 @@
         {
           "node": "preload:overkill.cli.modulesCheck",
           "file": "desktop/src/preload.cjs",
-          "line": 68,
+          "line": 69,
           "note": "desktop Check modules button (team.js:3624)"
         }
       ],
@@ -2225,6 +2265,16 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed checker: partial/partial; Check modules is a busyButton (team.js:3624) with no ui node and EXT_TABS[updates].render is reached only through the unresolved tab.render call in showExtTab (team.js:3634), so claimed_only"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:68 -> 69"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "ui_expected: .../button:Check modules (not in the graph) -> .../busyButton:Check modules (team.js:3625)"
         }
       ]
     },
@@ -2250,7 +2300,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "`overkill tools-mcp` serves Overkill's session tools over stdio MCP (internal/toolsmcp/server.go) as session 'mcp-<name>' (cmd/overkill/tools_mcp_cmd.go:86); AgentHub.toolsServer adds it to Claude Code / Codex sessions when overkillTools is on (desktop/src/agent-hub.cjs:1069-1073), but not to sessions started on a remote runtime (agent-hub.cjs:1227 `runtime ? null : toolsServer`). An account's Start button (team.js:347-348 -> startSession -> hub.start) gets it; the Runtimes dialog's Start (team.js:3820, always passes runtime) does not. The desktop panels call a whitelisted subset through ToolsPool as 'desktop' (desktop/src/main.cjs:344-351), and Extensions > Agent tools lists the catalog (team.js:3610-3613).",
+      "claim_note": "`overkill tools-mcp` serves Overkill's session tools over stdio MCP (internal/toolsmcp/server.go) as session 'mcp-<name>' (cmd/overkill/tools_mcp_cmd.go:86); AgentHub.toolsServer adds it to Claude Code / Codex sessions when overkillTools is on (desktop/src/agent-hub.cjs:1069-1073), but not to sessions started on a remote runtime (agent-hub.cjs:1227 `runtime ? null : toolsServer`). An account's Start button (team.js:347-348 -> startSession -> hub.start) gets it; the Runtimes dialog's Start (team.js:3820, always passes runtime) does not. The desktop panels call a whitelisted subset through ToolsPool as 'desktop' (desktop/src/main.cjs:344-351), and Extensions > Agent tools lists the catalog (team.js:3610-3613). Since the two merges, tools-mcp also serves the eight code/docs/feature tools (internal/tools/factory.go:168) and the five git insight tools (factory.go:354-358); none is in toolsMCPSkip (cmd/overkill/tools_mcp_cmd.go:25-28).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runToolsMCP",
@@ -2292,6 +2342,11 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed checker: Runtimes Start passes runtime (team.js:3820) and startSession sets tools=null for runtime sessions (agent-hub.cjs:1227); account Start (team.js:347-348) is the real path"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the two merges, tools-mcp also serves the eight code/docs/feature tools (internal/tools/factory.go:168) and the five git insight tools (factory.go:354-358); none is in toolsMCPSkip (cmd/overkill/tools_mcp_cmd.go:25-28)."
         }
       ]
     },
@@ -2341,7 +2396,7 @@
         {
           "node": "preload:overkill.cli.pluginInstall",
           "file": "desktop/src/preload.cjs",
-          "line": 68,
+          "line": 69,
           "note": "desktop Plugins tab install form"
         }
       ],
@@ -2350,6 +2405,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:68 -> 69"
         }
       ]
     },
@@ -2372,11 +2432,11 @@
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleFeatures"
       ],
       "ui_expected": [
-        "ui:desktop#dyn:team.js:EXT_TABS[settings].render/box2"
+        "ui:desktop#flag-*"
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "features.toml flags support a rollout percentage bucketed by subject (internal/features/flags.go:154-161); on the API path a flag's 'prompt' tag text is appended to the system prompt when enabled for the session (internal/api/fun_rpc.go:311-327, installed via SetPersonalityProvider at fun_rpc.go:396), and builtin flags gate speculation and the impossible probe (cmd/overkill/agent_wiring.go:115, behavior_ticker.go:174). The cited 'inert' note is out of date; Agent.featureManager itself is never read (internal/agent/agent.go:394).",
+      "claim_note": "features.toml flags support a rollout percentage bucketed by subject (internal/features/flags.go:154-161); on the API path a flag's 'prompt' tag text is appended to the system prompt when enabled for the session (internal/api/fun_rpc.go:311-327, installed via SetPersonalityProvider at fun_rpc.go:396), and builtin flags gate speculation and the impossible probe (cmd/overkill/agent_wiring.go:115, behavior_ticker.go:174). The cited 'inert' note is out of date; Agent.featureManager itself is never read (internal/agent/agent.go:394). Since the feat/code-intel merge, a third builtin flag, blast_radius (internal/features/builtin.go:26,34), gates the code-intel hooks, described in main.cjs FEATURE_INFO (desktop/src/main.cjs:377), but the Backend settings flag list comes from team-extras.cjs readFeatures (desktop/src/team-extras.cjs:55), which does not list it.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.promptFlagSections",
@@ -2399,7 +2459,7 @@
         {
           "node": "preload:overkillTeam.setFeature",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop toggles write features.toml"
         }
       ],
@@ -2408,6 +2468,21 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/code-intel merge, a third builtin flag, blast_radius (internal/features/builtin.go:26,34), gates the code-intel hooks, described in main.cjs FEATURE_INFO (desktop/src/main.cjs:377), but the Backend settings flag list comes from team-extras.cjs readFeatures (desktop/src/team-extras.cjs:55), which does not list it."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "ui_expected: ui:desktop#dyn:team.js:EXT_TABS[settings].render/box2 (not in the graph) -> ui:desktop#flag-*, the per-flag checkbox (team.js:3546, bound at :3547)"
         }
       ]
     },
@@ -2460,7 +2535,7 @@
         {
           "node": "preload:overkillTeam.routineAdd",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop Routines tab shells out to `overkill routine add` (team-extras.cjs:248)"
         }
       ],
@@ -2474,6 +2549,11 @@
           "round": "recheck",
           "by": "reviewer-1",
           "change": "confirmed mapper: HandleEvent cooldown routines.go:94-125, forwarder agent_wiring.go:62-82 -> routine.fire (routine_forwarder.go:39-51)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96"
         }
       ]
     },
@@ -2650,7 +2730,7 @@
         {
           "node": "preload:overkillTeam.share",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop share form"
         }
       ],
@@ -2659,6 +2739,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96"
         }
       ]
     },
@@ -3005,7 +3090,7 @@
         {
           "node": "preload:overkillTeam.procedureAction",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop Procedures tab approve/pause/resume/cancel buttons"
         }
       ],
@@ -3014,6 +3099,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96"
         }
       ]
     },
@@ -3130,7 +3220,7 @@
         {
           "node": "js:desktop/src/team.js#memCall",
           "file": "desktop/src/team.js",
-          "line": 3213,
+          "line": 3214,
           "note": "Memory > Standing orders tab calls the standing_order_* tools"
         }
       ],
@@ -3139,6 +3229,11 @@
           "round": "map",
           "by": "mapper-4",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3213 -> 3214"
         }
       ]
     },

@@ -2,6 +2,1417 @@
   "about": "Completeness-critic round. features: capabilities owned by no catalog feature (each claim cites the source line it rests on). dead_code: code no feature reaches that has no production caller in the graph AND no non-test caller by ripgrep (only build.mjs reads `features`; the other keys are notes for the next round). existing_feature_gaps: unreached bridge nodes / orphan code that belongs to an existing feature whose part-*.json seeds miss it (not new features; for the owning slice to pick up). site_claim_ties: website claims (site:* nodes have no edges) that no feature source cites, with the feature that implements them.",
   "features": [
     {
+      "id": "blast-radius-hooks",
+      "name": "Blast-radius hooks for Claude Code plans and edits",
+      "category": "context",
+      "tier": "core",
+      "claim": "With the blast_radius flag (features.toml or OVERKILL_BLAST_RADIUS=1), overkill hook adds the call sites of symbols a plan names before ExitPlanMode and, after edits, references to changed or removed definitions in files the session has not edited; overkill search blast gives the same answers on demand.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 124,
+          "quote": "Or set `OVERKILL_BLAST_RADIUS=1`."
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 126,
+          "quote": "**Before a plan** (PreToolUse on `ExitPlanMode`)"
+        },
+        {
+          "file": "cmd/overkill/codeintel_hook.go",
+          "line": 57,
+          "quote": "blastHookContext returns extra context for a Claude Code hook event"
+        },
+        {
+          "file": "internal/features/builtin.go",
+          "line": 23,
+          "quote": "FlagBlastRadius makes `overkill hook` list the call sites of symbols a"
+        },
+        {
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 313,
+          "quote": "const HOOK_PRE_TOOLS = 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|ExitPlanMode';"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 117,
+          "quote": "In the desktop, that's the team view's feature flags."
+        }
+      ],
+      "seeds": [
+        "cli:overkill index hook",
+        "cli:overkill search blast",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexHookCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.searchBlastCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastHookContext",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastRadiusEnabled",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastState.addEdited",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastState.save",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastStatePath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.PlanBlastRadius",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.EditBlastRadius",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.blastFor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.FormatBlast",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/features.FlagBlastRadius",
+        "js:desktop/src/main.cjs#readFeatures"
+      ],
+      "ui_expected": [
+        "ui:desktop#flag-*"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "hookPreTool and hookPostTool call blastHookContext (cmd/overkill/hook.go:170,307), which returns \"\" unless blastRadiusEnabled reads the flag from the env or features.toml (codeintel_hook.go:39-53); it reads an existing index only (PlanBlastRadius / EditBlastRadius, internal/codeintel/blast.go:31,131). The desktop adds ExitPlanMode to the Claude Code PreToolUse matcher (agent-hub.cjs:313, written at :1588) and adds blast_radius to FEATURE_INFO in main.cjs readFeatures (main.cjs:377,385-386), which is seeded. But that list is served only on desktop:cli:features (preload overkill.cli.features), which no renderer calls: the Backend settings flag checkboxes (team.js:3544-3546) come from desktop:teamx:features, i.e. team-extras.cjs readFeatures, whose FEATURE_INFO still names only speculation and impossible_probe (team-extras.cjs:55,63). So, contrary to docs/code-intelligence.md:117 and codeintel_hook.go:27, the desktop shows no blast_radius checkbox until features.toml already has a [blast_radius] section; the hooks themselves work from features.toml or the env var. `overkill hook` itself is reached only through a launches edge from AgentHub.runHook (agent-hub.cjs:1570), which chains do not follow. Codex and the native agent get no automatic hook (docs/code-intelligence.md:236-237). Two more limits. (1) The desktop writes the Claude Code hook settings, and runs `overkill hook` itself, only while safety hooks are on (agent-hub.cjs:1564,1580). (2) \"Never build one\" holds only for a missing index: blastHookContext refuses when Shard(ctx, cwd, false) fails (codeintel_hook.go:68), but PlanBlastRadius then calls e.Shard(ctx, workspace, true) (internal/codeintel/blast.go:38), which in a fresh hook process runs the staleness check and an incremental reindex of a stale index (engine.go:377-386), contrary to codeintel_hook.go:35 and docs/code-intelligence.md:129. The hook has an 8 s budget (cmd/overkill/hook.go:31,101,131). Measured here with this repository indexed (92 MB scip.gob): with OVERKILL_BLAST_RADIUS=1, a pre-tool ExitPlanMode payload with a one-sentence plan printed \"pre-tool gave up after 8s\" in 3 of 3 runs, a plan holding only `LLMRewriter.Rewrite` returned its 15 call sites in 8.0 s, and a post-tool Edit of a .go file (verifier plus blast) also gave up; `overkill search blast LLMRewriter.Rewrite` answers in about 5 s.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.blastHookContext",
+          "file": "cmd/overkill/codeintel_hook.go",
+          "line": 59,
+          "note": "flag-gated, read-only hook context"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPreTool",
+          "file": "cmd/overkill/hook.go",
+          "line": 170,
+          "note": "pre-tool hook appends blast context"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.PlanBlastRadius",
+          "file": "internal/codeintel/blast.go",
+          "line": 31,
+          "note": "symbols a plan names and their callers"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.EditBlastRadius",
+          "file": "internal/codeintel/blast.go",
+          "line": 131,
+          "note": "changed definitions and unedited references"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#readFeatures",
+          "file": "desktop/src/main.cjs",
+          "line": 377,
+          "note": "blast_radius listed with a description in the flags panel"
+        },
+        {
+          "node": "js:desktop/src/team-extras.cjs#readFeatures",
+          "file": "desktop/src/team-extras.cjs",
+          "line": 55,
+          "note": "the flag list the desktop shows lacks blast_radius"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.PlanBlastRadius",
+          "file": "internal/codeintel/blast.go",
+          "line": 38,
+          "note": "Shard(build=true): stale check and incremental reindex inside the hook"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runHook",
+          "file": "cmd/overkill/hook.go",
+          "line": 101,
+          "note": "8 s hook budget; the pre-plan blast lookup exceeds it on this repository"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: blast_radius flag, hook context, overkill index hook and search blast"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: hooks depend on safety hooks being on; PlanBlastRadius can reindex a stale index inside the hook (blast.go:38); measured 8 s hook timeouts on this repository"
+        }
+      ]
+    },
+    {
+      "id": "code-index-watch",
+      "name": "Background code index watcher",
+      "category": "context",
+      "tier": "core",
+      "claim": "overkill index watch [--all] watches repositories with fsnotify and reindexes incrementally a moment after files change or a branch moves, with a periodic staleness poll.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 24,
+          "quote": "watches the repositories with fsnotify and reindexes a moment after changes"
+        },
+        {
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 274,
+          "quote": "Keep indexes current in the background (incremental reindex on change)"
+        }
+      ],
+      "seeds": [
+        "cli:overkill index watch",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexWatchCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Watch"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Engine.Watch (internal/codeintel/watch.go:25) runs until cancelled and reindexes changed repositories; only the CLI command starts it (codeintel_cmd.go:272-280). No desktop, TUI or daemon code starts the watcher, so it has no UI.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Watch",
+          "file": "internal/codeintel/watch.go",
+          "line": 25,
+          "note": "fsnotify watch loop"
+        },
+        {
+          "node": "cli:overkill index watch",
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 272,
+          "note": "the only entry point"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: index watch job (CLI only)"
+        }
+      ]
+    },
+    {
+      "id": "code-intel-agent-tools",
+      "name": "Code search and navigation agent tools",
+      "category": "tools",
+      "tier": "core",
+      "claim": "code_search, symbol_lookup, find_references, find_callers and read_file_slice are read-only tools in every workspace registry, so the native agent and Claude Code / Codex sessions (through tools-mcp) search and navigate the index instead of grep loops.",
+      "sources": [
+        {
+          "file": "internal/tools/codeintel.go",
+          "line": 17,
+          "quote": "workspace at root: code_search, symbol_lookup, find_references,"
+        },
+        {
+          "file": "internal/tools/factory.go",
+          "line": 168,
+          "quote": "for _, t := range NewCodeIntelTools(deps.CWD) {"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 171,
+          "quote": "All eight are registered in `tools.NewDefaultRegistry` whenever there is a workspace."
+        }
+      ],
+      "seeds": [
+        "tool:code_search",
+        "tool:symbol_lookup",
+        "tool:find_references",
+        "tool:find_callers",
+        "tool:read_file_slice",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewCodeIntelTools",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.codeSearchTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.symbolLookupTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.findReferencesTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.findCallersTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.readFileSliceTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.codeIntelBase.nav",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.codeIntelBase.engine",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FormatSearch",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FormatNav",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.ReadSlice"
+      ],
+      "ui_expected": [
+        "ui:desktop#transcript"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "NewCodeIntelTools returns the eight retrieval tools (internal/tools/codeintel.go:22-27) and NewDefaultRegistry registers them when a CWD is set (factory.go:167-170). They are concurrency-safe and read-only (codeintel.go:62). None is in toolsMCPSkip (cmd/overkill/tools_mcp_cmd.go:25-28), so tools-mcp serves them. read_file_slice reads at most 600 lines, optionally at a git revision (codeintel.go:308, Engine.ReadSlice slice.go:42). The model calls them during a chat turn.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewCodeIntelTools",
+          "file": "internal/tools/factory.go",
+          "line": 168,
+          "note": "registered whenever there is a workspace"
+        },
+        {
+          "node": "tool:find_callers",
+          "file": "internal/tools/codeintel.go",
+          "line": 295,
+          "note": "blast radius of changing a symbol"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.ReadSlice",
+          "file": "internal/codeintel/slice.go",
+          "line": 42,
+          "note": "file slices, optionally at a revision"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: code_search/symbol_lookup/find_references/find_callers/read_file_slice"
+        }
+      ]
+    },
+    {
+      "id": "code-search-branches-revs",
+      "name": "Branch-aware and unindexed revision code search",
+      "category": "context",
+      "tier": "core",
+      "claim": "overkill index --branch adds branches, tags or commits to the same index (identical files stored once, one bit per branch); branch: searches an indexed branch and rev: scans an unindexed revision through git cat-file --batch.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 21,
+          "quote": "A file that is identical across branches (same path and git blob) is stored once"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 22,
+          "quote": "searches a revision that is not indexed by streaming its blobs through `git cat-file --batch`"
+        },
+        {
+          "file": "internal/codeintel/search.go",
+          "line": 441,
+          "quote": "scanRevision searches a commit that is not in the index by reading its"
+        },
+        {
+          "file": "internal/codeintel/engine.go",
+          "line": 547,
+          "quote": "commit, so rev: on an indexed branch stays an index lookup."
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.revBit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.scanRevision",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.listRevision",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.newBlobReader",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.blobReader.Read",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.branchBit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.BranchNames"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:codeintel-panel.js:build/h:form"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "buildShard accepts up to 63 extra branches (index.go:80-81). Engine.Search (engine.go:489) maps rev: onto an indexed branch when it resolves to the same commit (revBit, engine.go:548), otherwise calls scanRevision (search.go:443), which lists the revision and streams blobs through one `git cat-file --batch` (files.go:167-175); branch: on a branch that is not indexed returns an error naming both remedies (engine.go:532). The desktop search box accepts the same query text, but its form reaches Engine.Search only through the unmodelled panel-to-CLI path, so the only chains are agent-tool (code_search) ones. The desktop panel these UI ends belong to does not load at runtime: codeintel-panel.js is missing from the bundled-file allowlist (desktop/src/main.cjs:60) that onBeforeRequest enforces (main.cjs:91-93); see desktop-code-search-panel.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.revBit",
+          "file": "internal/codeintel/engine.go",
+          "line": 548,
+          "note": "rev: on an indexed branch uses the index"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.scanRevision",
+          "file": "internal/codeintel/search.go",
+          "line": 443,
+          "note": "unindexed revision scan"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.newBlobReader",
+          "file": "internal/codeintel/files.go",
+          "line": 175,
+          "note": "git cat-file --batch"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: branch bitmask and rev: fallback"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: the desktop panel UI ends are blocked at runtime (codeintel-panel.js missing from main.cjs:60)"
+        }
+      ]
+    },
+    {
+      "id": "code-search-index",
+      "name": "Trigram code search index (incremental, ignore-aware)",
+      "category": "context",
+      "tier": "core",
+      "claim": "overkill index builds a local Zoekt-style index of a git repository: positional trigrams over every text file plus Go/JS/TS/Python/Rust/Java definitions, honouring .gitignore and .overkill/codeintel-ignore, reused incrementally and refreshed when stale.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 18,
+          "quote": "Every text file is stored with positional trigrams"
+        },
+        {
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 50,
+          "quote": "Build or update the code search index for a repository"
+        },
+        {
+          "file": "internal/codeintel/index.go",
+          "line": 73,
+          "quote": "supplies unchanged entries so only new or modified files are read and"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 20,
+          "quote": "`.overkill/codeintel-ignore` and `.sourcegraph/ignore` use gitignore syntax."
+        }
+      ],
+      "seeds": [
+        "cli:overkill index",
+        "cli:overkill index status",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexStatusCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.codeintelEngine",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Index",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Shard",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Status",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.buildShard",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.buildPostings",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.stale",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.LoadIgnore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.listWorktree",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.DefaultDir",
+        "js:desktop/src/codeintel-panel.js#reindex",
+        "js:desktop/src/codeintel-panel.js#paintStatus",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.reindex",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.status",
+        "preload:overkill.codeintel.reindex",
+        "preload:overkill.codeintel.status"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:codeintel-panel.js:build/h:button",
+        "ui:desktop#team-codeintel-open"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Engine.Index (internal/codeintel/engine.go:294) calls buildShard (index.go:75), which lists files with git ls-files and the ignore rules (files.go:81, ignore.go:44), reuses unchanged entries from the previous shard and builds varint delta-encoded positional trigram postings (index.go:252). Searches call Shard.stale (index.go:426) and rebuild when needed. The desktop Code search panel shows index status on open (codeintel-panel.js:92) and its Reindex button runs `overkill index --json <folder>` (codeintel-panel.js:106 -> codeintel-panel.cjs:58-61). The graph does not join the panel to the CLI: the renderer calls window.overkill.codeintel through api() (codeintel-panel.js:7), the main side registers its handlers in a loop over CODEINTEL_METHODS (main.cjs:356) and runs the CLI through this.run (codeintel-panel.cjs:43), none of which the extractor resolves, so the chain stops at the renderer. The desktop panel these UI ends belong to does not load at runtime: codeintel-panel.js is missing from the bundled-file allowlist (desktop/src/main.cjs:60) that onBeforeRequest enforces (main.cjs:91-93); see desktop-code-search-panel.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.buildShard",
+          "file": "internal/codeintel/index.go",
+          "line": 75,
+          "note": "incremental shard build from the previous index"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.buildPostings",
+          "file": "internal/codeintel/index.go",
+          "line": 252,
+          "note": "positional trigram postings"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.stale",
+          "file": "internal/codeintel/index.go",
+          "line": 426,
+          "note": "staleness check before answering"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.reindex",
+          "file": "desktop/src/codeintel-panel.cjs",
+          "line": 58,
+          "note": "Reindex runs overkill index --json"
+        },
+        {
+          "node": "ui:desktop#dyn:codeintel-panel.js:build/h:button",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 54,
+          "note": "Reindex button"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: index engine, overkill index/status, desktop Reindex and status line"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: the desktop panel UI ends are blocked at runtime (codeintel-panel.js missing from main.cjs:60)"
+        }
+      ]
+    },
+    {
+      "id": "code-search-repo-registry",
+      "name": "Registered repositories for cross-repo search",
+      "category": "context",
+      "tier": "core",
+      "claim": "overkill index add/rm keeps a registry of repositories (repos.json in the code-index cache); repo:<name>, --all and all_repos search across them, and references and callers span every registered repository.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 25,
+          "quote": "registered repositories are listed in `repos.json` in the same folder"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 193,
+          "quote": "overkill index add <path> | rm <name|path>"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 34,
+          "quote": "repo:billing                        other registered repositories"
+        }
+      ],
+      "seeds": [
+        "cli:overkill index add",
+        "cli:overkill index rm",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexAddCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexRemoveCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.register",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.RemoveRepo",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Repos",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.scope",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.navScope"
+      ],
+      "ui_expected": [
+        "ui:desktop#ci-all"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Engine.register and RemoveRepo maintain repos.json (internal/codeintel/engine.go:189,220,262); Engine.scope picks the workspace, repo: matches or every registered repository (engine.go:442) and navScope does the same for navigation (nav.go:405). The desktop panel has an all-repos checkbox (codeintel-panel.js:58) that it passes as `all` to search (codeintel-panel.js:132 -> codeintel-panel.cjs:67 --all), but a checkbox read on submit has no binds edge, so it cannot end a chain. The desktop panel these UI ends belong to does not load at runtime: codeintel-panel.js is missing from the bundled-file allowlist (desktop/src/main.cjs:60) that onBeforeRequest enforces (main.cjs:91-93); see desktop-code-search-panel.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.register",
+          "file": "internal/codeintel/engine.go",
+          "line": 220,
+          "note": "adds a repository to repos.json"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.scope",
+          "file": "internal/codeintel/engine.go",
+          "line": 442,
+          "note": "repo:/all-repos scope"
+        },
+        {
+          "node": "ui:desktop#ci-all",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 58,
+          "note": "all-repos checkbox, read on submit"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: repository registry and cross-repo scope"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: the desktop panel UI ends are blocked at runtime (codeintel-panel.js missing from main.cjs:60)"
+        }
+      ]
+    },
+    {
+      "id": "codeintel-cli",
+      "name": "overkill index / search CLI",
+      "category": "tools",
+      "tier": "core",
+      "claim": "overkill index [status|add|rm|scip|watch|hook] and overkill search [symbol|refs|callers|slice|blast|feature] expose the code index on the command line with Sourcegraph-style queries and --json output.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 191,
+          "quote": "overkill index [path] [--branch b]… [--name n] [--force] [--run-scip] [--json]"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 198,
+          "quote": "overkill search <query…> [--max n] [--context n] [--all] [--json]"
+        },
+        {
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 313,
+          "quote": "Search code with the trigram index (Sourcegraph-style query syntax)"
+        }
+      ],
+      "seeds": [
+        "cli:overkill index",
+        "cli:overkill search",
+        "cli:overkill search slice",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.searchCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.searchSliceCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.codeintelEngine",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.ParseQuery",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Search",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.search",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Shard.searchFile",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.search",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.slice",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.json"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "indexCmd and its subcommands (cmd/overkill/codeintel_cmd.go:48-305, wired at :544-545) and searchCmd with symbol/refs/callers/slice/blast/feature (:311-576). The desktop panel is a CLI client (codeintel-panel.cjs:46-103 runs `overkill index|search|docs ... --json`), but the CLI runner goes through this.run (codeintel-panel.cjs:43), which the extractor does not resolve, so no invokes edge reaches cli:overkill search. Verified by running it: index, index status, search, search slice, search symbol|refs|callers, search blast and search feature all answer, with --json where offered. The desktop panel that runs it is blocked at runtime (codeintel-panel.js missing from main.cjs:60).",
+      "evidence": [
+        {
+          "node": "cli:overkill search",
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 311,
+          "note": "search command"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.ParseQuery",
+          "file": "internal/codeintel/query.go",
+          "line": 40,
+          "note": "Sourcegraph-style query parser"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.search",
+          "file": "desktop/src/codeintel-panel.cjs",
+          "line": 66,
+          "note": "desktop runs overkill search --json"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: index/search CLI surface"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: CLI subcommands exercised; desktop caller blocked"
+        }
+      ]
+    },
+    {
+      "id": "desktop-code-search-panel",
+      "name": "Desktop Code search & docs panel",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The team view has a Code search & docs sidebar entry and palette entry opening a panel with indexed search (all-repos option), a source preview with Definition / References / Callers, index status with Reindex, and a Docs tab to pick a library, ask and copy the answer.",
+      "sources": [
+        {
+          "file": "desktop/src/index.html",
+          "line": 134,
+          "quote": "<span>Code search &amp; docs</span>"
+        },
+        {
+          "file": "desktop/src/team.js",
+          "line": 2755,
+          "quote": "add('Panels', 'Code search & docs: indexed search, definitions, references, callers, library docs'"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 209,
+          "quote": "The team view has a **Code search & docs** sidebar entry and a palette entry (Ctrl+K)."
+        },
+        {
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 251,
+          "quote": "const wire = () => document.getElementById('team-codeintel-open')?.addEventListener('click', open);"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/codeintel-panel.js#open",
+        "js:desktop/src/codeintel-panel.js#build",
+        "js:desktop/src/codeintel-panel.js#setTab",
+        "js:desktop/src/codeintel-panel.js#submit",
+        "js:desktop/src/codeintel-panel.js#runSearch",
+        "js:desktop/src/codeintel-panel.js#pick",
+        "js:desktop/src/codeintel-panel.js#row",
+        "js:desktop/src/codeintel-panel.js#navigate",
+        "js:desktop/src/codeintel-panel.js#reindex",
+        "js:desktop/src/codeintel-panel.js#paintStatus",
+        "js:desktop/src/codeintel-panel.js#findLibs",
+        "js:desktop/src/codeintel-panel.js#askDocs",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.handlers",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.forExecutable",
+        "preload:overkill.codeintel.status",
+        "preload:overkill.codeintel.reindex",
+        "preload:overkill.codeintel.search",
+        "preload:overkill.codeintel.symbol",
+        "preload:overkill.codeintel.refs",
+        "preload:overkill.codeintel.callers",
+        "preload:overkill.codeintel.slice",
+        "preload:overkill.codeintel.docsResolve",
+        "preload:overkill.codeintel.docsQuery"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-codeintel-open",
+        "ui:desktop#dyn:codeintel-panel.js:build/h:form",
+        "ui:desktop#dyn:codeintel-panel.js:row/h:li",
+        "ui:desktop#dyn:codeintel-panel.js:pick/h:button",
+        "ui:desktop#dyn:codeintel-panel.js:build/h:button",
+        "ui:desktop#dyn:codeintel-panel.js:askDocs/h:button"
+      ],
+      "implementation": "partial",
+      "claim_check": "contradicts",
+      "claim_note": "The panel cannot open in the desktop app. index.html loads <script src=\"codeintel-panel.js\" defer> (desktop/src/index.html:21), but the main window cancels every request whose file is not in isBundledURL (desktop/src/main.cjs:91-93), and that allowlist (main.cjs:60) lists git-graph.js and git-graph.css but not codeintel-panel.js; it is the only asset index.html references that the list lacks, and the feat/code-intel branch never added it (687d89c^2:desktop/src/main.cjs). So window.CodeIntelUI is never defined: the sidebar button exists (index.html:134) but gets no click handler (the wire at codeintel-panel.js:251 never runs) and the palette entry calls window.CodeIntelUI?.open() (team.js:2755), a silent no-op. Everything behind it is real and its CLI contract checks out (overkill index|search|slice|docs --json return the fields the renderer reads). codeintel-panel.js builds its own dialog (:50-71), wires the sidebar button (:251) and exposes window.CodeIntelUI.open for the palette entry (team.js:2755). Search, preview slices, navigation, status, reindex and docs go through window.overkill.codeintel.* (preload.cjs:70) to desktop:codeintel:* handlers (main.cjs:355-356, codeintel-panel.cjs:106-117) that run `overkill index|search|docs ... --json` for the workspace. Graph gaps: preload calls through api() (codeintel-panel.js:7) have no invokes edges, the handlers are registered in a loop over CODEINTEL_METHODS and stay js:?unresolved, and the palette call `window.CodeIntelUI?.open()` is unresolved, so chains end at the renderer seeds. The Reindex, result-row and Copy elements do reach the seeds (for example askDocs -renders-> askDocs/h:button, codeintel-panel.js:230); they show as unreached only because chains.json keeps 3 entry chains.",
+      "evidence": [
+        {
+          "node": "ui:desktop#team-codeintel-open",
+          "file": "desktop/src/index.html",
+          "line": 134,
+          "note": "sidebar entry, bound to open (codeintel-panel.js:251)"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.js#runSearch",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 132,
+          "note": "search with the all-repos option"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.js#pick",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 168,
+          "note": "preview slice around the match"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.handlers",
+          "file": "desktop/src/codeintel-panel.cjs",
+          "line": 106,
+          "note": "desktop:codeintel:* handlers"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#<module>",
+          "file": "desktop/src/main.cjs",
+          "line": 60,
+          "note": "isBundledURL allowlist: git-graph.js listed, codeintel-panel.js missing"
+        },
+        {
+          "node": "js:desktop/src/main.cjs#makeWindow",
+          "file": "desktop/src/main.cjs",
+          "line": 92,
+          "note": "cancels every request outside isBundledURL"
+        },
+        {
+          "node": "ui:desktop#team-codeintel-open",
+          "file": "desktop/src/index.html",
+          "line": 134,
+          "note": "sidebar button with no handler at runtime"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: desktop Code search & docs panel"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "implementation real -> partial, claim_check matches -> contradicts: codeintel-panel.js is not in the bundled-file allowlist (main.cjs:60,91-93), so the panel script is blocked and neither the sidebar button nor the palette entry opens it"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-ai-writing",
+      "name": "AI commit/branch explanations and PR drafts",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "With a signed-in Claude Code account, the Git window explains a commit or the current branch, and Source control's pull-request form gets a Write with AI button that drafts the title and description from the branch, following the repository PR template.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 88,
+          "quote": "PR titles and descriptions: **Write with AI** in Source control's pull-request form."
+        },
+        {
+          "file": "desktop/src/git-graph.js",
+          "line": 507,
+          "quote": "text: 'Write with AI'"
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 780,
+          "quote": "for (const rel of ['.github/pull_request_template.md'"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#hook.on:gitx-pr-draft:click",
+        "preload:overkill.gitx.explainCommit",
+        "preload:overkill.gitx.explainBranch",
+        "preload:overkill.gitx.draftPr",
+        "js:desktop/src/git-graph.cjs#GitGraph.ask",
+        "js:desktop/src/git-graph.cjs#GitGraph.explainCommit",
+        "js:desktop/src/git-graph.cjs#GitGraph.branchSummary",
+        "js:desktop/src/git-graph.cjs#GitGraph.explainBranch",
+        "js:desktop/src/git-graph.cjs#GitGraph.draftPr"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-pr-draft",
+        "ui:desktop#dyn:git-graph.js:showCommit/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "GitGraph.ask sends a prompt and capped input to hub.oneShot (desktop/src/git-graph.cjs:750-753, wired at git-ipc.cjs:128); explainCommit, explainBranch and draftPr build on show/branchSummary (:754-787), and draftPr reads the first PR template found (:778-780). hook() inserts Write with AI into the Source control PR form and fills team-git-pr-title/body (git-graph.js:504-510).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.ask",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 752,
+          "note": "one-shot account call"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.draftPr",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 780,
+          "note": "follows the PR template"
+        },
+        {
+          "node": "ui:desktop#gitx-pr-draft",
+          "file": "desktop/src/git-graph.js",
+          "line": 507,
+          "note": "Write with AI in Source control"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: explain commit/branch and PR draft"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-branches-worktrees",
+      "name": "Desktop branches, tags and worktrees manager",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Branches & worktrees tab lists every worktree with branch, uncommitted count, ahead/behind and the agent sessions in it, warns when two worktrees change the same file, starts a Claude Code or Codex session in a worktree, adds/removes/prunes worktrees, and switches, checks out, creates and deletes branches and tags.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 46,
+          "quote": "If two worktrees change the same file, you get a warning"
+        },
+        {
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 62,
+          "quote": "Start a Claude Code or Codex session that works inside a worktree."
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 614,
+          "quote": "Files changed in more than one worktree: a likely conflict later."
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#loadBranches",
+        "preload:overkill.gitx.branches",
+        "preload:overkill.gitx.checkout",
+        "preload:overkill.gitx.createBranch",
+        "preload:overkill.gitx.deleteBranch",
+        "preload:overkill.gitx.deleteTag",
+        "preload:overkill.gitx.worktrees",
+        "preload:overkill.gitx.worktreeAdd",
+        "preload:overkill.gitx.worktreeRemove",
+        "preload:overkill.gitx.worktreePrune",
+        "preload:overkill.gitx.worktreeSession",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.worktreeSession",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.worktreeRemove",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.sessions",
+        "js:desktop/src/git-graph.cjs#GitGraph.branches",
+        "js:desktop/src/git-graph.cjs#GitGraph.checkout",
+        "js:desktop/src/git-graph.cjs#GitGraph.deleteBranch",
+        "js:desktop/src/git-graph.cjs#GitGraph.deleteTag",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktrees",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktreeEntries",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktreeFor",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktreeAdd",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktreeRemove",
+        "js:desktop/src/git-graph.cjs#GitGraph.worktreePrune"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-tab-*",
+        "ui:desktop#dyn:git-graph.js:btn/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "GitGraph.worktrees adds sessions, dirty files and ahead/behind per worktree and reports files changed in more than one (desktop/src/git-graph.cjs:597-619); worktreeRemove refuses the main checkout, the current folder, a worktree with an open session, and uncommitted changes unless forced (:640-653). worktreeSession validates the account and the worktree, then hub.startSession({workspace}) and an optional prompt (git-ipc.cjs:63-73). Branch and tag buttons are built with the shared btn() helper (git-graph.js:74), so their UI end is ui:desktop#dyn:git-graph.js:btn/el:button. The tab buttons share one bound node, ui:desktop#gitx-tab-* (git-graph.js:52).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.worktrees",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 617,
+          "note": "overlapping changes across worktrees"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.worktreeRemove",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 645,
+          "note": "refuses while a session is open"
+        },
+        {
+          "node": "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.worktreeSession",
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 70,
+          "note": "starts a session in the worktree"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: branches & worktrees tab"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-file-history-blame",
+      "name": "Desktop file history, line history and blame",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Git window File history tab (and Blame / History next to files in Source control) shows blame with author, time and PR per line, uncommitted lines marked, file history following renames, and line history for a range (git log -L).",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 35,
+          "quote": "**Blame** shows who last changed each line, when, and the PR number."
+        },
+        {
+          "file": "docs/git-features.md",
+          "line": 37,
+          "quote": "**Line history** narrows that to a range of lines (`git log -L`)."
+        },
+        {
+          "file": "desktop/src/git-graph.js",
+          "line": 520,
+          "quote": "text: 'Blame', onclick: () => { $('team-git').close(); open({tab: 'file', file, mode: 'blame'}); }"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#paintFilePicker",
+        "js:desktop/src/git-graph.js#paintFilePicker.go",
+        "js:desktop/src/git-graph.js#openFile",
+        "preload:overkill.gitx.fileHistory",
+        "preload:overkill.gitx.blame",
+        "preload:overkill.gitx.files",
+        "js:desktop/src/git-graph.cjs#GitGraph.fileHistory",
+        "js:desktop/src/git-graph.cjs#GitGraph.blame"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-file/key:Enter",
+        "ui:desktop#dyn:git-graph.js:openFile/el:button",
+        "ui:desktop#dyn:git-graph.js:hook/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "GitGraph.fileHistory uses `git log --follow -M` for a file or `-L<start>,<end>:<file>` for a range (desktop/src/git-graph.cjs:183-198); blame parses `git blame --porcelain -w`, marks all-zero hashes as uncommitted and reads PR numbers from summaries (:200-231). hook() adds Blame/History buttons next to each file in the Source control diff (git-graph.js:512-522). The Blame/History buttons call open({tab: 'file'}) -> showTab -> load, and load picks its loader from an object and calls fn?.() (git-graph.js:89-91); load has uses edges to the other tab loaders, but the file entry is an inline arrow whose calls (openFile, paintFilePicker) are not credited to load, so ui:desktop#dyn:git-graph.js:hook/el:button and openFile/el:button stay unreached.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.fileHistory",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 189,
+          "note": "--follow history or -L line history"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.blame",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 214,
+          "note": "uncommitted lines marked"
+        },
+        {
+          "node": "ui:desktop#dyn:git-graph.js:hook/el:button",
+          "file": "desktop/src/git-graph.js",
+          "line": 520,
+          "note": "Blame/History in Source control"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: file/line history and blame tab"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: precise reason the file tab loaders are not reached from load"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-graph",
+      "name": "Desktop Git graph & history window",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "A Git graph & history window (sidebar under Source control, or Graph & history in Source control) draws every branch, remote branch and tag in lanes with stash and worktree badges, up to 2,000 commits, keyboard navigation, commit details with per-file diffs and the PR, and commit actions (cherry-pick and revert that abort on conflict, new branch, tag, keep/soft/mixed reset, copy hash), with a worktree picker.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 16,
+          "quote": "Every branch, remote branch and tag is drawn in coloured lanes."
+        },
+        {
+          "file": "desktop/src/git-graph.js",
+          "line": 56,
+          "quote": "el('h2', {id: 'gitx-title', text: 'Git graph & history'})"
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 353,
+          "quote": "Soft, mixed and keep only: none of them can throw away uncommitted work."
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 23,
+          "quote": "const MAX_GRAPH = 2000"
+        },
+        {
+          "file": "desktop/src/git-graph.js",
+          "line": 503,
+          "quote": "text: 'Graph & history'"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#open",
+        "js:desktop/src/git-graph.js#hook",
+        "js:desktop/src/git-graph.js#showTab",
+        "js:desktop/src/git-graph.js#load",
+        "js:desktop/src/git-graph.js#loadScopes",
+        "js:desktop/src/git-graph.js#refresh",
+        "js:desktop/src/git-graph.js#loadGraph",
+        "js:desktop/src/git-graph.js#paintGraph",
+        "js:desktop/src/git-graph.js#selectCommit",
+        "js:desktop/src/git-graph.js#showCommit",
+        "js:desktop/src/git-graph.js#showFilePatch",
+        "preload:overkill.gitx.graph",
+        "preload:overkill.gitx.show",
+        "preload:overkill.gitx.prForCommit",
+        "preload:overkill.gitx.cherryPick",
+        "preload:overkill.gitx.revert",
+        "preload:overkill.gitx.reset",
+        "preload:overkill.gitx.createBranch",
+        "preload:overkill.gitx.createTag",
+        "preload:overkill.gitx.worktrees",
+        "js:desktop/src/git-ipc.cjs#registerGitTools",
+        "js:desktop/src/git-ipc.cjs#gitHandlers",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.dir",
+        "js:desktop/src/git-graph.cjs#GitGraph",
+        "js:desktop/src/git-graph.cjs#GitGraph.graph",
+        "js:desktop/src/git-graph.cjs#GitGraph.show",
+        "js:desktop/src/git-graph.cjs#GitGraph.prForCommit",
+        "js:desktop/src/git-graph.cjs#GitGraph.cherryPick",
+        "js:desktop/src/git-graph.cjs#GitGraph.revert",
+        "js:desktop/src/git-graph.cjs#GitGraph.reset",
+        "js:desktop/src/git-graph.cjs#GitGraph.createBranch",
+        "js:desktop/src/git-graph.cjs#GitGraph.createTag",
+        "js:desktop/src/git-graph.cjs#layoutLanes",
+        "js:desktop/src/git-graph.cjs#parseRefs"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-open",
+        "ui:desktop#gitx-from-git",
+        "ui:desktop#gitx-all",
+        "ui:desktop#gitx-scope",
+        "ui:desktop#dyn:git-graph.js:paintGraph/el:li",
+        "ui:desktop#dyn:git-graph.js:showCommit/el:button",
+        "ui:desktop#dyn:git-graph.js:<module>/graphList"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "git-graph.js hook() adds the sidebar item after Source control and a Graph & history button in Source control (git-graph.js:493-503). GitGraph.graph runs one git log over --all with stash/overkill refs excluded, adds worktree and stash badges and lays out lanes (git-graph.cjs:135-158); limit default 300, max 2,000 (:23,137). Cherry-pick and revert need a clean checkout and abort on conflict (:320-352); reset allows only soft/mixed/keep (:354-361). Handlers are registered as desktop:gitx:<name> by registerGitTools (git-ipc.cjs:126-135, main.cjs:330). Graph gap: the handlers object is returned by gitHandlers and registered in a loop over Object.entries, so the ipc:desktop:gitx:* nodes have no handles edge; GitGraph methods are seeded directly. gitx-open, gitx-from-git, gitx-all and showCommit/el:button do reach seeds of this feature (gitx-open -binds-> hook.on:gitx-open:click -uses-> open, git-graph.js:496); they show as unreached only because chains.json keeps 3 entry chains. The cherry-pick/revert/reset/branch/tag buttons themselves are btn() rows (git-graph.js:74), whose callbacks the extractor does not follow; showCommit, which builds them, is seeded.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.graph",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 141,
+          "note": "all refs, stash and overkill refs excluded"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.cherryPick",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 333,
+          "note": "aborts on conflict, nothing changed"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.reset",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 357,
+          "note": "soft/mixed/keep only"
+        },
+        {
+          "node": "ui:desktop#gitx-open",
+          "file": "desktop/src/git-graph.js",
+          "line": 496,
+          "note": "sidebar entry under Source control"
+        },
+        {
+          "node": "js:desktop/src/git-ipc.cjs#registerGitTools",
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 133,
+          "note": "registers desktop:gitx:<name>"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: Git graph & history window, graph tab and commit actions"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-interactive-rebase",
+      "name": "Desktop interactive rebase",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Rebase tab lists commits since the base (upstream or main), lets you reorder and pick/reword/squash/fixup/drop each, refuses merge commits and dirty checkouts, asks before rewriting pushed commits, aborts on conflict, and keeps a refs/overkill/rebase-backup ref plus Undo.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 53,
+          "quote": "**Load commits** lists the commits since the base, oldest first."
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 505,
+          "quote": "steps: [{hash, action: pick|reword|squash|fixup|drop, message?}] in the"
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 565,
+          "quote": "'refs/overkill/rebase-backup'"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#paintRebaseStart",
+        "js:desktop/src/git-graph.js#paintRebase",
+        "js:desktop/src/git-graph.js#paintRebase.move",
+        "preload:overkill.gitx.rebasePlan",
+        "preload:overkill.gitx.rebaseApply",
+        "js:desktop/src/git-graph.cjs#GitGraph.rebasePlan",
+        "js:desktop/src/git-graph.cjs#GitGraph.rebaseApply",
+        "js:desktop/src/git-graph.cjs#GitGraph.rebaseApply.flush",
+        "js:desktop/src/git-graph.cjs#GitGraph.seqEditor",
+        "js:desktop/src/git-graph.cjs#GitGraph.defaultBase",
+        "js:desktop/src/git-graph.cjs#gitEnv"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-tab-*",
+        "ui:desktop#dyn:git-graph.js:paintRebase/el:button",
+        "ui:desktop#dyn:git-graph.js:paintRebase/sel"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "rebasePlan lists merge-base..HEAD oldest first with a pushed flag (desktop/src/git-graph.cjs:481-495); rebaseApply rejects stale plans, merge commits, unconfirmed rewrites of pushed commits and unknown actions, needs a clean checkout, writes a todo for a generated GIT_SEQUENCE_EDITOR, saves refs/overkill/rebase-backup and aborts on any failure (:508-576). The tab buttons share one bound node, ui:desktop#gitx-tab-* (git-graph.js:52).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.rebaseApply",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 515,
+          "note": "merge commits refused"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.rebaseApply",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 516,
+          "note": "pushed commits need allowPushed"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.rebaseApply",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 571,
+          "note": "aborted on conflict, nothing changed"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: interactive rebase tab"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-patches",
+      "name": "Desktop patches and secret gist sharing",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Patches tab creates a .patch from uncommitted changes (new files included) or a commit range in Overkill's data folder, checks or applies patches (3-way, pasted text too), and shares one as a secret gist only after explicit confirmation.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 81,
+          "quote": "from your uncommitted changes (new files included) or from a range of commits"
+        },
+        {
+          "file": "docs/git-features.md",
+          "line": 83,
+          "quote": "**Share as secret gist** uploads the patch to a secret gist on your own GitHub account."
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 734,
+          "quote": "Uploads to a SECRET gist on the person's own GitHub account. The"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#loadPatches",
+        "preload:overkill.gitx.patchCreate",
+        "preload:overkill.gitx.patchList",
+        "preload:overkill.gitx.patchRead",
+        "preload:overkill.gitx.patchApply",
+        "preload:overkill.gitx.patchDelete",
+        "preload:overkill.gitx.patchShare",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.patchList",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.patchRead",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.patchDelete",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchCreate",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchList",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchFile",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchRead",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchApply",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchDelete",
+        "js:desktop/src/git-graph.cjs#GitGraph.patchShare"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-tab-*",
+        "ui:desktop#gitx-patch-source",
+        "ui:desktop#dyn:git-graph.js:btn/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "patchCreate uses format-patch for commits and `git diff --binary` plus --no-index diffs for untracked files, writing a 0600 file in the patches folder (desktop/src/git-graph.cjs:664-693); patchApply runs `git apply --check --3way` first and stops there for Check (:711-728); patchShare refuses without the consent token and runs `gh gist create` (secret by default) (:736-747). Per-row buttons are built with btn() (git-graph.js:74), whose handler calls its callback parameter, which the extractor does not follow, so ui:desktop#dyn:git-graph.js:btn/el:button stays unreached; the tab buttons share one bound node, ui:desktop#gitx-tab-* (git-graph.js:52).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.patchCreate",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 677,
+          "note": "working changes including new files"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.patchApply",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 722,
+          "note": "check before applying"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.patchShare",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 737,
+          "note": "consent required before upload"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: patches tab and secret gist"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-stashes",
+      "name": "Desktop stashes with AI labels",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Stashes tab stashes changes with or without new files, writes a label with an AI account, and shows, applies, pops or drops stashes, printing the command that recovers a dropped stash.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 50,
+          "quote": "Stash your changes, with or without new files."
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 405,
+          "quote": "recover: `git stash apply ${s.hash}`"
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#loadStashes",
+        "preload:overkill.gitx.stashes",
+        "preload:overkill.gitx.stashPush",
+        "preload:overkill.gitx.stashApply",
+        "preload:overkill.gitx.stashDrop",
+        "preload:overkill.gitx.stashShow",
+        "preload:overkill.gitx.draftStashMessage",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashes",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashPush",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashRef",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashApply",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashDrop",
+        "js:desktop/src/git-graph.cjs#GitGraph.stashShow",
+        "js:desktop/src/git-graph.cjs#GitGraph.draftStashMessage"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-tab-*",
+        "ui:desktop#dyn:git-graph.js:btn/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "stashPush adds --include-untracked when asked (desktop/src/git-graph.cjs:373-380); stashRef checks the hash so a changed list is refused (:382-389); stashApply keeps the stash on conflicts (:390-399); stashDrop returns `git stash apply <hash>` as the recovery (:401-405). draftStashMessage asks the one-shot account for an 8-word label (:788-793). Per-row buttons are built with btn() (git-graph.js:74), whose handler calls its callback parameter, which the extractor does not follow, so ui:desktop#dyn:git-graph.js:btn/el:button stays unreached; the tab buttons share one bound node, ui:desktop#gitx-tab-* (git-graph.js:52).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.stashApply",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 396,
+          "note": "stash kept on conflict"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.stashDrop",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 405,
+          "note": "recovery command"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.draftStashMessage",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 792,
+          "note": "AI stash label"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: stashes tab"
+        }
+      ]
+    },
+    {
+      "id": "desktop-git-undo",
+      "name": "Undo the last git action",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The Git window Undo button names the last thing git did (commit, amend, merge, cherry-pick, rebase, reset, pull, revert, checkout), confirms with the affected commits, undoes commits/amends with changes kept staged and the rest with reset --keep, and is itself undoable.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 27,
+          "quote": "The **Undo** button in the header names the last thing git did here"
+        },
+        {
+          "file": "desktop/src/git-graph.cjs",
+          "line": 416,
+          "quote": "The last thing Git did to HEAD or the current branch, read from the"
+        },
+        {
+          "file": "desktop/src/git-graph.js",
+          "line": 115,
+          "quote": "Undo again to redo."
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#loadUndo",
+        "js:desktop/src/git-graph.js#on:undoBtn:click",
+        "preload:overkill.gitx.lastAction",
+        "preload:overkill.gitx.undo",
+        "js:desktop/src/git-graph.cjs#GitGraph.lastAction",
+        "js:desktop/src/git-graph.cjs#GitGraph.undo"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-undo"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "GitGraph.lastAction reads the HEAD and branch reflogs and classifies the step (desktop/src/git-graph.cjs:421-448): commit and amend undo with --soft, everything else with --keep (:445). undo re-checks that nothing changed since (expect), switches back for a checkout and otherwise resets, refusing to overwrite uncommitted work (:450-466). The renderer confirms with up to 10 affected commits (git-graph.js:111-120).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.lastAction",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 445,
+          "note": "soft for commit/amend, keep otherwise"
+        },
+        {
+          "node": "js:desktop/src/git-graph.cjs#GitGraph.undo",
+          "file": "desktop/src/git-graph.cjs",
+          "line": 454,
+          "note": "stale-state guard (expect)"
+        },
+        {
+          "node": "ui:desktop#gitx-undo",
+          "file": "desktop/src/git-graph.js",
+          "line": 46,
+          "note": "header Undo button"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: reflog-based Undo"
+        }
+      ]
+    },
+    {
+      "id": "desktop-pr-inbox",
+      "name": "Desktop PR inbox with agent actions",
+      "category": "desktop-team",
+      "tier": "ui",
+      "claim": "The PR inbox lists your open GitHub PRs across repositories through gh, grouped (needs review, CI failing, changes requested, conflicts, ready, waiting, drafts, assigned), with open, Review with agent, Fix with agent, Watch with PR agent, pin and snooze (kept locally).",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 60,
+          "quote": "One list of your open pull requests on GitHub, across every repository, fetched through `gh`"
+        },
+        {
+          "file": "docs/git-features.md",
+          "line": 74,
+          "quote": "**Watch with PR agent**, which hands the PR to the existing PR agent"
+        },
+        {
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 96,
+          "quote": "Start a session on a PR: review it, or fix its CI or review comments."
+        }
+      ],
+      "seeds": [
+        "js:desktop/src/git-graph.js#loadInbox",
+        "js:desktop/src/git-graph.js#loadInbox.row",
+        "preload:overkill.gitx.inbox",
+        "preload:overkill.gitx.inboxPin",
+        "preload:overkill.gitx.inboxSnooze",
+        "preload:overkill.gitx.inboxWatch",
+        "preload:overkill.gitx.inboxAgent",
+        "preload:overkill.gitx.open",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inbox",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxPin",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxSnooze",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxWatch",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxAgent",
+        "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.open",
+        "js:desktop/src/git-ipc.cjs#sameRepo",
+        "js:desktop/src/pr-inbox.cjs#PrInbox",
+        "js:desktop/src/pr-inbox.cjs#PrInbox.list",
+        "js:desktop/src/pr-inbox.cjs#PrInbox.fetch",
+        "js:desktop/src/pr-inbox.cjs#PrInbox.pin",
+        "js:desktop/src/pr-inbox.cjs#PrInbox.snooze",
+        "js:desktop/src/pr-inbox.cjs#bucket",
+        "js:desktop/src/pr-inbox.cjs#parsePrUrl"
+      ],
+      "ui_expected": [
+        "ui:desktop#gitx-tab-*",
+        "ui:desktop#dyn:git-graph.js:loadInbox.row/el:a",
+        "ui:desktop#dyn:git-graph.js:btn/el:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "PrInbox.fetch/list query gh and bucket the results, caching for a minute (desktop/src/pr-inbox.cjs:44-104); pins and snoozes live in pr-inbox.json (:67-130, git-ipc.cjs:131). inboxWatch hands the PR to the PR agent (prWatcher.add, git-ipc.cjs:88-95) and inboxAgent starts a session with a review or fix prompt that says not to post or push (:97-110); both require the PR to be in the workspace repository (sameRepo, :121-124). Links open only for GitHub URLs (:111-115). Per-row buttons are built with btn() (git-graph.js:74), whose handler calls its callback parameter, which the extractor does not follow, so ui:desktop#dyn:git-graph.js:btn/el:button stays unreached; the tab buttons share one bound node, ui:desktop#gitx-tab-* (git-graph.js:52).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/pr-inbox.cjs#bucket",
+          "file": "desktop/src/pr-inbox.cjs",
+          "line": 44,
+          "note": "priority groups"
+        },
+        {
+          "node": "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxWatch",
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 94,
+          "note": "hands the PR to the PR agent"
+        },
+        {
+          "node": "js:desktop/src/git-ipc.cjs#gitHandlers.handlers.inboxAgent",
+          "file": "desktop/src/git-ipc.cjs",
+          "line": 107,
+          "note": "review/fix session, nothing posted or pushed"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: PR inbox tab"
+        }
+      ]
+    },
+    {
       "id": "desktop-ui-zoom",
       "name": "Desktop page zoom (remembered)",
       "category": "desktop-team",
@@ -20,7 +1431,7 @@
         },
         {
           "file": "desktop/src/main.cjs",
-          "line": 716,
+          "line": 720,
           "quote": "register('desktop:zoom', change => { if (!['in', 'out', 'reset'].includes(change)) throw new Error('Unknown zoom.'); return applyZoom(change); });"
         }
       ],
@@ -70,6 +1481,11 @@
           "round": "critic",
           "by": "critic",
           "change": "new feature: zoom chain (keydown -> preload -> ipc -> applyZoom) was orphan; catalog seed preload:overkill.zoom was dropped by the desktop-chat-view overlay"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: source desktop/src/main.cjs:716 -> 720"
         }
       ]
     },
@@ -107,7 +1523,7 @@
         },
         {
           "file": "desktop/src/main.cjs",
-          "line": 909,
+          "line": 914,
           "quote": "// Every request must wait for the same owned child shutdown."
         }
       ],
@@ -122,7 +1538,7 @@
         "js:desktop/src/main.cjs#on:activate",
         "js:desktop/src/main.cjs#on:window-all-closed",
         "js:desktop/src/main.cjs#on:before-quit",
-        "js:desktop/src/main.cjs#on:before-quit@L906"
+        "js:desktop/src/main.cjs#on:before-quit@L910"
       ],
       "ui_expected": [],
       "implementation": "real",
@@ -148,9 +1564,9 @@
           "note": "second launch focuses the existing window"
         },
         {
-          "node": "js:desktop/src/main.cjs#on:before-quit@L906",
+          "node": "js:desktop/src/main.cjs#on:before-quit@L910",
           "file": "desktop/src/main.cjs",
-          "line": 915,
+          "line": 919,
           "note": "waits for owned children, then app.quit()"
         }
       ],
@@ -159,6 +1575,520 @@
           "round": "critic",
           "by": "critic",
           "change": "new feature: makeWindow, trusted/register and the app lifecycle handlers were orphan (main.cjs#<module> subtree of 70 orphan symbols)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: seeds on:before-quit@L906 -> on:before-quit@L910; evidence node on:before-quit@L906 -> on:before-quit@L910; evidence desktop/src/main.cjs:915 -> 919; source desktop/src/main.cjs:909 -> 914 (quote found there; the old line was already off)"
+        }
+      ]
+    },
+    {
+      "id": "docs-agent-tools",
+      "name": "Library docs agent tools",
+      "category": "tools",
+      "tier": "core",
+      "claim": "resolve_library_id finds local library IDs (workspace, Go modules, node_modules, Python packages) with versions, and query_docs returns ranked, budgeted TITLE/DESCRIPTION/CODE snippets for one, version-aware; both are read-only tools served to every session.",
+      "sources": [
+        {
+          "file": "internal/tools/codeintel.go",
+          "line": 362,
+          "quote": "Find the library ID for query_docs."
+        },
+        {
+          "file": "internal/tools/codeintel.go",
+          "line": 415,
+          "quote": "Up-to-date documentation for a library, as ranked TITLE/DESCRIPTION/CODE snippets"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 181,
+          "quote": "| `query_docs` | `library_id`, `query`, `tokens`, `version` |"
+        }
+      ],
+      "seeds": [
+        "tool:resolve_library_id",
+        "tool:query_docs",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.resolveLibraryTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.queryDocsTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.codeIntelBase.docStore"
+      ],
+      "ui_expected": [
+        "ui:desktop#transcript"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "Both tools open a per-workspace docs store lazily with the docsllm enricher/embedder (internal/tools/codeintel.go:45-60) and call Store.Resolve / Store.Query (docsctx.go:179,312). Registered with the code tools (factory.go:168) and not skipped by tools-mcp. Chat-only. Same discovery as docs-context-index, so with GOMODCACHE set only through `go env -w` resolve_library_id finds no Go modules (internal/docsctx/discover.go:455-468).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.codeIntelBase.docStore",
+          "file": "internal/tools/codeintel.go",
+          "line": 56,
+          "note": "docsctx.Open with docsllm.FromEnv"
+        },
+        {
+          "node": "tool:query_docs",
+          "file": "internal/tools/codeintel.go",
+          "line": 413,
+          "note": "budgeted snippets"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: resolve_library_id and query_docs"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_check matches -> partial: inherits the Go module cache discovery gap (discover.go:455-468)"
+        }
+      ]
+    },
+    {
+      "id": "docs-cli",
+      "name": "overkill docs CLI",
+      "category": "tools",
+      "tier": "core",
+      "claim": "overkill docs list | resolve <name> | query <library-id> <question> [--tokens n] [--version v] | reindex <id> lists, finds, queries and rebuilds local library docs indexes.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 204,
+          "quote": "overkill docs list | resolve <name> | query <library-id> <question…> [--tokens n] [--version v] | reindex <id>"
+        },
+        {
+          "file": "cmd/overkill/docs_cmd.go",
+          "line": 202,
+          "quote": "docsCmd.AddCommand(docsListCmd, docsResolveCmd, docsQueryCmd, docsReindexCmd)"
+        }
+      ],
+      "seeds": [
+        "cli:overkill docs",
+        "cli:overkill docs list",
+        "cli:overkill docs resolve",
+        "cli:overkill docs query",
+        "cli:overkill docs reindex",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.docsCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.docsListCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.docsResolveCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.docsQueryCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.docsReindexCmd"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The four subcommands (cmd/overkill/docs_cmd.go:66-200) open the store with docsllm.FromEnv (docs_cmd.go:42-43). The desktop Docs tab runs `overkill docs resolve|query --json` (codeintel-panel.cjs:92,102), a CLI join the graph lacks (see codeintel-cli). Its only frontend caller is the desktop Docs tab, which is also blocked at runtime (codeintel-panel.js missing from main.cjs:60), so ?? stands.",
+      "evidence": [
+        {
+          "node": "cli:overkill docs query",
+          "file": "cmd/overkill/docs_cmd.go",
+          "line": 131,
+          "note": "query a library"
+        },
+        {
+          "node": "cli:overkill docs reindex",
+          "file": "cmd/overkill/docs_cmd.go",
+          "line": 173,
+          "note": "rebuild a library index"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: docs CLI"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: the Docs tab that would run it does not load; ?? confirmed"
+        }
+      ]
+    },
+    {
+      "id": "docs-context-index",
+      "name": "Local library docs context (Context7-style)",
+      "category": "context",
+      "tier": "core",
+      "claim": "internal/docsctx indexes Markdown, MDX, reST, notebooks, OpenAPI and llms.txt from the workspace and installed Go modules, node_modules and Python venvs (never fetched), as TITLE/DESCRIPTION/CODE snippets ranked by BM25 and code quality, cut to a token budget, cached per version, with context7.json manifests.",
+      "sources": [
+        {
+          "file": "internal/docsctx/docsctx.go",
+          "line": 7,
+          "quote": "indexes them with BM25 (optionally blended with embeddings) and answers"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 135,
+          "quote": "Markdown, MDX (imports and JSX stripped), reStructuredText, Jupyter notebooks"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 141,
+          "quote": "Missing dependencies are skipped, never fetched."
+        },
+        {
+          "file": "internal/docsctx/docsctx.go",
+          "line": 311,
+          "quote": "Query retrieves the best snippets for q within its token budget."
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Open",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.Libraries",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.Resolve",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.Query",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.Reindex",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discover",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discoverLocal",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discoverGo",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discoverNPM",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discoverPython",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.getIndex",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.build",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.rank",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.loadCache",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.saveCache",
+        "js:desktop/src/codeintel-panel.js#findLibs",
+        "js:desktop/src/codeintel-panel.js#chooseLib",
+        "js:desktop/src/codeintel-panel.js#askDocs",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.docsResolve",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.docsQuery",
+        "preload:overkill.codeintel.docsResolve",
+        "preload:overkill.codeintel.docsQuery"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:codeintel-panel.js:findLibs/r.node",
+        "ui:desktop#dyn:codeintel-panel.js:build/h:form"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "Store.discover finds the workspace (/local), Go modules from go.mod in the module cache, node_modules and .venv packages (internal/docsctx/discover.go:240,274,471,526,576); Store.Query clamps the budget and renders ranked snippets (docsctx.go:312-336) after Store.rank (index.go:172); indexes are cached per version (index.go:424-451). The desktop Docs tab resolves a library (findLibs -> api().docsResolve, codeintel-panel.js:203) and asks (askDocs -> api().docsQuery, :228), which run `overkill docs resolve|query --json` (codeintel-panel.cjs:90-103). Go module discovery misses a module cache set with `go env -w GOMODCACHE`: Store.modCache reads only the GOMODCACHE environment variable, then GOPATH/pkg/mod, then ~/go/pkg/mod (internal/docsctx/discover.go:455-468; Options.GoModCache is never set, docsctx.go:39), not the go env file. On this machine, where the cache is configured that way, `overkill docs list --json` returns only /local/overkill although go.mod requires github.com/spf13/cobra and that version is in the configured cache, and `docs resolve cobra` returns []. The desktop panel these UI ends belong to does not load at runtime: codeintel-panel.js is missing from the bundled-file allowlist (desktop/src/main.cjs:60) that onBeforeRequest enforces (main.cjs:91-93); see desktop-code-search-panel.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.discover",
+          "file": "internal/docsctx/discover.go",
+          "line": 240,
+          "note": "local, Go, npm and Python sources"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.Query",
+          "file": "internal/docsctx/docsctx.go",
+          "line": 325,
+          "note": "token budget, default 5000"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.rank",
+          "file": "internal/docsctx/index.go",
+          "line": 172,
+          "note": "BM25 (+ embeddings) and rerank"
+        },
+        {
+          "node": "js:desktop/src/codeintel-panel.js#askDocs",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 228,
+          "note": "Docs tab question"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.modCache",
+          "file": "internal/docsctx/discover.go",
+          "line": 455,
+          "note": "ignores the go env file (go env -w GOMODCACHE)"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: docs index and desktop Docs tab"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_check matches -> partial: Store.modCache ignores GOMODCACHE set in the go env file, so no Go module docs are found here; desktop Docs tab blocked"
+        }
+      ]
+    },
+    {
+      "id": "docs-llm-enrichment",
+      "name": "Optional LLM and embedding endpoints for docs context",
+      "category": "context",
+      "tier": "core",
+      "claim": "OVERKILL_DOCS_LLM_* and OVERKILL_DOCS_EMBED_* environment variables point docs context at any OpenAI-compatible endpoint: the LLM rewrites snippet titles and descriptions (keeping code) and embeddings are blended with BM25; any error falls back to the heuristic.",
+      "sources": [
+        {
+          "file": "internal/docsllm/docsllm.go",
+          "line": 7,
+          "quote": "OVERKILL_DOCS_LLM_URL      base URL, e.g. https://openrouter.ai/api/v1"
+        },
+        {
+          "file": "internal/docsllm/docsllm.go",
+          "line": 11,
+          "quote": "OVERKILL_DOCS_EMBED_URL      base URL, e.g. http://localhost:11434/v1"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 142,
+          "quote": "If an LLM is configured, it rewrites titles and descriptions and keeps the code."
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.FromEnv",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.clientFromEnv",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.newClient",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.client.post",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.Enricher.Enrich",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.Embedder.Embed",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.Describe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.enrich",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.embedEntries"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "docsllm.FromEnv builds the enricher and embedder only when the env vars are set (internal/docsllm/docsllm.go:32-42); the tools and the docs CLI pass them to docsctx.Open (internal/tools/codeintel.go:55-56, cmd/overkill/docs_cmd.go:42-43), and Store.enrich / embedEntries use them (internal/docsctx/docsctx.go:435,462). Configured by environment only: no settings field or UI.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsllm.FromEnv",
+          "file": "internal/docsllm/docsllm.go",
+          "line": 32,
+          "note": "env-only configuration"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.enrich",
+          "file": "internal/docsctx/docsctx.go",
+          "line": 435,
+          "note": "LLM rewrite of titles/descriptions"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/docsctx.Store.embedEntries",
+          "file": "internal/docsctx/docsctx.go",
+          "line": 462,
+          "note": "embeddings blended with BM25"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: internal/docsllm"
+        }
+      ]
+    },
+    {
+      "id": "feature-lookup",
+      "name": "Feature lookup (code to feature and UI chain)",
+      "category": "tools",
+      "tier": "core",
+      "claim": "feature_lookup and overkill search feature answer which features own a symbol, file:line, feature-map node or feature id, from docs/featuremap chains.json/members.json/coverage.json: owners most specific first, each with ui_status and its best chain to a UI element, or where the search stopped (??).",
+      "sources": [
+        {
+          "file": "internal/tools/feature_lookup.go",
+          "line": 21,
+          "quote": "Which product feature(s) own a piece of code, and how it reaches the UI."
+        },
+        {
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 496,
+          "quote": "Which feature(s) own a symbol, their chain to the UI and ?? status (from docs/featuremap)"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 184,
+          "quote": "`feature_lookup` reads `docs/featuremap/chains.json` and `members.json`"
+        }
+      ],
+      "seeds": [
+        "tool:feature_lookup",
+        "cli:overkill search feature",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.searchFeatureCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.featureLookupTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FeatureLookup",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FeatureLookupResult",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/featuremap.Load",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/featuremap.Map.Lookup",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/featuremap.Map.Format",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.DefinitionsAt"
+      ],
+      "ui_expected": [
+        "ui:desktop#transcript"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "featuremap.Load reads the committed outputs (internal/featuremap/lookup.go:96), Map.Lookup resolves the query (lookup.go:290) and a file:line goes through Engine.DefinitionsAt to its enclosing definition (internal/codeintel/defat.go:12). The tool is one of the eight code tools (internal/tools/codeintel.go:26) and reaches the user through chat; the CLI is `overkill search feature` (codeintel_cmd.go:494). Working-tree code (not yet committed). Verified: `overkill search feature LLMRewriter.Rewrite`, `search feature internal/codeintel/nav.go:600` (resolved to Engine.references through DefinitionsAt) and `search feature docs-cli` answer from the committed map with owners, ui_status and chains or stop points; go test ./internal/featuremap and the internal/tools FeatureLookup tests pass.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/featuremap.Map.Lookup",
+          "file": "internal/featuremap/lookup.go",
+          "line": 290,
+          "note": "symbol / file:line / node / feature id lookup"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.DefinitionsAt",
+          "file": "internal/codeintel/defat.go",
+          "line": 12,
+          "note": "file:line to enclosing definition"
+        },
+        {
+          "node": "tool:feature_lookup",
+          "file": "internal/tools/feature_lookup.go",
+          "line": 18,
+          "note": "agent tool"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature (working tree, not yet committed): feature_lookup tool and overkill search feature over internal/featuremap"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: feature_lookup / search feature exercised and tests run"
+        }
+      ]
+    },
+    {
+      "id": "git-insight-agent-tools",
+      "name": "Read-only git insight agent tools",
+      "category": "tools",
+      "tier": "core",
+      "claim": "git_history, git_blame, git_show_commit, git_branch_summary and pr_inbox are read-only agent tools (served to Claude Code and Codex through tools-mcp) that return commits with PR numbers, blame hunks, commit details, a branch-vs-base summary and the gh PR inbox.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 121,
+          "quote": "Claude Code and Codex sessions started by Overkill get these read-only MCP tools"
+        },
+        {
+          "file": "internal/tools/factory.go",
+          "line": 354,
+          "quote": "register(NewGitHistoryTool(deps.CWD))"
+        },
+        {
+          "file": "internal/gitinsight/git.go",
+          "line": 1,
+          "quote": "Package gitinsight answers read-only questions about a git repository:"
+        },
+        {
+          "file": "internal/security/privilege.go",
+          "line": 87,
+          "quote": "\"git_history\", \"git_blame\", \"git_show_commit\", \"git_branch_summary\", \"pr_inbox\":"
+        }
+      ],
+      "seeds": [
+        "tool:git_history",
+        "tool:git_blame",
+        "tool:git_show_commit",
+        "tool:git_branch_summary",
+        "tool:pr_inbox",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitHistoryTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitBlameTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitShowCommitTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitBranchSummaryTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PRInboxTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.Log",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.Blame",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.GroupBlame",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.Show",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.BranchSummaryWith",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.PRInbox",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.ValidateRef",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.CleanPath"
+      ],
+      "ui_expected": [
+        "ui:desktop#transcript"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "NewDefaultRegistry registers the five tools with the worktree tools (internal/tools/factory.go:354-358); IsWriteLikeTool treats them as read-only (internal/security/privilege.go:87) and a test checks tools-mcp does not skip them (cmd/overkill/gitx_cmd_test.go:31-33). gitinsight runs git with optional locks and prompts off and validates every ref and path (internal/gitinsight/git.go:1-10, :159,197); pr_inbox shells out to gh (inbox.go:148,277). Chat-only.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewGitHistoryTool",
+          "file": "internal/tools/factory.go",
+          "line": 354,
+          "note": "registered for every workspace"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.ValidateRef",
+          "file": "internal/gitinsight/git.go",
+          "line": 197,
+          "note": "refs can never be read as options"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gitinsight.PRInbox",
+          "file": "internal/gitinsight/inbox.go",
+          "line": 148,
+          "note": "gh-backed PR inbox"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: git insight tools for agents"
+        }
+      ]
+    },
+    {
+      "id": "gitx-cli",
+      "name": "overkill gitx CLI",
+      "category": "tools",
+      "tier": "core",
+      "claim": "overkill gitx history|blame|show|branch|inbox give read-only history (path, line range, author, grep, since, ref, follow), blame, commit details, a branch summary and the PR inbox as text or --json, with -C <dir>.",
+      "sources": [
+        {
+          "file": "cmd/overkill/gitx_cmd.go",
+          "line": 29,
+          "quote": "Read-only git insight: history, blame, commit details, branch summary, PR inbox"
+        },
+        {
+          "file": "docs/git-features.md",
+          "line": 112,
+          "quote": "overkill gitx history [path] [--line 10,20] [--author name] [--grep text] [--since date]"
+        }
+      ],
+      "seeds": [
+        "cli:overkill gitx",
+        "cli:overkill gitx history",
+        "cli:overkill gitx blame",
+        "cli:overkill gitx show",
+        "cli:overkill gitx branch",
+        "cli:overkill gitx inbox",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newGitxCommand",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxParseLineRange",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxPrintCommits",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxPrintBlame",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxPrintCommit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxPrintBranch",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.gitxPrintInbox"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "newGitxCommand builds the five subcommands over internal/gitinsight (cmd/overkill/gitx_cmd.go:24-183); history flags are --line, --limit/-n, --author, --grep, --since, --ref and --follow (:90-96). No frontend runs gitx: the desktop Git window uses its own JS (git-graph.cjs) and VS Code its own (git-blame.js).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newGitxCommand",
+          "file": "cmd/overkill/gitx_cmd.go",
+          "line": 24,
+          "note": "read-only gitx command tree"
+        },
+        {
+          "node": "cli:overkill gitx history",
+          "file": "cmd/overkill/gitx_cmd.go",
+          "line": 65,
+          "note": "history with path/line filters"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: overkill gitx CLI"
         }
       ]
     },
@@ -225,6 +2155,162 @@
       ]
     },
     {
+      "id": "scip-inhouse-emitter",
+      "name": "In-house SCIP indexes for this repository (Go and JS/TS)",
+      "category": "context",
+      "tier": "ops",
+      "claim": "node tools/featuremap/run.mjs writes .overkill/scip/overkill-go.scip (an in-house scip-go from go/packages + go/types, tests included) and overkill-js.scip (jsextract definitions and resolved references), which overkill index ingests automatically, so this repository gets precise navigation without an external indexer.",
+      "sources": [
+        {
+          "file": "tools/featuremap/goextract/scip.go",
+          "line": 3,
+          "quote": "SCIP emitter: an in-house scip-go. It writes a SCIP index"
+        },
+        {
+          "file": "tools/featuremap/jsextract.mjs",
+          "line": 13,
+          "quote": "--scip also writes a SCIP index of the definitions and resolved references"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 65,
+          "quote": "This repository generates its own SCIP indexes from the same type information the feature map uses"
+        },
+        {
+          "file": "docs/featuremap/README.md",
+          "line": 58,
+          "quote": "`run.mjs` also writes two SCIP indexes for `internal/codeintel`"
+        }
+      ],
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.autoIngestSCIP"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The emitters live in the tools module, which the graph does not extract: goextract -scip (tools/featuremap/goextract/scip.go, is_implementation from goextract/impl.go) and jsextract --scip (emitScip, tools/featuremap/jsextract.mjs:3003, called at :3268). run.mjs passes both by default (run.mjs:47-49). The only graph node is the consumer, Engine.autoIngestSCIP (internal/codeintel/nav.go:170), which picks up .overkill/scip/*.scip on every overkill index. The files in .overkill/scip are what overkill index ingests here: index status lists their tools as overkill-goextract 1 and overkill-jsextract 1, and navigation on this repository answers mode scip (see scip-precise-navigation). A developer tool: no UI is expected.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.autoIngestSCIP",
+          "file": "internal/codeintel/nav.go",
+          "line": 170,
+          "note": "ingests .overkill/scip/*.scip automatically"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature (working tree, not yet committed): in-house Go/JS SCIP emitters in tools/featuremap feeding internal/codeintel"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: replaced a run-specific document count with checks anyone can repeat (index status tools, scip mode)"
+        }
+      ]
+    },
+    {
+      "id": "scip-precise-navigation",
+      "name": "SCIP precise definitions, references and callers",
+      "category": "context",
+      "tier": "core",
+      "claim": "Code intelligence ingests SCIP indexes (index.scip, .overkill/scip/*.scip, overkill index scip files, or installed scip-* indexers) through a protowire decoder for precise go-to-definition, references and callers grouped by enclosing definition, across registered repositories; without SCIP it falls back to the symbol table and whole-word matches.",
+      "sources": [
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 53,
+          "quote": "SCIP files are decoded directly from the Protobuf wire format"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 55,
+          "quote": "`index.scip` at the repository root, and `.overkill/scip/*.scip`, automatically on every `overkill index`"
+        },
+        {
+          "file": "cmd/overkill/codeintel_cmd.go",
+          "line": 216,
+          "quote": "Ingest SCIP indexes for precise go-to-definition, references and callers"
+        },
+        {
+          "file": "docs/code-intelligence.md",
+          "line": 49,
+          "quote": "references grouped by the innermost definition whose enclosing range covers them"
+        }
+      ],
+      "seeds": [
+        "cli:overkill index scip",
+        "cli:overkill search symbol",
+        "cli:overkill search refs",
+        "cli:overkill search callers",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.indexSCIPCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.navCommand",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.ParseSCIP",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.IngestSCIP",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.autoIngestSCIP",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.DetectSCIPIndexers",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.RunSCIPIndexers",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Nav",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Definitions",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.References",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.Callers",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.references",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.callerOf",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.resolve",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.NavIndex.Merge",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.NavIndex.symbolAt",
+        "js:desktop/src/codeintel-panel.js#navigate",
+        "js:desktop/src/codeintel-panel.cjs#CodeIntelPanel.nav",
+        "preload:overkill.codeintel.symbol",
+        "preload:overkill.codeintel.refs",
+        "preload:overkill.codeintel.callers"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:codeintel-panel.js:pick/h:button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "ParseSCIP (internal/codeintel/scip.go:75) decodes the wire format; IngestSCIP and autoIngestSCIP (nav.go:90,170) merge index.scip and .overkill/scip/*.scip on every index; RunSCIPIndexers (nav.go:235) runs only indexers DetectSCIPIndexers finds installed (nav.go:204). Definitions/References/Callers (nav.go:487,588,594) use SCIP when present and the word-match fallback otherwise; callerOf groups by enclosing range (nav.go:681). The desktop Definition/References/Callers buttons (codeintel-panel.js:159) call navigate -> api()[kind] (codeintel-panel.js:182), which runs `overkill search <kind> --json` (codeintel-panel.cjs:72-79); the renderer-to-CLI hop is not in the graph. Checked with a scratch OVERKILL_CODEINTEL_DIR: overkill index ingested both .overkill/scip files (index status lists overkill-goextract 1 and overkill-jsextract 1), after which `overkill search callers LLMRewriter.Rewrite` answers mode scip with 15 locations in 9 callers and `search callers paintStatus` (JS) mode scip with 4. Caveats: navScope loads SCIP data (nav.go:405-436) before the search fallback builds a missing index, and only Engine.Index auto-ingests (engine.go:326), so the first navigation in a repository that has no index yet answers search-based; a refreshed .scip is picked up at the next Index (explicit or stale rebuild); a JS position on an identifier jsextract does not resolve (a parameter) falls back to word search. The desktop panel these UI ends belong to does not load at runtime: codeintel-panel.js is missing from the bundled-file allowlist (desktop/src/main.cjs:60) that onBeforeRequest enforces (main.cjs:91-93); see desktop-code-search-panel.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.ParseSCIP",
+          "file": "internal/codeintel/scip.go",
+          "line": 75,
+          "note": "protowire SCIP decoder"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.autoIngestSCIP",
+          "file": "internal/codeintel/nav.go",
+          "line": 170,
+          "note": "auto-ingest on every index"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/codeintel.Engine.callerOf",
+          "file": "internal/codeintel/nav.go",
+          "line": 681,
+          "note": "callers grouped by enclosing definition"
+        },
+        {
+          "node": "ui:desktop#dyn:codeintel-panel.js:pick/h:button",
+          "file": "desktop/src/codeintel-panel.js",
+          "line": 159,
+          "note": "Definition / References / Callers buttons"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/code-intel: SCIP reader and precise navigation"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "claim_note: SCIP-backed navigation verified by running the CLI; first-query and JS-position caveats; desktop panel blocked"
+        }
+      ]
+    },
+    {
       "id": "tui-error-screen",
       "name": "TUI crash screen with restart",
       "category": "tui",
@@ -281,6 +2367,156 @@
           "round": "critic",
           "by": "critic",
           "change": "new feature: TUI ErrorBoundary/ErrorScreen (9/9 symbols orphan)"
+        }
+      ]
+    },
+    {
+      "id": "vscode-git-history",
+      "name": "VS Code file history, line history and commit commands",
+      "category": "ide",
+      "tier": "ui",
+      "claim": "Overkill: File history, Line history, Show commit and Copy commit hash commands (palette and editor context menu) pick a commit from git log --follow or git log -L and open its diff or the commit as a virtual document.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 98,
+          "quote": "**File history**: pick a commit to see its diff"
+        },
+        {
+          "file": "ide/vscode/git-blame.js",
+          "line": 253,
+          "quote": "sub(vscode.commands.registerCommand('overkill.fileHistory', arg => this.guard(() => this.fileHistory(arg))));"
+        },
+        {
+          "file": "ide/vscode/package.json",
+          "line": 49,
+          "quote": "\"command\": \"overkill.fileHistory\","
+        }
+      ],
+      "seeds": [
+        "js:ide/vscode/git-blame.js#LineBlame.fileHistory",
+        "js:ide/vscode/git-blame.js#LineBlame.lineHistory",
+        "js:ide/vscode/git-blame.js#LineBlame.showCommit",
+        "js:ide/vscode/git-blame.js#LineBlame.copyCommitHash",
+        "js:ide/vscode/git-blame.js#LineBlame.commitTarget",
+        "js:ide/vscode/git-blame.js#LineBlame.pickCommit",
+        "js:ide/vscode/git-blame.js#LineBlame.openCommitDiff",
+        "js:ide/vscode/git-blame.js#LineBlame.provideContent",
+        "js:ide/vscode/git-blame.js#LineBlame.revUri",
+        "js:ide/vscode/git-blame.js#parseLog",
+        "js:ide/vscode/git-blame.js#runGit"
+      ],
+      "ui_expected": [
+        "ui:ide#command:overkill.fileHistory",
+        "ui:ide#command:overkill.lineHistory",
+        "ui:ide#command:overkill.showCommit",
+        "ui:ide#command:overkill.copyCommitHash"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fileHistory runs `git log --follow --name-status` and lineHistory `git log -L<start>,<end>:<path>` for the selection (ide/vscode/git-blame.js:546-579); a picked commit opens vscode.diff between rev URIs served by the content provider (:539-544, :491); showCommit opens the commit as a diff document and copyCommitHash writes the clipboard (:595-608). Commands are contributed in ide/vscode/package.json:44-98. history is off in Restricted Mode (:520). overkill.showCommit is bound too (ui:ide#command:overkill.showCommit -binds-> LineBlame.start.cmd:overkill.showCommit -uses-> showCommit, git-blame.js:255); it shows as unreached only because chains.json keeps 3 entry chains.",
+      "evidence": [
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.fileHistory",
+          "file": "ide/vscode/git-blame.js",
+          "line": 549,
+          "note": "git log --follow"
+        },
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.lineHistory",
+          "file": "ide/vscode/git-blame.js",
+          "line": 571,
+          "note": "git log -L for the selected lines"
+        },
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.showCommit",
+          "file": "ide/vscode/git-blame.js",
+          "line": 598,
+          "note": "commit as a virtual diff document"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: VS Code history and commit commands"
+        }
+      ]
+    },
+    {
+      "id": "vscode-line-blame",
+      "name": "VS Code current-line blame and hover",
+      "category": "ide",
+      "tier": "ui",
+      "claim": "The VS Code extension shows who changed the current line and when at the end of the line and in the status bar, a hover with the full commit, its PR link and Show commit / File history / Line history links, toggled by overkill.lineBlame.enabled and off in Restricted Mode, without the desktop app.",
+      "sources": [
+        {
+          "file": "docs/git-features.md",
+          "line": 95,
+          "quote": "The current line shows who changed it and when, at the end of the line"
+        },
+        {
+          "file": "ide/vscode/git-blame.js",
+          "line": 252,
+          "quote": "sub(vscode.commands.registerCommand('overkill.toggleLineBlame', () => this.toggle()));"
+        },
+        {
+          "file": "ide/vscode/git-blame.js",
+          "line": 309,
+          "quote": "return isFileDoc(doc) && vscode.workspace.isTrusted !== false;"
+        },
+        {
+          "file": "ide/vscode/extension.js",
+          "line": 391,
+          "quote": "require('./git-blame.js').registerGitBlame(context);"
+        }
+      ],
+      "seeds": [
+        "js:ide/vscode/git-blame.js#registerGitBlame",
+        "js:ide/vscode/git-blame.js#LineBlame",
+        "js:ide/vscode/git-blame.js#LineBlame.start",
+        "js:ide/vscode/git-blame.js#LineBlame.update",
+        "js:ide/vscode/git-blame.js#LineBlame.provideHover",
+        "js:ide/vscode/git-blame.js#LineBlame.blameFor",
+        "js:ide/vscode/git-blame.js#LineBlame.computeBlame",
+        "js:ide/vscode/git-blame.js#LineBlame.blameable",
+        "js:ide/vscode/git-blame.js#LineBlame.toggle",
+        "js:ide/vscode/git-blame.js#LineBlame.readEnabled",
+        "js:ide/vscode/git-blame.js#parseBlamePorcelain",
+        "js:ide/vscode/git-blame.js#formatBlameLine",
+        "js:ide/vscode/git-blame.js#relativeTime"
+      ],
+      "ui_expected": [
+        "ui:ide#command:overkill.toggleLineBlame"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "activate() calls registerGitBlame (ide/vscode/extension.js:391); LineBlame.start creates the end-of-line decoration and status bar item, registers the hover provider and five commands and reschedules on selection, edit, save, focus and config changes (git-blame.js:233-281). update decorates the selected lines and sets the status bar command to Show commit (:389-425); provideHover adds the commit, PR and command links (:428-465). blameable requires a trusted workspace (:309). The decoration, status bar and hover are VS Code API calls, not ui: nodes; the toggle command is the only element bound to this code.",
+      "evidence": [
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.update",
+          "file": "ide/vscode/git-blame.js",
+          "line": 407,
+          "note": "end-of-line decoration"
+        },
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.provideHover",
+          "file": "ide/vscode/git-blame.js",
+          "line": 436,
+          "note": "hover with command links"
+        },
+        {
+          "node": "js:ide/vscode/git-blame.js#LineBlame.blameable",
+          "file": "ide/vscode/git-blame.js",
+          "line": 309,
+          "note": "off in Restricted Mode"
+        }
+      ],
+      "history": [
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "new feature from feat/git-features: VS Code line blame, status bar and hover"
         }
       ]
     },

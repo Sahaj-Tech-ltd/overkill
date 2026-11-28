@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/codeintel"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/featuremap"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 )
 
@@ -317,7 +319,7 @@ lang:<go|typescript|…>, repo:<name> (other registered repositories),
 branch:<indexed branch>, rev:<commit to scan unindexed>, case:yes|no,
 type:symbol (definitions only), type:file (paths only).
 
-Navigation subcommands: symbol, refs, callers, slice, blast.
+Navigation subcommands: symbol, refs, callers, slice, blast, feature.
 
 Examples:
   overkill search NewRegistry
@@ -489,6 +491,46 @@ not named by --exclude.`,
 	},
 }
 
+var searchFeatureCmd = &cobra.Command{
+	Use:   "feature <symbol|file:line|node-id|feature-id>",
+	Short: "Which feature(s) own a symbol, their chain to the UI and ?? status (from docs/featuremap)",
+	Long: `Answers from the repository's feature map (docs/featuremap/chains.json and
+members.json, written by node tools/featuremap/run.mjs): the features that own
+the symbol, most specific first, each with its ui_status and best chain from
+code to a UI element, or where the chain search stopped (??). A feature id
+prints that feature. Read-only.
+
+Examples:
+  overkill search feature LLMRewriter.Rewrite
+  overkill search feature internal/rewriter/llm_rewriter.go:43
+  overkill search feature prompt-rewriter`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		ws, err := workspaceFlag(cmd)
+		if err != nil {
+			return err
+		}
+		asJSON, _ := cmd.Flags().GetBool("json")
+		out := cmd.OutOrStdout()
+		m, res, err := tools.FeatureLookupResult(cmd.Context(), ws, args[0])
+		if errors.Is(err, featuremap.ErrNoMap) {
+			if asJSON {
+				return printJSON(out, map[string]any{"query": args[0], "error": featuremap.ErrNoMap.Error()})
+			}
+			fmt.Fprint(out, tools.NoFeatureMapText)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(out, res)
+		}
+		fmt.Fprint(out, m.Format(res))
+		return nil
+	},
+}
+
 func init() {
 	indexCmd.Flags().String("name", "", "Name for the repository (default: folder name)")
 	indexCmd.Flags().StringArray("branch", nil, "Also index this git branch, tag or commit (repeatable; --branch '' clears)")
@@ -529,7 +571,7 @@ func init() {
 				return e.Callers(cmd.Context(), o)
 			}
 		}, true),
-		searchSliceCmd, searchBlastCmd,
+		searchSliceCmd, searchBlastCmd, searchFeatureCmd,
 	)
 	rootCmd.AddCommand(searchCmd)
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/toolsmcp"
 )
 
-var codeIntelToolNames = []string{"code_search", "symbol_lookup", "find_references", "find_callers", "read_file_slice", "resolve_library_id", "query_docs"}
+var codeIntelToolNames = []string{"code_search", "symbol_lookup", "find_references", "find_callers", "read_file_slice", "resolve_library_id", "query_docs", "feature_lookup"}
 
 // codeIntelRepo makes a small git repository and points the shared code
 // index at a temp folder. The shared engine is process-wide, so every test

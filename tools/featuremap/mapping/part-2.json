@@ -168,7 +168,7 @@
         {
           "node": "ui:desktop#message",
           "file": "desktop/src/index.html",
-          "line": 935,
+          "line": 938,
           "note": "chat composer where @path is typed"
         }
       ],
@@ -183,6 +183,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "removed seed Agent.runAdmitted (the whole Run loop; its TUI chain via rpc:agent.send -> handleAgentSend is not the TUI path); ui_expected ui:desktop#message -> ui:desktop#composer (the old chain ended at the message keydown /build slash-completion branch, renderer.js:814,819); kept ui:tui#ChatInput"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:935 -> 938"
         }
       ]
     },
@@ -245,7 +250,7 @@
         {
           "node": "ui:desktop#fun-milestones",
           "file": "desktop/src/index.html",
-          "line": 85,
+          "line": 87,
           "note": "Milestones timeline rendered by harness.js renderPersonality"
         },
         {
@@ -271,6 +276,11 @@
           "by": "reviewer-4",
           "final": "checker",
           "change": "no change: verified first_success only via recordRecoverySuccess in runAdmitted (agent.go:1565; learning.go:44); stream path never calls it"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:85 -> 87"
         }
       ]
     },
@@ -402,7 +412,7 @@
         {
           "node": "ui:desktop#dyn:team.js:EXT_TABS[settings].render/form",
           "file": "desktop/src/team.js",
-          "line": 3569,
+          "line": 3570,
           "note": "team Settings tab key/value form"
         }
       ],
@@ -411,6 +421,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3569 -> 3570"
         }
       ]
     },
@@ -471,7 +486,7 @@
         {
           "node": "ui:desktop#behaviour-soft",
           "file": "desktop/src/index.html",
-          "line": 969,
+          "line": 972,
           "note": "Settings soft trigger, written as compaction.soft_trigger_percent (desktop/src/settings.cjs:193)"
         },
         {
@@ -497,6 +512,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "kept checker's partial (verified: taskTimeoutFor/preCompactCheck only in runAdmitted agent.go:1365,1378; withTaskTimeout task_timeout.go:102 has no caller); added ui_expected ui:desktop#settings-form (configTOML writes soft/hard_trigger_percent, settings.cjs:193)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:969 -> 972"
         }
       ]
     },
@@ -679,7 +699,7 @@
         {
           "node": "ui:desktop#fun-kitchen",
           "file": "desktop/src/index.html",
-          "line": 77,
+          "line": 79,
           "note": "Kitchen card rendered by harness.js renderPersonality"
         }
       ],
@@ -694,6 +714,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "slice sweep: added ui_expected ui:desktop#settings-form (the personality level gate, fun_rpc.go:240, is set there and written by configTOML settings.cjs:191)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:77 -> 79"
         }
       ]
     },
@@ -906,13 +931,13 @@
         {
           "node": "ui:desktop#fun-view",
           "file": "desktop/src/index.html",
-          "line": 50,
+          "line": 52,
           "note": "the page section"
         },
         {
           "node": "ui:desktop#fun-button",
           "file": "desktop/src/index.html",
-          "line": 33,
+          "line": 35,
           "note": "sidebar entry"
         }
       ],
@@ -921,6 +946,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:50 -> 52; evidence desktop/src/index.html:33 -> 35"
         }
       ]
     },
@@ -1022,7 +1052,7 @@
         {
           "node": "preload:overkill.cli.doctor",
           "file": "desktop/src/preload.cjs",
-          "line": 68,
+          "line": 69,
           "note": "desktop Health tab (team.js EXT_TABS[health])"
         }
       ],
@@ -1037,6 +1067,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "removed seeds checks.RegisterAll and checks.DefaultDeps: doctorCmd reaches both (doctor.go:57-58), and from RegisterAll the config search produced an unrelated chain (RegisterGatewayEnv -> discord token -> credentialFields -> RedactionSecrets -> chat box); now claimed_only, honest given the EXT_TABS dynamic render gap"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:68 -> 69"
         }
       ]
     },
@@ -1090,7 +1125,7 @@
         {
           "node": "ui:desktop#mem-tab-*",
           "file": "desktop/src/team.js",
-          "line": 3289,
+          "line": 3290,
           "note": "Memory dialog tab calling failhypo_search"
         }
       ],
@@ -1099,6 +1134,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3289 -> 3290"
         }
       ]
     },
@@ -1272,7 +1312,7 @@
         {
           "node": "ui:desktop#fun-fact-next",
           "file": "desktop/src/index.html",
-          "line": 68,
+          "line": 70,
           "note": "Another button bound to renderFact"
         }
       ],
@@ -1281,6 +1321,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:68 -> 70"
         }
       ]
     },
@@ -1342,13 +1387,13 @@
         {
           "node": "preload:overkillTeam.worktrees",
           "file": "desktop/src/preload.cjs",
-          "line": 94,
+          "line": 96,
           "note": "desktop list via `overkill worktree list`"
         },
         {
           "node": "ui:desktop#team-worktrees-prune",
           "file": "desktop/src/index.html",
-          "line": 905,
+          "line": 908,
           "note": "Prune all, bound in team.js:4567"
         }
       ],
@@ -1357,6 +1402,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:94 -> 96; evidence desktop/src/index.html:905 -> 908"
         }
       ]
     },
@@ -1494,7 +1544,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "The desktop runs a loopback-only, token-checked RFC 6455 WebSocket server and writes ~/.overkill/ide/<pid>.json lock files (desktop/src/ide-bridge.cjs:1-27). The ide/vscode extension sends hello, selection, diagnostics and openFiles, and answers showDiff (protocol at ide-bridge.cjs:29-42). team.js inserts the IDE selection and context, offers \"Review in editor\" and \"Open\" per changed file, and closes review tabs (desktop/src/team.js:1141-1148,2003,2774). The extension itself (ide/vscode/extension.js) is not in the graph.",
+      "claim_note": "The desktop runs a loopback-only, token-checked RFC 6455 WebSocket server and writes ~/.overkill/ide/<pid>.json lock files (desktop/src/ide-bridge.cjs:1-27). The ide/vscode extension sends hello, selection, diagnostics and openFiles, and answers showDiff (protocol at ide-bridge.cjs:29-42). team.js inserts the IDE selection and context, offers \"Review in editor\" and \"Open\" per changed file, and closes review tabs (desktop/src/team.js:1141-1148,2003,2774). The extension itself (ide/vscode/extension.js) is not in the graph. Correction: the extension is in the graph (raw/ide.json, ui:ide#command:* nodes). Since the feat/git-features merge, activate() also calls registerGitBlame (ide/vscode/extension.js:391); line blame and history are vscode-line-blame and vscode-git-history.",
       "evidence": [
         {
           "node": "js:desktop/src/ide-bridge.cjs#IdeBridge.start",
@@ -1532,6 +1582,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Correction: the extension is in the graph (raw/ide.json, ui:ide#command:* nodes). Since the feat/git-features merge, activate() also calls registerGitBlame (ide/vscode/extension.js:391); line blame and history are vscode-line-blame and vscode-git-history."
         }
       ]
     },
@@ -1711,13 +1766,13 @@
         {
           "node": "ui:desktop#dyn:team.js:MEMORY_TABS[learnings].render/add",
           "file": "desktop/src/team.js",
-          "line": 3223,
+          "line": 3224,
           "note": "Add lesson form calling record_learning"
         },
         {
           "node": "js:desktop/src/team.js#MEMORY_TABS[learnings].render.on:add:submit",
           "file": "desktop/src/team.js",
-          "line": 3223,
+          "line": 3224,
           "note": "Add lesson form calls record_learning"
         }
       ],
@@ -1737,6 +1792,11 @@
           "by": "reviewer-4",
           "final": "checker",
           "change": "no change: verified Learnings add form (team.js:3223) and PANEL_TOOLS runtime dispatch (main.cjs:345-350); corrections only in runAdmitted (agent.go:1488,1572)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3223 -> 3224; evidence desktop/src/team.js:3223 -> 3224"
         }
       ]
     },
@@ -1869,7 +1929,7 @@
         {
           "node": "ui:desktop#memo-line",
           "file": "desktop/src/index.html",
-          "line": 934,
+          "line": 937,
           "note": "composer memo line painted by harness.js render callback"
         },
         {
@@ -1884,6 +1944,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:934 -> 937"
         }
       ]
     },
@@ -1949,13 +2014,13 @@
         {
           "node": "ui:desktop#mem-tab-soul",
           "file": "desktop/src/team.js",
-          "line": 3305,
+          "line": 3306,
           "note": "team.js Memory dialog Soul tab editing memories/soul.md"
         },
         {
           "node": "ui:desktop#behaviour-personality",
           "file": "desktop/src/index.html",
-          "line": 969,
+          "line": 972,
           "note": "Settings personality level select"
         }
       ],
@@ -1970,6 +2035,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "slice sweep: added ui_expected ui:desktop#settings-form (behaviour-personality/behaviour-language are fields of it; configTOML writes personality.level and language, settings.cjs:191)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3305 -> 3306; evidence desktop/src/index.html:969 -> 972"
         }
       ]
     },
@@ -2027,7 +2097,7 @@
         {
           "node": "ui:desktop#fun-memo",
           "file": "desktop/src/index.html",
-          "line": 81,
+          "line": 83,
           "note": "\"What Memo knows\" shows model family and context window"
         }
       ],
@@ -2042,6 +2112,11 @@
           "by": "reviewer-4",
           "final": "mapper",
           "change": "no change: verified applyRecalibrationProbe (agent_wiring.go:189-218) via ConfigureAgent (handlers.go:1614-1615) and the static context map (fingerprint.go:32-62)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:81 -> 83"
         }
       ]
     },
@@ -2378,7 +2453,7 @@
         {
           "node": "ui:desktop#mem-tab-*",
           "file": "desktop/src/team.js",
-          "line": 3289,
+          "line": 3290,
           "note": "Memory dialog tabs; the Playbooks tab calls playbook_list"
         }
       ],
@@ -2387,6 +2462,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3289 -> 3290"
         }
       ]
     },
@@ -2485,7 +2565,7 @@
         {
           "node": "ui:desktop#workspace-instructions",
           "file": "desktop/src/index.html",
-          "line": 967,
+          "line": 970,
           "note": "\"Use workspace AGENTS.md\" checkbox (desktop/src/settings.cjs:44 maps it to agent.instructions.enabled)"
         }
       ],
@@ -2500,6 +2580,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "added ui_expected ui:desktop#settings-form: its submit saves workspaceInstructions, written as [agent.instructions] enabled by configTOML (renderer.js:135; settings.cjs:189)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:967 -> 970"
         }
       ]
     },
@@ -2567,13 +2652,13 @@
         {
           "node": "ui:desktop#skill-generate",
           "file": "desktop/src/index.html",
-          "line": 927,
+          "line": 930,
           "note": "Generate drafts (evolution.js)"
         },
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:evolution",
           "file": "desktop/src/main.cjs",
-          "line": 797,
+          "line": 801,
           "note": "dynamic evolution.<operation> RPC call"
         }
       ],
@@ -2593,6 +2678,11 @@
           "by": "reviewer-4",
           "final": "checker",
           "change": "no change: verified desktop:evolution handler builds the RPC name at runtime (main.cjs:783-797)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:927 -> 930; evidence desktop/src/main.cjs:797 -> 801"
         }
       ]
     },
@@ -2751,7 +2841,7 @@
         {
           "node": "ui:desktop#fun-memo",
           "file": "desktop/src/index.html",
-          "line": 81,
+          "line": 83,
           "note": "style facts (verbosity/depth/urgency/formality) from personality.status"
         }
       ],
@@ -2766,6 +2856,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "added ui_expected ui:desktop#settings-form (personality level gate, fun_rpc.go:240; written by configTOML settings.cjs:191); fun-memo stays (renderPersonality shows the inferred style, harness.js:197-206) but is display-only"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:81 -> 83"
         }
       ]
     },
@@ -2789,7 +2884,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "repomap.Build extracts definitions and references (go/ast for Go, regex for other languages), ranks files with PageRank over identifier references (internal/repomap/repomap.go:184,272), and renders within a token budget (repomap.go:328). It is exposed as the repo_map agent tool (internal/tools/factory.go:167), the overkill repomap CLI, and the team.js \"Insert a ranked map\" action (desktop/src/team.js:2685).",
+      "claim_note": "repomap.Build extracts definitions and references (go/ast for Go, regex for other languages), ranks files with PageRank over identifier references (internal/repomap/repomap.go:184,272), and renders within a token budget (repomap.go:328). It is exposed as the repo_map agent tool (internal/tools/factory.go:167), the overkill repomap CLI, and the team.js \"Insert a ranked map\" action (desktop/src/team.js:2685). Since the feat/code-intel merge, internal/repomap exports ExtractTags and LanguageOf (internal/repomap/export.go:7,11) and the code index reuses them for non-Go symbols (internal/codeintel/symbols.go:43-46). The repo map itself is unchanged.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/repomap.rank",
@@ -2824,7 +2919,7 @@
         {
           "node": "ui:desktop#team-repomap-open",
           "file": "desktop/src/index.html",
-          "line": 157,
+          "line": 160,
           "note": "team side action bound to insertRepoMap (team.js:4438)"
         }
       ],
@@ -2833,6 +2928,16 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/code-intel merge, internal/repomap exports ExtractTags and LanguageOf (internal/repomap/export.go:7,11) and the code index reuses them for non-Go symbols (internal/codeintel/symbols.go:43-46). The repo map itself is unchanged."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:157 -> 160"
         }
       ]
     },
@@ -2849,40 +2954,42 @@
         "js:desktop/src/doom-window.cjs#createDoomLauncher.open",
         "ipc:desktop:chat:openDoom",
         "preload:overkill.chat.openDoom",
-        "slash:desktop:/doom"
+        "slash:desktop:/doom",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.MissingPlayerFiles",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.PlayerFiles"
       ],
       "ui_expected": [
         "ui:desktop#fun-doom-card",
         "ui:desktop#fun-doom-play",
         "ui:desktop#fun-doom-status"
       ],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "internal/shadows embeds wdosbox.js, wdosbox.wasm, doom.jsdos, dosbox.conf and jsdos.json (//go:embed *.wasm *.js *.conf *.json *.jsdos, internal/shadows/doom.go:15-16), but the /doom page calls Dos() from the js-dos player (doom.go:35), which is not shipped and is not defined in wdosbox.js. The page fails, and checkDoom reports it unavailable (internal/api/exclusives.go:179). Commander Keen and Blake Stone are not embedded at all. The desktop has a sandboxed DOOM window (desktop/src/doom-window.cjs:34) and disables Play when exclusives.status says unavailable.",
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "Since commit e9f2e8e (after the merges) internal/shadows embeds the js-dos 8.5.4 player: js-dos.js (which defines Dos), js-dos.css, emulators.js, wdosbox.* and wlibzip.* next to doom.jsdos, with the GPL-2.0 license text (//go:embed *.wasm *.js *.css *.conf *.json *.jsdos *.txt, internal/shadows/doom.go:22-23; PlayerFiles :26). The /doom page uses the v8 API with pathPrefix /shadows/ and noCloud (doom.go:56-66), and checkDoom reports on once MissingPlayerFiles is empty and the HTTP server has an address (internal/api/exclusives.go:180-191), which enables Play in the Fun view. The desktop DOOM window keeps every request on the backend origin (desktop/src/doom-window.cjs:30,55). Not run in a browser here; go test ./internal/shadows passes. Still partial against the claim: only DOOM ships, and Commander Keen and Blake Stone, which website/exclusives.html:80 names, are not embedded.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.doomFS",
           "file": "internal/shadows/doom.go",
-          "line": 17,
-          "note": "embedded asset set: no js-dos player"
+          "line": 23,
+          "note": "embedded asset set now includes the js-dos player"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.DoomPage",
           "file": "internal/shadows/doom.go",
-          "line": 20,
-          "note": "page calls Dos(), which is undefined"
+          "line": 43,
+          "note": "page loads /shadows/js-dos.js and calls Dos() with pathPrefix"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.ServeDoomAssets",
           "file": "internal/shadows/doom.go",
-          "line": 47,
+          "line": 72,
           "note": "registers /doom and /shadows/ on the API mux"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkDoom",
           "file": "internal/api/exclusives.go",
-          "line": 179,
-          "note": "reports unavailable with the reason"
+          "line": 180,
+          "note": "on when every player file is embedded and the server is up"
         },
         {
           "node": "js:desktop/src/doom-window.cjs#createDoomLauncher.open",
@@ -2899,8 +3006,14 @@
         {
           "node": "ui:desktop#fun-doom-play",
           "file": "desktop/src/index.html",
-          "line": 64,
+          "line": 66,
           "note": "Play DOOM, disabled while unavailable"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/shadows.MissingPlayerFiles",
+          "file": "internal/shadows/doom.go",
+          "line": 30,
+          "note": "empty when DOOM can start"
         }
       ],
       "history": [
@@ -2919,6 +3032,16 @@
           "by": "reviewer-4",
           "final": "checker",
           "change": "no change: verified the embed (doom.go:15) and that wdosbox.js defines no Dos()"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:64 -> 66"
+        },
+        {
+          "round": "check-merged",
+          "by": "checker-merged",
+          "change": "implementation partial -> real, claim_check contradicts -> partial: commit e9f2e8e embeds the js-dos player (doom.go:22-26) and checkDoom reports on (exclusives.go:180-191); Keen and Blake Stone still missing; evidence lines updated"
         }
       ]
     },
@@ -3033,7 +3156,7 @@
         {
           "node": "preload:overkill.cli.updateCheck",
           "file": "desktop/src/preload.cjs",
-          "line": 68,
+          "line": 69,
           "note": "desktop Check backend button"
         }
       ],
@@ -3048,6 +3171,11 @@
           "by": "reviewer-4",
           "final": "mapper",
           "change": "no seed or status change; corrected citations (rollback is update_cmd.go:131-149, the desktop .app refusal is rejectDesktopSelfUpdate update_integrity.go:307); claimed_only is the EXT_TABS dynamic-render gap (team.js:3624,3634), not a missing UI"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:68 -> 69"
         }
       ]
     },
@@ -3105,7 +3233,7 @@
         {
           "node": "ui:desktop#team-skill",
           "file": "desktop/src/index.html",
-          "line": 789,
+          "line": 792,
           "note": "Save as a skill dialog with the \"Suggest a skill after long tasks\" toggle"
         }
       ],
@@ -3114,6 +3242,11 @@
           "round": "map",
           "by": "mapper-2",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:789 -> 792"
         }
       ]
     },
@@ -3423,7 +3556,7 @@
         {
           "node": "ui:desktop#compact-now",
           "file": "desktop/src/index.html",
-          "line": 935,
+          "line": 938,
           "note": "submits /compact (renderer.js:603)"
         }
       ],
@@ -3438,6 +3571,11 @@
           "by": "reviewer-4",
           "final": "new",
           "change": "removed seed cfg:compaction.strategy (its chains were the Exclusives ConfigKey label exclusives.go:82 plus the /doom-only detour harness.js:162,170); added ui_expected ui:desktop#settings-form (submit writes [compaction] strategy/soft/hard via configTOML, settings.cjs:193); best chain is now the real writer"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:935 -> 938"
         }
       ]
     },
@@ -3465,7 +3603,7 @@
         {
           "node": "js:desktop/src/main.cjs#startTelemetry",
           "file": "desktop/src/main.cjs",
-          "line": 655,
+          "line": 659,
           "note": "opt-in gate: enabled + endpoint + policy"
         },
         {
@@ -3483,7 +3621,7 @@
         {
           "node": "ui:desktop#team-telemetry-enabled",
           "file": "desktop/src/index.html",
-          "line": 475,
+          "line": 478,
           "note": "opt-in checkbox in the Telemetry export dialog"
         }
       ],
@@ -3503,6 +3641,11 @@
           "by": "reviewer-4",
           "final": "checker",
           "change": "no change: verified startTelemetry gate (main.cjs:658) and the form submit (team.js:2114-2116)"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:655 -> 659; evidence desktop/src/index.html:475 -> 478"
         }
       ]
     }

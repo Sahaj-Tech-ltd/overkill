@@ -35,6 +35,7 @@ check('orphan symbols', D.sym.o.filter(o => o >= 0 && D.sym.sets[o] === '??').le
 check('orphan packages', D.orphans.length, row('packages/files with orphans'));
 check('flagged section', F.filter(f => f.flag).length, header('Features flagged ?? or ??claimed'));
 check('via_chat section', F.filter(f => f.st === 'via_chat').length, header('Features reachable only through the chat box (via_chat,').replace('missing', (/via_chat, (\d+)\)/.exec(report) || [])[1]));
+check('generic section', F.filter(f => f.st === 'generic').length, (/^## Features reached only through shared runtime \(generic, (\d+)\)$/m.exec(report) || [])[1] || 'missing');
 check('contradictions', F.filter(f => f.cc === 'contradicts').length, header('Claim contradictions'));
 check('stub or missing', F.filter(f => f.impl === 'stub' || f.impl === 'missing').length, header('Implementation stub or missing'));
 check('exclusives section', F.filter(f => f.tier === 'exclusive').length, header('Website exclusives'));
@@ -52,7 +53,8 @@ check('flagged ids', flaggedRows.join(','), F.filter(f => f.flag).map(f => f.id)
 const d = load({ graph: false });
 check('chains features', d.chains.features.length, F.length);
 for (const [k, v] of Object.entries(d.chains.summary.ui_status)) check('ui_status ' + k, F.filter(f => f.st === k).length, v);
-check('flagged_unmapped', F.filter(f => f.flag === '??').length, d.chains.summary.flagged_unmapped);
+// build.mjs counts flagged_unmapped as claimed_only + ?? (both have no chain to any UI)
+check('flagged_unmapped', F.filter(f => f.flag === '??' || f.flag === '??claimed').length, d.chains.summary.flagged_unmapped);
 check('coverage orphan', D.summary.coverage.orphan, d.coverage.totals.orphan);
 let chainCount = 0, chainCountSrc = 0;
 for (const f of F) for (const l of Object.values(f.chains)) chainCount += l.length;

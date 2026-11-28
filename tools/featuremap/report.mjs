@@ -43,6 +43,7 @@ table(['What', 'Count'], [
   ['graph nodes', S.graph_nodes ?? 'n/a'],
   ['graph edges', S.graph_edges ?? 'n/a'],
   ['hubs (not expanded by chain search)', S.hubs],
+  [`generic UI nodes (in the entry walks of more than ${S.generic_limit} features)`, S.generic_ui_nodes],
   ['go/js symbols', S.coverage.symbols],
   ['symbols owned by a feature', S.coverage.owned],
   ['symbols shared (>25% of features)', S.coverage.shared],
@@ -66,13 +67,23 @@ table(['Breakdown', 'Counts'], [
 const flagged = d.features.filter(f => f.flag);
 p(`## Features flagged ?? or ??claimed (${flagged.length})`);
 p('');
-p('Why it stops and the farthest node come from the deepest `tried` search (ties: entry, config, output).');
+p('The stop comes from the `tried` search whose stop node is closest to a UI (`stop_type`: kind of the stop node, then entry, config, output, then depth). It is the last feature-specific node: the node closest to a UI on a path that');
+p('stays off generic nodes (shared runtime that the entry walks of many features reach). Where the search went on through shared code, the last column names where that climb ended.');
 p('');
-table(['Feature', 'Flag', 'Tier', 'Why it stops', 'Farthest node reached'], flagged.map(f => {
+table(['Feature', 'Flag', 'Tier', 'Stop reason', 'Why it stops', 'Last feature-specific node', 'Generic climb ended at'], flagged.map(f => {
   const t = farthest(f);
-  return [`**${f.id}**`, f.flag, f.tier, t ? `${t.type} (depth ${t.depth}): ${short(t.reason)}` : 'no search ran',
-    t && t.stopped_at ? `${code(t.stopped_at.id)} ${loc(t.stopped_at.file, t.stopped_at.line)}` : ''];
+  return [`**${f.id}**`, f.flag, f.tier, t ? t.category || '' : '', t ? `${t.type} (depth ${t.depth}): ${short(t.reason)}` : 'no search ran',
+    t && t.stopped_at ? `${code(t.stopped_at.id)} ${loc(t.stopped_at.file, t.stopped_at.line)}` : '',
+    t && t.generic_stop ? code(t.generic_stop.id) : ''];
 }));
+
+const gen = d.features.filter(f => f.ui_status === 'generic');
+p(`## Features reached only through shared runtime (generic, ${gen.length})`);
+p('');
+p(`Every chain of these features that does not end at a ui_expected id ends at a generic UI node (one the entry walks of more than ${d.chains.rules.generic_limit} features reach), or reaches its UI only through a generic node or a config key accessor. The UI shows only that the code runs somewhere behind the chat, a state refresh or a shared form.`);
+p('');
+const genOf = f => { const m = /^(\w+)\[(\d+)\]$/.exec(f.best_chain || ''); const c = m && f.chains && f.chains[m[1]] ? f.chains[m[1]][+m[2]] : null; return c && c.generic ? c.generic : null; };
+table(['Feature', 'Tier', 'UI end', 'Through (first shared node)', 'Best chain'], gen.map(f => { const g = genOf(f) || {}; const ui = (f.chain_text || '').split(' ').pop(); return [`**${f.id}**`, f.tier, code(ui), g.through ? `${code(g.through)} (${g.through_reach})` : '', code(f.chain_text)]; }));
 
 const chat = d.features.filter(f => f.ui_status === 'via_chat');
 p(`## Features reachable only through the chat box (via_chat, ${chat.length})`);

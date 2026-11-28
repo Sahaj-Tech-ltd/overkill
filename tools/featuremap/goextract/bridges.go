@@ -472,81 +472,15 @@ func (l *loader) registerRoute(isHTTP bool, pattern string, methods []string, ha
 // ── interface dispatch ──
 
 func (l *loader) dispatch() {
-	type cand struct {
-		tn     *types.TypeName
-		t, ptr types.Type
-		ms     *types.MethodSet
-		pms    *types.MethodSet
-	}
-	var ifaces []*types.TypeName
-	var cands []*cand
-	byName := map[string][]int{}
-	for _, tn := range l.namedTypes {
-		if tn.IsAlias() {
-			continue
+	implementations(l.namedTypes, l.namedTypes, func(_, _ *types.TypeName, cf, m *types.Func) {
+		cid, iid := l.methodID(cf), l.methodID(m)
+		if !strings.HasPrefix(cid, "go:") || !strings.HasPrefix(iid, "go:") {
+			return
 		}
-		named, ok := tn.Type().(*types.Named)
-		if !ok || named.TypeParams().Len() > 0 {
-			continue
-		}
-		if it, ok := named.Underlying().(*types.Interface); ok {
-			if it.NumMethods() > 0 {
-				ifaces = append(ifaces, tn)
-			}
-			continue
-		}
-		c := &cand{tn: tn, t: named, ptr: types.NewPointer(named)}
-		c.ms = types.NewMethodSet(c.t)
-		c.pms = types.NewMethodSet(c.ptr)
-		if c.pms.Len() == 0 {
-			continue
-		}
-		idx := len(cands)
-		cands = append(cands, c)
-		for i := 0; i < c.pms.Len(); i++ {
-			byName[c.pms.At(i).Obj().Name()] = append(byName[c.pms.At(i).Obj().Name()], idx)
-		}
-	}
-	for _, itn := range ifaces {
-		it := itn.Type().Underlying().(*types.Interface)
-		best := ""
-		for i := 0; i < it.NumMethods(); i++ {
-			n := it.Method(i).Name()
-			if best == "" || len(byName[n]) < len(byName[best]) {
-				best = n
-			}
-		}
-		for _, ci := range byName[best] {
-			c := cands[ci]
-			var ms *types.MethodSet
-			switch {
-			case types.Implements(c.t, it):
-				ms = c.ms
-			case types.Implements(c.ptr, it):
-				ms = c.pms
-			default:
-				continue
-			}
-			for i := 0; i < it.NumMethods(); i++ {
-				m := it.Method(i)
-				sel := ms.Lookup(m.Pkg(), m.Name())
-				if sel == nil {
-					continue
-				}
-				cf, ok := sel.Obj().(*types.Func)
-				if !ok {
-					continue
-				}
-				cid, iid := l.methodID(cf), l.methodID(m)
-				if !strings.HasPrefix(cid, "go:") || !strings.HasPrefix(iid, "go:") {
-					continue
-				}
-				at := l.loc(cf.Pos())
-				l.g.edge(cid, iid, "implements", at)
-				l.g.edge(iid, cid, "dispatch", at)
-			}
-		}
-	}
+		at := l.loc(cf.Pos())
+		l.g.edge(cid, iid, "implements", at)
+		l.g.edge(iid, cid, "dispatch", at)
+	})
 }
 
 // ── agent tools ──

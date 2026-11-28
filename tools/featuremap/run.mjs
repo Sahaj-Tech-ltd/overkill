@@ -2,8 +2,16 @@
 // run.mjs: regenerate the whole feature map in order, offline.
 //
 //   node tools/featuremap/run.mjs            (same as `make featuremap`)
-//   node tools/featuremap/run.mjs --hash     also print SHA-256 of every output (not _tmp/)
+//   node tools/featuremap/run.mjs --hash     also print SHA-256 of every output (not _tmp/), the wiki and the .scip files
 //                                            and of features.json and mapping/*.json
+//   node tools/featuremap/run.mjs --no-scip  skip the SCIP indexes (--scip, the default, writes them)
+//
+// SCIP (on by default): steps 1 and 2 also write .overkill/scip/overkill-go.scip
+// (every Go identifier, tests included) and .overkill/scip/overkill-js.scip
+// (the JS/TS definitions and references jsextract resolves). internal/codeintel
+// ingests .overkill/scip/*.scip on every `overkill index`, so symbol_lookup,
+// find_references and find_callers become precise without an external
+// indexer. See docs/code-intelligence.md.
 //
 // 1. Go extractor  -> docs/featuremap/raw/go.json
 // 2. JS extractor  -> docs/featuremap/raw/{desktop,tui,web,ide,website}.json (+ frontend-stats.json)
@@ -13,6 +21,9 @@
 // 5. viewer.mjs    -> docs/featuremap/index.html (one self-contained page, no network)
 // 6. viewer_check.mjs: parses index.html, checks its counts against REPORT.md and
 //                     chains.json, and runs the page script in a stand-in DOM
+// 7. wiki.mjs      -> docs/wiki/ (static HTML wiki, search index) and docs/wiki/md/ (the same pages as
+//                     Markdown); curated prose in tools/featuremap/wiki/prose/ passes a citation gate
+//                     (node tools/featuremap/wiki.mjs --check)
 //
 // No network: Go runs with GOPROXY=off GOWORK=off GOFLAGS=-mod=mod (the
 // extractor's own module; it loads the main repo read-only). Node uses
@@ -36,19 +47,28 @@ function step(name, cmd, args, opts = {}) {
 }
 
 const goEnv = { ...process.env, GOFLAGS: '-mod=mod', GOPROXY: 'off', GOWORK: 'off' };
-step('go extractor', 'go', ['run', '.', '-repo', '../../..', '-out', '../../../docs/featuremap/raw/go.json'], { cwd: path.join(HERE, 'goextract'), env: goEnv });
+const SCIP = !process.argv.includes('--no-scip');
+const goScip = SCIP ? ['-scip', '../../../.overkill/scip/overkill-go.scip'] : [];
+const jsScip = SCIP ? ['--scip', '.overkill/scip/overkill-js.scip'] : [];
+step('go extractor', 'go', ['run', '.', '-repo', '../../..', '-out', '../../../docs/featuremap/raw/go.json', ...goScip], { cwd: path.join(HERE, 'goextract'), env: goEnv });
 step('js selfcheck', process.execPath, [path.join(HERE, 'jsextract.mjs'), '--selfcheck']);
-step('js extractor', process.execPath, [path.join(HERE, 'jsextract.mjs')]);
+step('js extractor', process.execPath, [path.join(HERE, 'jsextract.mjs'), ...jsScip]);
 step('build', process.execPath, [path.join(HERE, 'build.mjs')]);
 step('report', process.execPath, [path.join(HERE, 'report.mjs')]);
 step('viewer', process.execPath, [path.join(HERE, 'viewer.mjs')]);
 step('viewer check', process.execPath, [path.join(HERE, 'viewer_check.mjs')]);
+step('wiki', process.execPath, [path.join(HERE, 'wiki.mjs')]);
 
 if (process.argv.includes('--hash')) {
   const files = [];
   // _tmp/ holds checker builds (build.mjs --out docs/featuremap/_tmp/<label>), not outputs of this run
   const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== "_tmp") walk(p); } else files.push(p); } };
   walk(OUT);
+  // the wiki (docs/wiki, including the gitignored md/ mirror)
+  const WIKI = path.join(ROOT, 'docs', 'wiki');
+  if (fs.existsSync(WIKI)) walk(WIKI);
+  // the SCIP indexes (gitignored, machine-specific root URI, but deterministic for one checkout)
+  if (SCIP) for (const f of ['overkill-go.scip', 'overkill-js.scip']) { const p = path.join(ROOT, '.overkill', 'scip', f); if (fs.existsSync(p)) files.push(p); }
   // the curated inputs too, so two runs can show they read the same mapping
   files.push(path.join(HERE, 'features.json'));
   const MAP = path.join(HERE, 'mapping');

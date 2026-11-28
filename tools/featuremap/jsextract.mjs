@@ -8,8 +8,9 @@
 // iterated is either insertion-ordered from a sorted file list or sorted explicitly,
 // and the final nodes/edges are sorted and de-duplicated. Same commit -> same bytes.
 //
-// Usage: node tools/featuremap/jsextract.mjs [--root <repo>] [--out docs/featuremap/raw]
+// Usage: node tools/featuremap/jsextract.mjs [--root <repo>] [--out docs/featuremap/raw] [--scip <file.scip>]
 // Writes <out>/desktop.json, <out>/tui.json, <out>/web.json, <out>/ide.json, <out>/website.json, <out>/frontend-stats.json
+// --scip also writes a SCIP index of the definitions and resolved references (see emitScip below).
 //
 // Edge conventions (see docs in the stats file "conventions" block):
 //   ui -binds-> jsfunc            element wired to a handler (addEventListener, on*, JSX on*, keys)
@@ -205,7 +206,7 @@ function lex(src, jsx) {
       if (c === '`') { readTemplate(); continue; }
       if (isIdStart(c) || (c === '#' && isIdStart(src[i + 1] || ''))) {
         const s = i; i++; while (i < n && isIdPart(src[i])) i++;
-        push('id', src.slice(s, i), line); continue;
+        push('id', src.slice(s, i), line, { s }); continue;
       }
       if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || ''))) {
         const s = i; i++;
@@ -2936,6 +2937,179 @@ function extractClaims(G, rel, src) {
   visit(root);
 }
 
+// ---------------------------------------------------------------- SCIP index (--scip)
+// A SCIP index (scip.proto, github.com/scip-code/scip) of what this extractor resolves, for
+// internal/codeintel's precise navigation: one document per lexed code file (desktop/src, tui/src,
+// internal/web/static, ide/vscode), a definition occurrence at the name token of every named function,
+// arrow, method, class and object/array literal def, and a reference occurrence at every identifier
+// that resolves to one of those defs (bare names through scope bindings and imports, member chains such
+// as this.x / obj.y / mod.z through resolveChain). Import bindings are references with the Import role.
+// Plain variables, parameters and names the resolver cannot follow get no occurrence: the index is
+// precise where it speaks, not complete. Positions are exact (token offsets, UTF-16 code units).
+// Symbols: "scip-typescript npm <package> . <dir>/`<file>`/<descriptors>", e.g.
+//   scip-typescript npm overkill-desktop . src/`main.cjs`/createWindow().
+//   scip-typescript npm overkill-tui . src/`app.tsx`/App().
+// Classes end in '#', functions and methods in '().', object/array literals in '.'; duplicate names in
+// one file carry the extractor's @L<line> suffix.
+const SCIP_PACKAGES = [['desktop/', 'desktop'], ['tui/', 'tui'], ['internal/web/static/', 'internal/web/static'], ['ide/vscode/', 'ide/vscode']];
+function scipPackageOf(rel) {
+  for (const [prefix, dir] of SCIP_PACKAGES) {
+    if (!rel.startsWith(prefix)) continue;
+    let name = dir;
+    try { const pj = JSON.parse(fs.readFileSync(path.join(ROOT, dir, 'package.json'), 'utf8')); if (typeof pj.name === 'string' && pj.name) name = pj.name; } catch { /* no package.json */ }
+    return { dir, name, sub: rel.slice(prefix.length) };
+  }
+  return { dir: '', name: '.', sub: rel };
+}
+function scipEscape(name) {
+  return /^[A-Za-z0-9_+\-$]+$/.test(name) ? name : '`' + String(name).replace(/`/g, '``') + '`';
+}
+function scipFilePrefix(rel) {
+  const p = scipPackageOf(rel);
+  const parts = p.sub.split('/');
+  const file = parts.pop();
+  return `scip-typescript npm ${p.name.replace(/ /g, '  ')} . ` + parts.map(d => scipEscape(d) + '/').join('') + scipEscape(file) + '/';
+}
+function scipSymbolOf(d) {
+  if (!d || d.transparent || d.kind === 'synthetic' || d.kind === 'module' || !d.local) return '';
+  if (d.scipSym !== undefined) return d.scipSym;
+  d.scipSym = '';
+  let o = d.owner; while (o && o.transparent) o = o.owner;
+  let base;
+  if (o) { base = scipSymbolOf(o); if (!base) return ''; }
+  else base = scipFilePrefix(d.file);
+  const m = /@L\d+(?:\.\d+)?$/.exec(d.qual || '');
+  const name = scipEscape(d.local + (m ? m[0] : ''));
+  const suffix = d.kind === 'class' ? '#' : FUNCISH.has(d.kind) ? '().' : '.';
+  d.scipSym = base + name + suffix;
+  return d.scipSym;
+}
+// SCIP SymbolInformation.Kind
+const SCIP_KIND = { class: 7, function: 17, arrow: 17, method: 26, object: 61, array: 61 };
+
+class PB {
+  constructor() { this.parts = []; this.len = 0; }
+  raw(buf) { this.parts.push(buf); this.len += buf.length; return this; }
+  uv(v) { const out = []; v = Math.max(0, Math.floor(v)); while (v > 127) { out.push((v & 127) | 128); v = Math.floor(v / 128); } out.push(v); return this.raw(Buffer.from(out)); }
+  tag(num, typ) { return this.uv(num * 8 + typ); }
+  varint(num, v) { return this.tag(num, 0).uv(v); }
+  bytes(num, buf) { return this.tag(num, 2).uv(buf.length).raw(buf); }
+  str(num, s) { return this.bytes(num, Buffer.from(s, 'utf8')); }
+  msg(num, pb) { return this.bytes(num, pb.done()); }
+  packed(num, vs) { const p = new PB(); for (const v of vs) p.uv(v); return this.bytes(num, p.done()); }
+  done() { return Buffer.concat(this.parts, this.len); }
+}
+
+function emitScip(outFile) {
+  const docs = [];
+  let nOcc = 0, nSym = 0;
+  for (const rel of [...FILES.keys()].sort(cmp)) {
+    const F = FILES.get(rel);
+    const T = F.toks, src = F.src;
+    const lineStarts = [0];
+    for (let k = 0; k < src.length; k++) if (src.charCodeAt(k) === 10) lineStarts.push(k + 1);
+    const posOf = off => { let lo = 0, hi = lineStarts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lineStarts[mid] <= off) lo = mid; else hi = mid - 1; } return [lo, off - lineStarts[lo]]; };
+    const lineLen = ln => { const a = lineStarts[ln] ?? src.length; const b = ln + 1 < lineStarts.length ? lineStarts[ln + 1] - 1 : src.length; return Math.max(0, b - a); };
+    const occs = [];
+    const syms = new Map();
+    const isIdTok = k => T[k] && T[k].t === 'id' && T[k].s !== undefined;
+    const add = (k, sym, roles, enc) => { const [ln, col] = posOf(T[k].s); occs.push({ ln, col, end: col + T[k].v.length, sym, roles, enc }); };
+    // definitions: the name token of each named def
+    const defTok = new Set();
+    for (const d of F.defs) {
+      const sym = scipSymbolOf(d);
+      if (!sym) continue;
+      // the name token: an identifier spelled d.local near the def start, declaration names first,
+      // then the closest one at or before the start (methods, 'const x = () =>'), then after it ('function x')
+      let best = -1, bestScore = Infinity;
+      for (let k = Math.max(0, d.start - 8); k <= Math.min(T.length - 1, d.start + 3); k++) {
+        if (!isIdTok(k) || T[k].v !== d.local) continue;
+        const score = (F.declNames.has(k) ? 0 : 100) + (k <= d.start ? d.start - k : k - d.start + 10);
+        if (score < bestScore) { best = k; bestScore = score; }
+      }
+      if (best < 0 || defTok.has(best)) continue;
+      defTok.add(best);
+      const startOff = Math.min(T[best].s, T[d.start] && T[d.start].s !== undefined ? T[d.start].s : T[best].s);
+      const sl = posOf(startOff)[0];
+      const el = Math.max(sl, ((T[Math.min(d.end, T.length - 1)] || {}).line || sl + 1) - 1);
+      add(best, sym, 1, [sl, 0, el, lineLen(el)]);
+      if (!syms.has(sym)) syms.set(sym, { sym, display: d.local, kind: SCIP_KIND[d.kind] || 0 });
+    }
+    // import bindings
+    const importTok = new Set();
+    for (const [local, imp] of F.imports) {
+      const k = imp.idx;
+      if (k == null || !isIdTok(k) || T[k].v !== local) continue;
+      importTok.add(k);
+      const r = resolveRef(F, local, k);
+      if (r && (r.type === 'def' || r.type === 'class' || r.type === 'obj')) { const sym = scipSymbolOf(r.def); if (sym) add(k, sym, 2); }
+    }
+    // references
+    for (let k = 0; k < T.length; k++) {
+      if (!isIdTok(k) || defTok.has(k) || importTok.has(k) || F.declNames.has(k)) continue;
+      const v = T[k].v;
+      if (KEYWORDS.has(v)) continue;
+      const prev = T[k - 1], next = T[k + 1];
+      const member = prev && prev.t === 'p' && (prev.v === '.' || prev.v === '?.');
+      let r = null;
+      if (member) {
+        const ch = F.H.chainBack(k);
+        if (ch.dynamic) continue;
+        r = resolveChain(F, ch.segs, k);
+      } else {
+        if (next && next.t === 'p' && next.v === ':' && prev && prev.t === 'p' && (prev.v === '{' || prev.v === ',')) continue; // object key
+        if (prev && prev.t === 'id' && (prev.v === 'function' || prev.v === 'class' || prev.v === 'get' || prev.v === 'set')) continue;
+        r = resolveRef(F, v, k);
+      }
+      if (!r || !(r.type === 'def' || r.type === 'class' || r.type === 'obj')) continue;
+      const sym = scipSymbolOf(r.def);
+      if (!sym) continue;
+      let roles = 0;
+      if (next && next.t === 'p' && /^(=|\+=|-=|\*=|\/=|%=|\|\|=|&&=|\?\?=)$/.test(next.v)) roles |= 4;
+      add(k, sym, roles);
+    }
+    if (!occs.length) continue;
+    occs.sort((a, b) => a.ln - b.ln || a.col - b.col || a.end - b.end || cmp(a.sym, b.sym) || a.roles - b.roles);
+    const doc = new PB();
+    doc.str(1, rel);
+    let last = null;
+    for (const o of occs) {
+      if (last && last.ln === o.ln && last.col === o.col && last.end === o.end && last.sym === o.sym && last.roles === o.roles) continue;
+      last = o;
+      const ob = new PB();
+      ob.packed(1, [o.ln, o.col, o.end]);
+      ob.str(2, o.sym);
+      if (o.roles) ob.varint(3, o.roles);
+      if (o.enc) ob.packed(7, o.enc);
+      doc.msg(2, ob);
+      nOcc++;
+    }
+    for (const s of [...syms.keys()].sort(cmp)) {
+      const info = syms.get(s);
+      const sb = new PB();
+      sb.str(1, info.sym);
+      if (info.kind) sb.varint(5, info.kind);
+      sb.str(6, info.display);
+      doc.msg(3, sb);
+      nSym++;
+    }
+    doc.str(4, F.isTS ? (F.ext === '.tsx' ? 'typescriptreact' : 'typescript') : (F.ext === '.jsx' ? 'javascriptreact' : 'javascript'));
+    doc.varint(6, 2); // position_encoding: UTF16CodeUnitOffsetFromLineStart
+    docs.push(doc.done());
+  }
+  const idx = new PB();
+  const meta = new PB();
+  meta.msg(2, new PB().str(1, 'overkill-jsextract').str(2, '1'));
+  meta.str(3, 'file:///' + toPosix(ROOT).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:'));
+  meta.varint(4, 1);
+  idx.msg(1, meta);
+  for (const d of docs) idx.bytes(2, d);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile + '.tmp', idx.done());
+  fs.renameSync(outFile + '.tmp', outFile);
+  process.stderr.write(`jsextract: wrote ${toPosix(path.relative(ROOT, outFile))} (documents=${docs.length} occurrences=${nOcc} symbols=${nSym})\n`);
+}
+
 // ---------------------------------------------------------------- driver
 function selfcheck() {
   let bad = 0;
@@ -3090,6 +3264,8 @@ function main() {
     },
   };
   write('frontend-stats.json', stats);
+  const scipOut = argVal('--scip', '');
+  if (scipOut) emitScip(path.resolve(ROOT, scipOut));
   process.stdout.write(JSON.stringify(stats.graphs, null, 1) + '\n' + JSON.stringify(stats.calls) + '\n');
 }
 

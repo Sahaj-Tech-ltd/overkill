@@ -15,14 +15,15 @@ import (
 
 // NewCodeIntelTools returns the code and docs retrieval tools for the
 // workspace at root: code_search, symbol_lookup, find_references,
-// find_callers, read_file_slice, resolve_library_id and query_docs. They
-// share the process-wide code index (internal/codeintel) and a per-workspace
-// docs store (internal/docsctx). All are read-only.
+// find_callers, read_file_slice, resolve_library_id, query_docs and
+// feature_lookup. They share the process-wide code index (internal/codeintel),
+// a per-workspace docs store (internal/docsctx) and the workspace's feature
+// map (internal/featuremap, feature_lookup.go). All are read-only.
 func NewCodeIntelTools(root string) []Tool {
 	b := &codeIntelBase{root: root}
 	return []Tool{
 		&codeSearchTool{b}, &symbolLookupTool{b}, &findReferencesTool{b}, &findCallersTool{b}, &readFileSliceTool{b},
-		&resolveLibraryTool{b}, &queryDocsTool{b},
+		&resolveLibraryTool{b}, &queryDocsTool{b}, &featureLookupTool{b},
 	}
 }
 

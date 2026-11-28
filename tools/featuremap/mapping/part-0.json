@@ -271,7 +271,7 @@
         {
           "node": "js:desktop/src/team.js#AUTO_TABS[alarms].render",
           "file": "desktop/src/team.js",
-          "line": 3349,
+          "line": 3350,
           "note": "alarm list/set/cancel through Overkill tools"
         },
         {
@@ -283,7 +283,7 @@
         {
           "node": "js:desktop/src/main.cjs#cliCalls.cronList",
           "file": "desktop/src/main.cjs",
-          "line": 414,
+          "line": 418,
           "note": "cron jobs via `overkill cron list --json`"
         }
       ],
@@ -302,6 +302,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: kept checker's showAutoTab/openAuto seeds. showAutoTab calls the AUTO_TABS entry via tab.render(pane) (team.js:3443), which the extractor does not resolve; openAuto (3461) is bound at 3469. Best chain team-auto-open -binds-> click handler -uses-> openAuto is real"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3349 -> 3350; evidence desktop/src/main.cjs:414 -> 418"
         }
       ]
     },
@@ -434,7 +439,7 @@
         {
           "node": "js:desktop/src/team.js#on:team-browser-ask:click",
           "file": "desktop/src/team.js",
-          "line": 4372,
+          "line": 4373,
           "note": "screenshot attached to the selected session"
         },
         {
@@ -455,6 +460,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4372 -> 4373"
         }
       ]
     },
@@ -509,7 +519,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:canvas:saveSnapshot",
           "file": "desktop/src/main.cjs",
-          "line": 818,
+          "line": 822,
           "note": "desktop PNG export of a rendered surface"
         }
       ],
@@ -523,6 +533,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: canvas_states migration (internal/web/canvas_store.go:32), overkill.canvas.v1 (canvas_model.go:14), canvas tool (tools/canvas.go:17), canvas.* switch (api/canvas_handlers.go:98-102), desktop:canvas:saveSnapshot (main.cjs:818). Best chain canvas-save -> api.saveCanvasSnapshot (canvas-panel.js:29-33) is real"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:818 -> 822"
         }
       ]
     },
@@ -662,7 +677,7 @@
         {
           "node": "js:desktop/src/team.js#homePicker",
           "file": "desktop/src/team.js",
-          "line": 4576,
+          "line": 4577,
           "note": "per-panel home select"
         }
       ],
@@ -681,6 +696,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: kept checker's ui_expected. homePicker builds the select (team.js:4576-4583) and binds change at 4582; team-extras.cjs:222 labels features/setFeature/soulRead as the home switch section, homeDir/homeEnv at 194-195. Best chain is real"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4576 -> 4577"
         }
       ]
     },
@@ -918,19 +938,19 @@
         {
           "node": "js:desktop/src/main.cjs#cliCalls.doctor",
           "file": "desktop/src/main.cjs",
-          "line": 403,
+          "line": 407,
           "note": "`overkill doctor --json` for the Health tab"
         },
         {
           "node": "js:desktop/src/team.js#EXT_TABS[health].render",
           "file": "desktop/src/team.js",
-          "line": 3528,
+          "line": 3529,
           "note": "health check tab"
         },
         {
           "node": "js:desktop/src/team.js#EXT_TABS[tools].render",
           "file": "desktop/src/team.js",
-          "line": 3611,
+          "line": 3612,
           "note": "agent tool list"
         }
       ],
@@ -949,6 +969,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: kept checker's showExtTab seed. showExtTab calls EXT_TABS.find(...).render(pane) (team.js:3628); team-ext-tabs keydown handler calls it (3637-3642), team-ext-open at 3644. Best chain is real"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:403 -> 407; evidence desktop/src/team.js:3528 -> 3529; evidence desktop/src/team.js:3611 -> 3612"
         }
       ]
     },
@@ -1062,7 +1087,7 @@
         "js:desktop/src/team.js#stepFind",
         "js:desktop/src/team.js#closeFind",
         "js:desktop/src/team.js#clearFind",
-        "js:desktop/src/team.js#on:document:keydown@L2904"
+        "js:desktop/src/team.js#on:document:keydown@L2905"
       ],
       "ui_expected": [
         "ui:desktop#dyn:team.js:openFind/s.findInput",
@@ -1075,15 +1100,15 @@
       "claim_note": "The document keydown handler opens the find bar on Ctrl/Cmd+F when the team view is showing (desktop/src/team.js:2909-2912); openFind (team.js:2881-2901) builds the bar, runFind/paintFind highlight matches with CSS highlights, Enter/Shift+Enter step through them.",
       "evidence": [
         {
-          "node": "js:desktop/src/team.js#on:document:keydown@L2904",
+          "node": "js:desktop/src/team.js#on:document:keydown@L2905",
           "file": "desktop/src/team.js",
-          "line": 2909,
+          "line": 2910,
           "note": "Ctrl+F opens the find bar"
         },
         {
           "node": "js:desktop/src/team.js#openFind",
           "file": "desktop/src/team.js",
-          "line": 2881,
+          "line": 2882,
           "note": "find bar with prev/next/close"
         }
       ],
@@ -1092,6 +1117,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: seeds on:document:keydown@L2904 -> on:document:keydown@L2905; evidence node on:document:keydown@L2904 -> on:document:keydown@L2905; evidence desktop/src/team.js:2909 -> 2910; evidence desktop/src/team.js:2881 -> 2882"
         }
       ]
     },
@@ -1237,25 +1267,25 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:tools:call",
           "file": "desktop/src/main.cjs",
-          "line": 346,
+          "line": 347,
           "note": "allow-listed Overkill tools for the panels"
         },
         {
           "node": "js:desktop/src/team.js#MEMORY_TABS[orders].render",
           "file": "desktop/src/team.js",
-          "line": 3205,
+          "line": 3206,
           "note": "standing orders via standing_order_* tools"
         },
         {
           "node": "js:desktop/src/team.js#MEMORY_TABS[soul].render",
           "file": "desktop/src/team.js",
-          "line": 3196,
+          "line": 3197,
           "note": "soul.md read/write"
         },
         {
           "node": "js:desktop/src/team.js#showMemoryTab",
           "file": "desktop/src/team.js",
-          "line": 3278,
+          "line": 3279,
           "note": "tab dispatcher: finds the MEMORY_TABS entry and calls tab.render(pane) at 3286; called by team-memory-open (3304) and the tab buttons (3290)"
         }
       ],
@@ -1274,6 +1304,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "removed seed memCall: a one-line hub wrapper over overkillTools.call (team.js:3188), also used by the automation panel's autoCall (team.js:3313); preload:overkill.overkillTools.call is already seeded"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:346 -> 347; evidence desktop/src/team.js:3205 -> 3206; evidence desktop/src/team.js:3196 -> 3197; evidence desktop/src/team.js:3278 -> 3279"
         }
       ]
     },
@@ -1436,7 +1471,7 @@
         {
           "node": "js:desktop/src/team.js#paintPhone",
           "file": "desktop/src/team.js",
-          "line": 3663,
+          "line": 3664,
           "note": "links shown as text with Copy link, no QR"
         },
         {
@@ -1461,6 +1496,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "added seeds preload:overkill.remote.state/stop/revoke/push (catalog seeds the mapper dropped; all phone-only, main.cjs:486-495). The team-phone-open handler calls remote.push (team.js:3673), so team-phone-open now has a real path; chains.json keeps only 3 entry chains, so it can still be listed unreached"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3663 -> 3664"
         }
       ]
     },
@@ -1490,7 +1530,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "PrWatcher polls with gh: pollPr reports failing checks, new review feedback and merge conflicts (desktop/src/pr-watch.cjs:307-388, conflict at 346), pollRepo reports new PRs (454-); main.cjs's trigger listener sends each event to the watch's account session, starting one if needed (desktop/src/main.cjs:245-252).",
+      "claim_note": "PrWatcher polls with gh: pollPr reports failing checks, new review feedback and merge conflicts (desktop/src/pr-watch.cjs:307-388, conflict at 346), pollRepo reports new PRs (454-); main.cjs's trigger listener sends each event to the watch's account session, starting one if needed (desktop/src/main.cjs:245-252). Since the feat/git-features merge, the Git window PR inbox can hand a PR to this watcher (Watch with PR agent: gitHandlers.inboxWatch -> prWatcher.add, desktop/src/git-ipc.cjs:88-95); see desktop-pr-inbox.",
       "evidence": [
         {
           "node": "js:desktop/src/pr-watch.cjs#PrWatcher.pollPr",
@@ -1510,6 +1550,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, the Git window PR inbox can hand a PR to this watcher (Watch with PR agent: gitHandlers.inboxWatch -> prWatcher.add, desktop/src/git-ipc.cjs:88-95); see desktop-pr-inbox."
         }
       ]
     },
@@ -2127,7 +2172,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "GitPanel (desktop/src/git-panel.cjs:22-131) does status, diff, discard, commit, pull, push and `gh pr create`; draftMessage feeds the diff to a one-shot model call for a commit message (desktop/src/main.cjs:323-327). It works on the workspace or the selected session's worktree (main.cjs:314).",
+      "claim_note": "GitPanel (desktop/src/git-panel.cjs:22-131) does status, diff, discard, commit, pull, push and `gh pr create`; draftMessage feeds the diff to a one-shot model call for a commit message (desktop/src/main.cjs:323-327). It works on the workspace or the selected session's worktree (main.cjs:314). Since the feat/git-features merge, git-graph.js hook() also injects a Graph & history button, Blame/History per file and a Write with AI PR draft into this dialog (desktop/src/git-graph.js:503-522); those belong to desktop-git-graph, desktop-git-file-history-blame and desktop-git-ai-writing. The panel's own status/diff/commit/pull/push/PR code is unchanged.",
       "evidence": [
         {
           "node": "js:desktop/src/git-panel.cjs#GitPanel.createPr",
@@ -2157,6 +2202,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: kept checker's removal of AgentHub.oneShot (generic one-shot call). team-git-commit and team-git-pr do have real paths (team.js:2991-2994, 3014-3017 invoke git.commit/git.pr); they show unreached only because chains.json keeps 3 entry chains"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, git-graph.js hook() also injects a Graph & history button, Blame/History per file and a Write with AI PR draft into this dialog (desktop/src/git-graph.js:503-522); those belong to desktop-git-graph, desktop-git-file-history-blame and desktop-git-ai-writing. The panel's own status/diff/commit/pull/push/PR code is unchanged."
         }
       ]
     },
@@ -2211,7 +2261,7 @@
         "js:desktop/src/team.js#renderPalette",
         "js:desktop/src/team.js#runPalette",
         "js:desktop/src/team.js#closePalette",
-        "js:desktop/src/team.js#on:document:keydown@L2904"
+        "js:desktop/src/team.js#on:document:keydown@L2905"
       ],
       "ui_expected": [
         "ui:desktop#team-palette",
@@ -2226,13 +2276,13 @@
         {
           "node": "js:desktop/src/team.js#paletteCommands",
           "file": "desktop/src/team.js",
-          "line": 2784,
+          "line": 2785,
           "note": "panels, session actions, saved prompts, extension commands"
         },
         {
-          "node": "js:desktop/src/team.js#on:document:keydown@L2904",
+          "node": "js:desktop/src/team.js#on:document:keydown@L2905",
           "file": "desktop/src/team.js",
-          "line": 2906,
+          "line": 2907,
           "note": "Ctrl+K shortcut"
         }
       ],
@@ -2251,6 +2301,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: kept checker's removal of openKeys/team-keys (Keyboard shortcuts dialog, index.html:340, Ctrl+/ at team.js:1586). Ctrl+K at team.js:2906-2908, openPalette bound to team-palette-open. Best chain is real"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: seeds on:document:keydown@L2904 -> on:document:keydown@L2905; evidence desktop/src/team.js:2784 -> 2785; evidence node on:document:keydown@L2904 -> on:document:keydown@L2905; evidence desktop/src/team.js:2906 -> 2907"
         }
       ]
     },
@@ -2325,7 +2380,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "startSession with worktree:true creates a new branch in its own git worktree (desktop/src/agent-hub.cjs:1213-1214, desktop/src/worktrees.cjs:38); mergeWorktree and removeWorktree (agent-hub.cjs:2317-2335) merge it back or remove it.",
+      "claim_note": "startSession with worktree:true creates a new branch in its own git worktree (desktop/src/agent-hub.cjs:1213-1214, desktop/src/worktrees.cjs:38); mergeWorktree and removeWorktree (agent-hub.cjs:2317-2335) merge it back or remove it. Since the feat/git-features merge, the Git window can also start a session inside an existing worktree (Start session here: git-ipc.cjs:63-73, hub.startSession({workspace})) and add/remove/prune worktrees outside the worktree:true path; see desktop-git-branches-worktrees.",
       "evidence": [
         {
           "node": "js:desktop/src/worktrees.cjs#Worktrees.create",
@@ -2345,6 +2400,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, the Git window can also start a session inside an existing worktree (Start session here: git-ipc.cjs:63-73, hub.startSession({workspace})) and add/remove/prune worktrees outside the worktree:true path; see desktop-git-branches-worktrees."
         }
       ]
     },
@@ -2435,7 +2495,7 @@
         {
           "node": "js:desktop/src/team.js#setTerminalOpen",
           "file": "desktop/src/team.js",
-          "line": 4181,
+          "line": 4182,
           "note": "drawer toggle"
         }
       ],
@@ -2449,6 +2509,11 @@
           "round": "recheck",
           "by": "reviewer-2",
           "change": "no change: Best chain team-terminal-form submit (team.js:4263) -> preload terminal.input -> ipc -> terminalCalls.input (main.cjs:210) -> Terminals.input checked"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4181 -> 4182"
         }
       ]
     },
@@ -2541,7 +2606,7 @@
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:saveText",
           "file": "desktop/src/main.cjs",
-          "line": 730,
+          "line": 734,
           "note": "save dialog"
         }
       ],
@@ -2550,6 +2615,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:730 -> 734"
         }
       ]
     },
@@ -2799,7 +2869,7 @@
         {
           "node": "js:desktop/src/main.cjs#runPrompt",
           "file": "desktop/src/main.cjs",
-          "line": 557,
+          "line": 561,
           "note": "prompt target"
         }
       ],
@@ -2808,6 +2878,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:557 -> 561"
         }
       ]
     },
@@ -2901,13 +2976,13 @@
         {
           "node": "js:desktop/src/main.cjs#rulesPath",
           "file": "desktop/src/main.cjs",
-          "line": 708,
+          "line": 712,
           "note": "only CLAUDE.md / AGENTS.md at the root"
         },
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:rules:write",
           "file": "desktop/src/main.cjs",
-          "line": 724,
+          "line": 728,
           "note": "writes the file"
         }
       ],
@@ -2916,6 +2991,11 @@
           "round": "map",
           "by": "mapper-0",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:708 -> 712; evidence desktop/src/main.cjs:724 -> 728"
         }
       ]
     }

@@ -56,7 +56,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDefaultRegistry",
           "file": "internal/tools/factory.go",
-          "line": 376,
+          "line": 384,
           "note": "wall_architecture registered whenever deps.ArchitectureWall is set"
         },
         {
@@ -87,6 +87,11 @@
           "round": "recheck",
           "by": "reviewer-0",
           "change": "added ui_expected ui:desktop#exclusives-refresh. exclusives-list is only painted by harness.js paintExclusives (harness.js:240-257), so a chain can never reach it; the Refresh button in the same panel re-reads exclusives.status (harness.js:230-238, 287). The checkTestWalls row lists the architecture wall tool when registered (exclusives.go:289-290). Now confirmed."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:376 -> 384"
         }
       ]
     },
@@ -137,7 +142,7 @@
         {
           "node": "js:desktop/src/team.js#MEMORY_TABS[automemory].render",
           "file": "desktop/src/team.js",
-          "line": 3262,
+          "line": 3263,
           "note": "desktop lists saved facts"
         }
       ],
@@ -156,6 +161,11 @@
           "round": "recheck",
           "by": "reviewer-0",
           "change": "none: checker's settings-form addition verified (renderer.js:759-765 readBehaviour, settings.cjs:193). The chain hop validateExclusives -> cfg:auto_memory.enabled (settings.cjs:63) is the managed-key check on the same save path; the actual write is configTOML at backend start."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3262 -> 3263"
         }
       ]
     },
@@ -176,7 +186,7 @@
       "ui_expected": [],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Before each tool call the loop runs emitImpact (internal/agent/react.go:143), which calls Forethinker.Assess for affected paths, protected paths and a low/medium/high risk (internal/agent/forethought.go:125-177) and emits a tool_impact event (agent.go:1599-1626); separately checkProtectedPaths blocks writes to protected state (tool_scan.go:172). The assessment informs only, and no frontend renders tool_impact.",
+      "claim_note": "Before each tool call the loop runs emitImpact (internal/agent/react.go:143), which calls Forethinker.Assess for affected paths, protected paths and a low/medium/high risk (internal/agent/forethought.go:125-177) and emits a tool_impact event (agent.go:1599-1626); separately checkProtectedPaths blocks writes to protected state (tool_scan.go:172). The assessment informs only, and no frontend renders tool_impact. Not the same as blast-radius-hooks (feat/code-intel): that feature lists call sites from the code index in Claude Code hooks behind the blast_radius flag. Forethinker/emitImpact here are unchanged.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.step",
@@ -202,6 +212,11 @@
           "round": "map",
           "by": "mapper-3",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Not the same as blast-radius-hooks (feat/code-intel): that feature lists call sites from the code index in Claude Code hooks behind the blast_radius flag. Forethinker/emitImpact here are unchanged."
         }
       ]
     },
@@ -837,7 +852,7 @@
         {
           "node": "js:desktop/src/team.js#MEMORY_TABS[tags].render.load",
           "file": "desktop/src/team.js",
-          "line": 3239,
+          "line": 3240,
           "note": "desktop Tags tab"
         }
       ],
@@ -846,6 +861,11 @@
           "round": "map",
           "by": "mapper-3",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3239 -> 3240"
         }
       ]
     },
@@ -1314,7 +1334,7 @@
         {
           "node": "js:desktop/src/team.js#on:team-import-apply:click",
           "file": "desktop/src/team.js",
-          "line": 3937,
+          "line": 3938,
           "note": "Import button"
         }
       ],
@@ -1323,6 +1343,11 @@
           "round": "map",
           "by": "mapper-3",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3937 -> 3938"
         }
       ]
     },
@@ -1570,7 +1595,7 @@
       "ui_expected": [],
       "implementation": "stub",
       "claim_check": "contradicts",
-      "claim_note": "Only overkill run wires them: NewPrivilegeGate(ModeWriter) (cmd/overkill/run.go:318) and a PermissionManager passed to the command scanner (run.go:222,244). PrivilegeGate has only reader/writer modes (internal/security/privilege.go:21-22), writer allows everything (privilege.go:67) and SetPrivilegeMode has no caller; nothing calls PermissionManager.Allow, so no dialog ever asks to escalate and blocked commands stay blocked.",
+      "claim_note": "Only overkill run wires them: NewPrivilegeGate(ModeWriter) (cmd/overkill/run.go:318) and a PermissionManager passed to the command scanner (run.go:222,244). PrivilegeGate has only reader/writer modes (internal/security/privilege.go:21-22), writer allows everything (privilege.go:67) and SetPrivilegeMode has no caller; nothing calls PermissionManager.Allow, so no dialog ever asks to escalate and blocked commands stay blocked. Since the feat/git-features merge, IsWriteLikeTool also lists the five git insight tools as read-only (internal/security/privilege.go:87); the gate itself is unchanged.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
@@ -1607,6 +1632,11 @@
           "round": "recheck",
           "by": "reviewer-0",
           "change": "none: verified privilege.go:21-22 (reader/writer only), privilege.go:67 writer allows everything, NewPrivilegeGate/NewPermissionManager only in run.go:222,318, PermissionManager.Allow has no caller. The derived chain through IsWriteLikeTool (react.go:410, stream.go:667) is the readonly/plan-mode check, not an escalation dialog."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, IsWriteLikeTool also lists the five git insight tools as read-only (internal/security/privilege.go:87); the gate itself is unchanged."
         }
       ]
     },
@@ -1713,7 +1743,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostWrite",
           "file": "cmd/overkill/hook.go",
-          "line": 412,
+          "line": 418,
           "note": "hook path reuses verify.VerifyPaths"
         }
       ],
@@ -1727,6 +1757,11 @@
           "round": "recheck",
           "by": "reviewer-0",
           "change": "added seeds preload:overkill.verification and TestPanel, and ui_expected ui:desktop#team-tab-* (the Checks tab click handler is bound by name at workspace.js:302-305; team-tab-checks itself gets no binds edge). The old best chain went through ipc:desktop:coordination:cancel, a false hop (main.cjs:811 maps cancel to coordination.cancel). Now confirmed via team-tab-* -> tab -> refresh -> loadChecks -> preload overkill.verification."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence cmd/overkill/hook.go:412 -> 418"
         }
       ]
     },
@@ -1976,7 +2011,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "hookPreTool answers 'ask' for destructive shell commands (monitor.DestructiveCommand) and credential reads, and 'deny' for writes to protected Overkill state (cmd/overkill/hook.go:148-171); post-tool scans results with the injection scanner and reports broken files after writes (hook.go:296-400). The hub writes a safety-hooks.json with PreToolUse/PostToolUse entries for Claude Code sessions and calls `overkill hook` directly for Codex (desktop/src/agent-hub.cjs:1563-1590), switchable with the team-safety-hooks toggle.",
+      "claim_note": "hookPreTool answers 'ask' for destructive shell commands (monitor.DestructiveCommand) and credential reads, and 'deny' for writes to protected Overkill state (cmd/overkill/hook.go:148-171); post-tool scans results with the injection scanner and reports broken files after writes (hook.go:296-400). The hub writes a safety-hooks.json with PreToolUse/PostToolUse entries for Claude Code sessions and calls `overkill hook` directly for Codex (desktop/src/agent-hub.cjs:1563-1590), switchable with the team-safety-hooks toggle. Since the feat/code-intel merge, hookPreTool and hookPostTool also append blast-radius context when the blast_radius flag is on (cmd/overkill/hook.go:170,307), and the desktop PreToolUse matcher includes ExitPlanMode for it (desktop/src/agent-hub.cjs:313); see blast-radius-hooks. The safety checks are unchanged.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPreTool",
@@ -1987,7 +2022,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostInjection",
           "file": "cmd/overkill/hook.go",
-          "line": 310,
+          "line": 316,
           "note": "injection warnings on tool results"
         },
         {
@@ -2008,6 +2043,16 @@
           "round": "map",
           "by": "mapper-3",
           "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/code-intel merge, hookPreTool and hookPostTool also append blast-radius context when the blast_radius flag is on (cmd/overkill/hook.go:170,307), and the desktop PreToolUse matcher includes ExitPlanMode for it (desktop/src/agent-hub.cjs:313); see blast-radius-hooks. The safety checks are unchanged."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence cmd/overkill/hook.go:310 -> 316"
         }
       ]
     },
@@ -2441,7 +2486,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDefaultRegistry",
           "file": "internal/tools/factory.go",
-          "line": 383,
+          "line": 391,
           "note": "regression tools registered when a RegressionBank exists"
         },
         {
@@ -2485,6 +2530,11 @@
           "round": "recheck",
           "by": "reviewer-0",
           "change": "sweep: added ui_expected ui:desktop#exclusives-refresh. exclusives-list is render-only (harness.js:240-257); the Refresh button re-reads exclusives.status, and its chain runs through this feature's own row check checkTestWalls (exclusives.go:74, 277). Now confirmed."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:383 -> 391"
         }
       ]
     },
