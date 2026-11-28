@@ -55,6 +55,24 @@ npm test --prefix desktop   # includes test/agent-hub.test.cjs with fake CLIs
 
 The CLI equivalent is `overkill claude add|login|status|start|delegate`.
 
+### Sessions across restarts
+
+Sessions, their turns, approvals and questions, team links (lead and workers), worker reports and usage-limit state are kept in `agent-hub/agent-hub.sqlite` in the app's data folder: an append-only event log plus tables built from it, written in one SQLite transaction (`src/hub-store.cjs`). Quitting keeps open sessions; a crash loses nothing that was committed.
+
+When the app starts again it first stops CLIs an earlier run left behind (only a process whose pid and OS start time both still match its record, with its whole tree; a reused pid is never touched), then brings every open session back with the same tab. A turn that was running is marked interrupted with a note. Whether a session carries on by itself is the **When the app starts again** setting in the Usage dialog (`restartResume` in `policies.json`):
+
+- `auto` (default): sessions that run unattended carry on (team sessions, Claude Code in Auto or Full access, Codex in Full access). Claude Code resumes with `--resume <session id>`, Codex with `thread/resume`; an interrupted turn gets a "continue where you left off" message. Others come back as **Resumable** and start their CLI, resuming the conversation, when you send a message.
+- `always`: every open session carries on.
+- `never`: every session waits for you.
+
+A turn that was waiting for your approval is not continued automatically, nor is one that was already continued three times within five minutes. A usage-limit resume that was waiting for the reset still fires after a restart. While the app's stop latch is set nothing carries on by itself.
+
+Team workers' reports and decisions go to a durable mailbox and reach the lead by themselves: through `wait_for_reports` if one is open, as a message when the lead is idle and the team runs on autopilot, or else at the start of the lead's next turn.
+
+Each CLI binary is asked for `--version` the first time it is used; the ranges are in `src/cli-compat.cjs` and can be replaced per CLI with `cli-compat.json` in the accounts folder. A version known not to work is refused with a clear error; one outside the tested range starts with a warning. Every Claude Code stream-json line and Codex JSON-RPC message is checked before use; a malformed or over-long line is logged and shown as a warning in the session.
+
+**Start on the account with the most usage left** (and `start_worker` with `account: "auto:claude"` or `"auto:codex"`) picks among your accounts of that CLI using the usage-limit windows the CLIs themselves report, skipping accounts that are inside a limit window.
+
 ## Workspace task inspection
 
 Current source adds Tasks, Contracts and Checks tabs to the workspace rail. Peer messages show backend states (queued, working, blocked, completed, failed or cancelled), with an inspector for participant-filtered activity replay and shared task usage. Optional task names/token limits create real root-request budgets. Pending, missing or unconfirmed usage never appears as a complete zero-cost estimate. Limits gate subsequent calls and can be exceeded by requests already running.

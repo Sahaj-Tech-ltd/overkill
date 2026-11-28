@@ -120,7 +120,7 @@ else {
     backend = new Backend({executable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), postgresBin: path.join(resources, 'postgres/bin'), home: path.join(home, 'backend'), onExit: () => { backendError = 'The backend stopped. Open settings and reconnect to restart it.'; emit({type: 'backend_exit', message: backendError}); }});
     attachmentsDir = path.join(home, 'attachments');
     void pruneCaptures(attachmentsDir);
-    hub = new AgentHub({attachmentsDir, snapshots: new Snapshots({root: path.join(home, 'snapshots')}), worktrees: new Worktrees({root: path.join(home, 'worktrees')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
+    hub = new AgentHub({attachmentsDir, stateDir: path.join(home, 'agent-hub'), snapshots: new Snapshots({root: path.join(home, 'snapshots')}), worktrees: new Worktrees({root: path.join(home, 'worktrees')}), version: app.getVersion(), overkillExecutable: path.join(resources, 'bin', process.platform === 'win32' ? 'overkill.exe' : 'overkill'), openExternal: url => shell.openExternal(url)});
     hub.on('event', value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', value); });
     // Tell the person when an answer finishes or needs approval while the app is in the background.
     hub.on('event', value => {
@@ -143,7 +143,8 @@ else {
       login: input => hub.login(input), loginCode: input => hub.submitLoginCode(input), loginCancel: name => hub.cancelLogin(name),
       openSignIn: url => hub.openSignInPage(url), logout: name => hub.logout(name),
       sessions: () => hub.listSessions(),
-      start: input => hub.startSession({name: input?.name, workspace, worktree: input?.worktree === true, ...(input?.runtime ? {runtime: String(input.runtime)} : {})}),
+      backlog: id => hub.backlog(id), setRestartResume: mode => hub.setRestartResume(mode), accountUsage: () => hub.accountUsage(),
+      start: input => hub.startSession({name: input?.name, workspace, worktree: input?.worktree === true, ...(input?.name === 'auto' ? {provider: input?.provider === 'codex' ? 'codex' : 'claude'} : {}), ...(input?.runtime ? {runtime: String(input.runtime)} : {})}),
       runtimes: () => hub.runtimes(), saveRuntime: input => hub.saveRuntime(input && typeof input === 'object' ? {...input} : {}), removeRuntime: name => hub.removeRuntime(String(name || '')), testRuntime: input => hub.testRuntime({runtime: input?.runtime, account: input?.account, workspace}),
       worktreeStatus: id => hub.worktreeStatus(id), worktreeMerge: id => hub.mergeWorktree(id),
       worktreeRemove: input => hub.removeWorktree({session: input?.session, force: input?.force === true}),
@@ -197,6 +198,9 @@ else {
       workspace: () => workspace,
     };
     for (const [name, fn] of Object.entries(hubCalls)) register(`desktop:hub:${name}`, fn);
+    // Sessions open when the app last quit (or crashed) come back; orphaned CLIs are stopped first.
+    // While the stop latch is set nothing continues on its own: sessions come back as resumable.
+    hub.recover({autoResume: !stopLatched}).catch(error => console.warn('[agent-hub] recovery failed:', error));
     const browserCalls = {
       bounds: input => pane().setBounds(input), navigate: url => pane().navigate(url),
       go: action => pane().go(String(action)), close: () => pane().close(), capture: () => pane().capture(), state: () => pane().state(),

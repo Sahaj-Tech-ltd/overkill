@@ -613,6 +613,12 @@
     <h3 class="usage-sub">Limits and failover</h3>
     <p class="dialog-help">A daily cap stops new messages to that account for the rest of the day (UTC). Failover moves a conversation to another account when this one hits its usage limit.</p>
     <label class="gw-bool"><input id="team-auto-resume" type="checkbox" checked> With no failover account, wait for the usage limit to reset, then tell the session to carry on</label>
+    <label for="team-restart-resume">When the app starts again, sessions that were open</label>
+    <select id="team-restart-resume">
+      <option value="auto">carry on by themselves if they ran unattended (autopilot, full access, teams); others wait for you</option>
+      <option value="always">all carry on by themselves</option>
+      <option value="never">all wait for you to send a message</option>
+    </select>
     <table class="usage-table" id="team-usage-policies"><thead><tr><th scope="col">Account</th><th scope="col">Today</th><th scope="col">Daily cap ($)</th><th scope="col">Daily cap (tokens)</th><th scope="col">On usage limit, continue on</th></tr></thead><tbody></tbody></table>
     <table class="usage-table" id="team-usage-days-table"><thead><tr><th scope="col">Day</th><th scope="col">Account</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cost</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
     <div class="dialog-actions"><span class="spacer"></span><button id="team-usage-close" type="button">Close</button></div>
