@@ -155,6 +155,21 @@ function normalizeAlert(a) {
   return {id: String(a.id ?? a.ID ?? ''), type: String(a.type ?? a.Type ?? 'alert'), message: String(a.message ?? a.Message ?? ''), session: String(a.session_id ?? a.sessionId ?? ''), at: String(a.timestamp ?? a.at ?? ''), acknowledged: (a.acknowledged ?? a.Acknowledged) === true, source: String(a.source ?? '')};
 }
 
+// `overkill drift check --json` → plain strings and numbers only.
+function normalizeDriftReport(raw) {
+  const r = raw?.report && typeof raw.report === 'object' ? raw.report : {};
+  const str = v => String(v ?? '');
+  const list = v => (Array.isArray(v) ? v : []);
+  return {
+    workspace: str(r.workspace), note: str(r.note), baselineAt: str(r.baseline_at), files: Number(r.files) || 0, deps: Number(r.deps) || 0, git: r.git === true, truncated: r.truncated === true,
+    alerted: Number(raw?.alerted) || 0,
+    sources: list(r.sources).map(s => ({name: str(s?.name), path: str(s?.path)})),
+    commitments: list(r.commitments).map(c => ({kind: str(c?.kind), source: str(c?.source), line: Number(c?.line) || 0, text: str(c?.text), terms: list(c?.terms).map(str)})),
+    divergences: list(r.divergences).map(d => ({rule: str(d?.rule), term: str(d?.term), message: str(d?.message), fresh: d?.new === true,
+      evidence: list(d?.evidence).map(e => ({kind: str(e?.kind), path: str(e?.path), line: Number(e?.line) || 0, detail: str(e?.detail)}))})),
+  };
+}
+
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const oneLine = (value, what, max = 2000) => { const v = String(value ?? '').trim(); if (!v || v.length > max || /[\r\n\0]/.test(v)) throw new Error(`Give a one-line ${what}${max < 2000 ? ` (at most ${max} characters)` : ''}.`); return v; };
 const id = (value, what = 'id') => { const v = String(value ?? '').trim(); if (!ID.test(v)) throw new Error(`Invalid ${what}.`); return v; };
@@ -299,6 +314,14 @@ function createTeamExtras(deps) {
       return listOf(lastJSON(r.stdout), ['alerts', 'items']).map(normalizeAlert).sort((a, b) => String(b.at).localeCompare(String(a.at)));
     },
     alertAck: async value => { await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], {timeoutMs: 30000}); return {acknowledged: true}; },
+    // Plan-versus-codebase drift (`overkill drift check`) for the open
+    // workspace: new divergences become intent_drift alerts.
+    driftCheck: async input => {
+      const args = ['drift', 'check', '--workspace', needWorkspace(), '--alert', '--json'];
+      if (input?.rebaseline === true) args.push('--rebaseline');
+      const r = await cli(args, {timeoutMs: 180000});
+      return normalizeDriftReport(lastJSON(r.stdout));
+    },
     // --------------------------------------------------------- worktrees --
     worktrees: async () => {
       const ws = workspace();
@@ -372,4 +395,4 @@ function createTeamExtras(deps) {
   return {calls, acp};
 }
 
-module.exports = {createTeamExtras, runCli, failure, readFeatures, writeFeature, readAutoMemory, memoryHash, workspaceVariants, parseRoutineText, parseWorktreeText, normalizeRoutine, normalizeWorktree, normalizeProcedure, normalizeAlert, AcpServer};
+module.exports = {createTeamExtras, runCli, failure, readFeatures, writeFeature, readAutoMemory, memoryHash, workspaceVariants, parseRoutineText, parseWorktreeText, normalizeRoutine, normalizeWorktree, normalizeProcedure, normalizeAlert, normalizeDriftReport, AcpServer};

@@ -63,8 +63,9 @@
   };
  }
 
- // The 32 rows of overkill.my/exclusives, shown (state unknown) when the
- // backend cannot report live state yet.
+ // The rows of overkill.my/exclusives, shown (state unknown) when the
+ // backend cannot report live state yet. The page's DriftDetector row is two
+ // rows here: the plan-vs-codebase detector and the behaviour baseline.
  const EXCLUSIVES_CATALOG=Object.freeze([
   ['Personality & Soul',['Memo thinking indicator with context-matched elephant phrases','Cooking mode: full kitchen brigade personality','Frustration detection and tone mirroring','Caveman mode auto-escalation as the token budget tightens','DOOM via js-dos','Fun facts engine (actual trivia, not hallucinations)','Relationship Engine: style inference and cold start','Model Fingerprint Tracker and BootCalibrate','Movie Quotes Engine','BeatRecorder: relationship milestones']],
   ['Situational Awareness',['Pre-action situational reflection','Adaptive modality selection per content type']],
@@ -72,7 +73,7 @@
   ['Multi-Agent & Orchestration',['LATS multi-branch exploration with winner-cancel','Contract-driven autonomy with acceptance tests','FileStateTracker: subagent conflict detection','playbook_* tools: versioned procedure templates']],
   ['Memory & Context',['Seahorse hierarchical DAG summarization']],
   ['Execution & Control',['Emergency stop broadcasting to all in-flight runs']],
-  ['Diagnostics & Observability',['Diagnostic Escalator: 10-tier error ladder','Credit and correlation analysis','DriftDetector']],
+  ['Diagnostics & Observability',['Diagnostic Escalator: 10-tier error ladder','Credit and correlation analysis','DriftDetector: plan vs codebase','Behaviour drift baseline (tool calls, errors, session length)']],
   ['Speculative Execution & Tooling',['Speculative execution engine','segment_* tools: codebase segmentation by labeled globs','features.Manager: feature flags for prompt behaviour']],
   ['Agent Architecture',['Two-step forethought']],
  ].flatMap(([section,names])=>names.map((name,index)=>Object.freeze({id:`${section}:${index}`,section,name,state:'unknown',reason:'',how:''}))));

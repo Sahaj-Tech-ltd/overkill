@@ -4473,7 +4473,7 @@ ${s.textarea.value}`;
   // runs; a backend without the command shows why instead of an empty list.
   const teamApi = window.overkillTeam;
   let unreadAlerts = 0, alertsBack = null, alertsMissing = '', alertsSeen = new Set(), alertsTimer = 0;
-  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem'};
+  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem', intent_drift: 'Plan drift'};
   const alertsError = m => { $('team-alerts-error').textContent = m ? clean(m) : ''; $('team-alerts-error').hidden = !m; };
   function paintAlertBadge() {
     $('team-alerts-count').hidden = !unreadAlerts; $('team-alerts-count').textContent = unreadAlerts > 99 ? '99+' : String(unreadAlerts);
@@ -4531,6 +4531,36 @@ ${s.textarea.value}`;
     for (const a of list) await teamApi.alertAck(a.id);
     announce(`Acknowledged ${list.length} alert${list.length === 1 ? '' : 's'}.`); await paintAlerts();
   }));
+  // Plan drift: `overkill drift check` on the open workspace. New
+  // divergences become alerts; the result lists every divergence with its
+  // evidence and the commitments that were found.
+  function paintDrift(report) {
+    const box = $('team-alerts-drift-result');
+    const divs = report.divergences;
+    const head = `${report.commitments.length} commitment${report.commitments.length === 1 ? '' : 's'} from ${report.sources.length} source${report.sources.length === 1 ? '' : 's'} (${report.sources.map(s => s.name).join(', ') || 'none'}), checked against ${report.files} files and ${report.deps} dependencies${report.git ? '' : ' (not a git repository, so new and changed files are unknown)'}${report.truncated ? ', listing cut short by drift.intent_max_files' : ''}.`;
+    const items = divs.map(d => el('li', {'data-rule': d.rule},
+      el('p', {class: 'mem-title', text: d.message}),
+      el('ul', {class: 'drift-evidence'}, ...d.evidence.map(e => el('li', {text: e.detail})))));
+    box.replaceChildren(
+      el('h3', {text: divs.length ? `Plan drift: ${divs.length} divergence${divs.length === 1 ? '' : 's'}${report.alerted ? `, ${report.alerted} new alert${report.alerted === 1 ? '' : 's'}` : ''}` : 'No plan drift found'}),
+      el('p', {class: 'dialog-help', text: [head, report.note].filter(Boolean).join(' ')}),
+      divs.length ? el('ul', {class: 'mem-list'}, ...items) : '',
+      report.commitments.length ? el('details', {}, el('summary', {text: 'Commitments found'}), el('ul', {}, ...report.commitments.map(c => el('li', {text: `${c.source}${c.line ? `:${c.line}` : ''} (${c.kind === 'exclusive' ? 'only' : 'rules out'} ${c.terms.join(', ')}): ${c.text}`})))) : '',
+      el('div', {class: 'mem-actions'}, button('Accept current state as baseline', 'subtle', () => runDrift({rebaseline: true}), {title: 'New dependencies and file types are measured from now on'})));
+    box.hidden = false;
+  }
+  async function runDrift(input = {}) {
+    const go = $('team-alerts-drift');
+    go.disabled = true; $('team-alerts-status').textContent = 'Checking plan drift…';
+    let report = null, failure = null;
+    try { report = await teamApi.driftCheck(input); } catch (error) { failure = error; }
+    try {
+      await paintAlerts();
+      if (report) { paintDrift(report); announce(report.divergences.length ? `Plan drift: ${report.divergences.length} found.` : 'No plan drift found.'); }
+      if (failure) alertsError(failure);
+    } finally { go.disabled = false; }
+  }
+  $('team-alerts-drift').addEventListener('click', () => runDrift());
   pollAlerts().finally(() => { alertsTimer = setInterval(() => { if (!document.hidden) pollAlerts(); }, 120000); });
 
   // ------------------------------------------------------------ worktrees --

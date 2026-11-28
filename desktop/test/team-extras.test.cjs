@@ -94,6 +94,27 @@ test('alerts: newest first, ack by id', async t => {
   assert.deepEqual(run.calls.at(-1).args, ['alerts', 'list', '--all', '--json']);
 });
 
+test('driftCheck: runs overkill drift check on the workspace and keeps only plain fields', async t => {
+  const report = {alerted: 1, report: {workspace: 'W', files: 12, deps: 3, git: true, baseline_at: '2026-11-28T00:00:00Z', note: '',
+    sources: [{name: 'AGENTS.md', path: 'W/AGENTS.md'}],
+    commitments: [{kind: 'forbid', source: 'AGENTS.md', line: 3, text: 'No SQLite.', terms: ['sqlite']}],
+    divergences: [{rule: 'forbidden_present', term: 'sqlite', new: true, message: 'AGENTS.md:3 says "No SQLite." …', evidence: [{kind: 'dependency', path: 'go.mod', line: 7, detail: 'dependency modernc.org/sqlite (go.mod:7)', extra: {nested: true}}]}]}};
+  const run = fakeRun(() => ({ok: true, stdout: ['WRN noise', JSON.stringify(report)].join('\n'), stderr: ''}));
+  const {calls, dir} = extras(t, run);
+  const got = await calls.driftCheck();
+  assert.deepEqual(run.calls.at(-1).args, ['drift', 'check', '--workspace', dir, '--alert', '--json']);
+  assert.equal(got.alerted, 1); assert.equal(got.files, 12); assert.equal(got.git, true);
+  assert.deepEqual(got.commitments[0].terms, ['sqlite']);
+  assert.deepEqual(got.divergences[0].evidence, [{kind: 'dependency', path: 'go.mod', line: 7, detail: 'dependency modernc.org/sqlite (go.mod:7)'}]);
+  assert.equal(got.divergences[0].fresh, true);
+  await calls.driftCheck({rebaseline: true});
+  assert.deepEqual(run.calls.at(-1).args.slice(-1), ['--rebaseline']);
+  const none = extras(t, run, {workspace: ''});
+  await assert.rejects(none.calls.driftCheck(), /Choose a workspace folder first/);
+  const old = extras(t, fakeRun(args => cobraUnknown(args[0])));
+  await assert.rejects(old.calls.driftCheck(), error => error.code === 'CLI_MISSING');
+});
+
 test('worktrees: sub-agent trees from the CLI (text fallback) plus desktop session worktrees and leftovers', async t => {
   const run = fakeRun(args => {
     if (args.includes('--json')) return cobraFlag();
