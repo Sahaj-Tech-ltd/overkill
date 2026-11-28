@@ -91,7 +91,7 @@ func runBridge(cmd *cobra.Command, args []string) error {
 	}
 
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
 		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {

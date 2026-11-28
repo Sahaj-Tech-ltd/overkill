@@ -122,7 +122,7 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 		}
 
 		if !a.checkToolApproval(tc.Name, tc.Arguments) {
-			deniedErr := fmt.Errorf("tool %q denied by user", tc.Name)
+			deniedErr := a.denialError(tc.Name, tc.Arguments)
 			result.ToolResults = append(result.ToolResults, ToolResult{
 				ToolCallID: tc.ID,
 				ToolName:   tc.Name,

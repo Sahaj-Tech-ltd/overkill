@@ -105,7 +105,7 @@ func runSlack(cmd *cobra.Command, args []string) error {
 	// ── Tools registry ──────────────────────────────────────────────
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
 		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {

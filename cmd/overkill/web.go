@@ -104,7 +104,7 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	// their deps are nil in the web context.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
 		Sandbox: commandSandbox(loadedCfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if loadedCfg.Ouroboros.Enabled {

@@ -39,6 +39,10 @@ type Factory struct {
 	ReadOnly      bool
 	AuditReadOnly bool
 	Personality   personality.Config
+	// Configure, when set, runs on each child agent before it starts. The
+	// parent uses it to install the safety walls (deploy-hours wall, loop
+	// detector, alerts), so delegated writes are gated like the parent's.
+	Configure func(*agent.Agent)
 }
 
 // Build constructs a fresh provider, history, registry, and receipts per child.
@@ -102,7 +106,7 @@ func (f Factory) Build(cfg subagent.RealWorkerConfig) (subagent.WorkerRunner, er
 	if _, _, err := providers.ResolveTokenLimits(provider.Models(), model, cfg.MaxTokens); err != nil {
 		return nil, fmt.Errorf("child runtime: token limits: %w", err)
 	}
-	return &runner{instructionSource: instructionSource, cfg: cfg, workspace: workspace, provider: provider, selected: selected, skills: f.Skills, auditReadOnly: f.AuditReadOnly, readOnly: f.ReadOnly, personality: f.Personality}, nil
+	return &runner{instructionSource: instructionSource, cfg: cfg, workspace: workspace, provider: provider, selected: selected, skills: f.Skills, auditReadOnly: f.AuditReadOnly, readOnly: f.ReadOnly, personality: f.Personality, configure: f.Configure}, nil
 }
 
 type runner struct {
@@ -115,6 +119,7 @@ type runner struct {
 	auditReadOnly     bool
 	readOnly          bool
 	personality       personality.Config
+	configure         func(*agent.Agent)
 }
 
 func (r *runner) Run(ctx context.Context) (*subagent.Result, error) {
@@ -157,6 +162,9 @@ func (r *runner) Run(ctx context.Context) (*subagent.Result, error) {
 		child.SetAutoMode("readonly")
 	}
 	child.SetSkillRegistry(r.skills)
+	if r.configure != nil {
+		r.configure(child)
+	}
 	defer child.Shutdown()
 	output, runErr := child.Run(ctx, "Delegated task:\n"+r.cfg.Goal+"\n\nSupplied context:\n"+r.cfg.Context)
 	state.mu.Lock()

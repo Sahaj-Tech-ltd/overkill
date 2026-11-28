@@ -2713,6 +2713,8 @@ func isDangerousCall(toolName, args string) bool {
 // approvalCheck is invoked from the react/stream loops to ask the user before
 // running a risky tool. It returns true if the call may proceed.
 func (a *Agent) approvalCheck(toolName, args, risk string) bool {
+	// Evaluated before taking a.mu: the wall may run git to find the branch.
+	wallAsks := a.deployHoursConfirm(toolName, args)
 	a.mu.RLock()
 	fn := a.approvalFn
 	auto := a.autoMode
@@ -2722,7 +2724,7 @@ func (a *Agent) approvalCheck(toolName, args, risk string) bool {
 	}
 	// "Allow for this chat" never covers a dangerous command or a call the
 	// deploy-hours wall asks about; those always ask.
-	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) && !a.deployHoursConfirm(toolName, args) {
+	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) && !wallAsks {
 		a.mu.RUnlock()
 		return true
 	}

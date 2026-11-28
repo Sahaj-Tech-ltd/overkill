@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -115,4 +116,22 @@ func deployAction(toolName, args string) deployhours.Action {
 		}
 	}
 	return act
+}
+
+// denialError is the tool result for a call the approval flow refused. When
+// a safety wall forced the question, the model learns which wall and why,
+// and a headless run (no approval client) says nobody could approve it
+// rather than blaming a user who was never asked.
+func (a *Agent) denialError(toolName, args string) error {
+	notice := a.ApprovalNotice(toolName, args)
+	if notice == "" {
+		return fmt.Errorf("tool %q denied by user", toolName)
+	}
+	a.mu.RLock()
+	fn := a.approvalFn
+	a.mu.RUnlock()
+	if fn == nil {
+		return fmt.Errorf("tool %q refused: %s, and no one is connected to approve it", toolName, notice)
+	}
+	return fmt.Errorf("tool %q denied by user (%s)", toolName, notice)
 }
