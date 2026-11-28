@@ -4,14 +4,16 @@
 // stages (test-pass, build-green, lint-clean) so the user can `git reset`
 // to any milestone without losing intermediate work.
 //
-// Opt-in (off by default). The agent's stage hooks call Commit(stageName);
-// the user enables/disables specific stages via SetEnabled.
+// Opt-in (off by default). The autocommit_stage tool calls Commit(stageName);
+// stages come from config [autocommit] (see config.AutoCommitConfig) and can
+// be switched live from the desktop Exclusives panel via config.update.
 package automation
 
 import (
 	"context"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -57,7 +59,15 @@ type AutoCommitter struct {
 	repoDir string
 	runner  CommitRunner
 	enabled map[string]bool
+	timeout time.Duration
 }
+
+// DefaultCommitTimeout bounds one add+commit when SetTimeout was not called.
+// The runtime passes autocommit.timeout_seconds from config.
+const DefaultCommitTimeout = 30 * time.Second
+
+// Stages lists every stage name autocommit_stage accepts, in display order.
+var Stages = []string{StageTestPass, StageBuildGreen, StageLintClean, StagePatchApplied}
 
 // NewAutoCommitter wires a runner and a per-stage enable map. Pass nil
 // runner to use DefaultCommitRunner. Pass nil enabled map to start with
@@ -69,7 +79,7 @@ func NewAutoCommitter(repoDir string, runner CommitRunner, enabled map[string]bo
 	if enabled == nil {
 		enabled = map[string]bool{}
 	}
-	return &AutoCommitter{repoDir: repoDir, runner: runner, enabled: enabled}
+	return &AutoCommitter{repoDir: repoDir, runner: runner, enabled: enabled, timeout: DefaultCommitTimeout}
 }
 
 // SetEnabled flips an individual stage.
@@ -94,7 +104,56 @@ func (c *AutoCommitter) Commit(ctx context.Context, stage, summary string) (bool
 		return false, nil
 	}
 	msg := fmt.Sprintf("autocommit(%s): %s", stage, summary)
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	c.mu.Lock()
+	timeout := c.timeout
+	c.mu.Unlock()
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return c.runner(cctx, c.repoDir, msg)
 }
+
+// SetTimeout bounds each add+commit. Non-positive values restore the default.
+func (c *AutoCommitter) SetTimeout(d time.Duration) {
+	if d <= 0 {
+		d = DefaultCommitTimeout
+	}
+	c.mu.Lock()
+	c.timeout = d
+	c.mu.Unlock()
+}
+
+// ApplyStages sets every stage named in stages (true = enabled). Stages not
+// in the map keep their current setting.
+func (c *AutoCommitter) ApplyStages(stages map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for stage, on := range stages {
+		c.enabled[stage] = on
+	}
+}
+
+// EnabledStages returns the enabled stages in Stages order, then any other
+// enabled names sorted, so callers can tell the model what will commit.
+func (c *AutoCommitter) EnabledStages() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	known := map[string]bool{}
+	for _, stage := range Stages {
+		known[stage] = true
+		if c.enabled[stage] {
+			out = append(out, stage)
+		}
+	}
+	var extra []string
+	for stage, on := range c.enabled {
+		if on && !known[stage] {
+			extra = append(extra, stage)
+		}
+	}
+	sort.Strings(extra)
+	return append(out, extra...)
+}
+
+// RepoDir returns the repository directory commits are made in.
+func (c *AutoCommitter) RepoDir() string { return c.repoDir }

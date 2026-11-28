@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestAutoCommitter_DisabledStageNoop(t *testing.T) {
@@ -69,4 +70,31 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestAutoCommitterStagesFromConfigMapAndTimeout(t *testing.T) {
+	var gotDeadline time.Duration
+	runner := func(ctx context.Context, dir, msg string) (bool, error) {
+		deadline, _ := ctx.Deadline()
+		gotDeadline = time.Until(deadline)
+		return true, nil
+	}
+	c := NewAutoCommitter(t.TempDir(), runner, map[string]bool{StageBuildGreen: true, StageTestPass: false})
+	if got := c.EnabledStages(); len(got) != 1 || got[0] != StageBuildGreen {
+		t.Fatalf("EnabledStages = %v", got)
+	}
+	c.ApplyStages(map[string]bool{StageTestPass: true, StageBuildGreen: false})
+	if got := c.EnabledStages(); len(got) != 1 || got[0] != StageTestPass {
+		t.Fatalf("after ApplyStages = %v", got)
+	}
+	c.SetTimeout(2 * time.Second)
+	if ok, err := c.Commit(context.Background(), StageTestPass, "tests"); !ok || err != nil {
+		t.Fatalf("commit: %v %v", ok, err)
+	}
+	if gotDeadline <= 0 || gotDeadline > 2*time.Second {
+		t.Fatalf("timeout not applied: %v", gotDeadline)
+	}
+	if ok, _ := c.Commit(context.Background(), StageBuildGreen, "x"); ok {
+		t.Fatal("disabled stage committed")
+	}
 }
