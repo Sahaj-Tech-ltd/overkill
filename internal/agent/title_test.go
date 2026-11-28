@@ -90,3 +90,15 @@ func TestGenerateTitle_ProviderErrorBubbles(t *testing.T) {
 		t.Error("expected error to bubble for caller fallback")
 	}
 }
+
+func TestGenerateTitle_FirstLineWithoutLabel(t *testing.T) {
+	for reply, want := range map[string]string{
+		"\n**Title: Fix Safari login cookie**\n\nThis title summarises the bug.": "Fix Safari login cookie",
+		"# Deploy pipeline cleanup\n":                                            "Deploy pipeline cleanup",
+	} {
+		a := &Agent{provider: &titleProvider{resp: reply}, history: []providers.Message{{Role: "user", Content: "x"}, {Role: "assistant", Content: "y"}}}
+		if got, err := a.GenerateTitle(context.Background()); err != nil || got != want {
+			t.Errorf("reply %q: got %q, %v; want %q", reply, got, err, want)
+		}
+	}
+}

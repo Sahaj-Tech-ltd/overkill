@@ -3,6 +3,8 @@ export interface SessionInfo {
   folder: string;
   name: string;
   title?: string;
+  /** "model" once a model wrote the title; empty for the first-message placeholder. */
+  title_source?: string;
   created_at: string;
   updated_at: string;
   parent_id?: string;

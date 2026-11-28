@@ -166,6 +166,9 @@ async function submitMessage(text, draft = null) {
   if (harness.handleCommand(content)) { clearDraft(); return true; }
   // /permissions opens this chat's permission ledger.
   if (/^\/permissions\s*$/i.test(content.trim())) { clearDraft(); openPermissions(); return true; }
+  // /deepplan and /plan deep run through the backend's plan.deep call.
+  const deepPlan = window.overkillChatTools.deepPlanCommand(content);
+  if (deepPlan) { if (loading) return false; clearDraft(); return runDeepPlan(deepPlan.root); }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -223,7 +226,8 @@ api.onEvent(event => {
     turnFinished(event.type, data); void harness.turnFinished(event.type);
     for (const [name, pending] of activeTools) for (const tool of pending) tool.firstChild.textContent = `${name} · No result received`;
     activeTools.clear(); running = null; assistant = null; finishReasoning(); $('activity').textContent = 'Ready when you are.'; controls();
-    refresh().catch(e => error(e.message)); canvasPanel.refresh(); scroll();
+    const finishedSession = current?.id;
+    refresh().then(() => { if (finishedSession) refreshTitleSoon(finishedSession); }).catch(e => error(e.message)); canvasPanel.refresh(); scroll();
   }
 });
 function initialize(state) {
@@ -429,8 +433,67 @@ function info(id) { if (!chatInfo.has(id)) chatInfo.set(id, {chars: 0, compacted
 function renderAnswer(node, text) {
   answerText.set(node, text);
   const md = window.overkillMarkdown;
-  if (md) { node.classList.remove('plain'); node.replaceChildren(md.render(text, {onCopy: value => api.copyText(value)})); }
-  else { node.classList.add('plain'); node.textContent = text; }
+  if (!md) { node.classList.add('plain'); node.textContent = text; return; }
+  node.classList.remove('plain');
+  const onCopy = value => api.copyText(value);
+  // /variant answers: summary table, then one column per model.
+  const variants = tools?.variantSections(text);
+  if (variants) { node.replaceChildren(renderVariants(md, variants, onCopy)); return; }
+  node.replaceChildren(md.render(text, {onCopy}));
+}
+function renderVariants(md, variants, onCopy) {
+  const box = document.createElement('div');
+  box.append(md.render(variants.summary, {onCopy}));
+  const grid = document.createElement('div'); grid.className = 'variant-grid';
+  for (const item of variants.variants) {
+    const card = document.createElement('section'); card.className = 'variant-card'; card.dataset.error = String(item.error);
+    const title = document.createElement('h4'); title.textContent = item.model;
+    const stats = document.createElement('p'); stats.className = 'variant-stats'; stats.textContent = item.stats;
+    card.append(title, stats, md.render(item.body, {onCopy})); grid.append(card);
+  }
+  box.append(grid);
+  return box;
+}
+// Deep plan (/deepplan, /plan deep, palette): runs plan.deep for this chat's
+// folder and shows where plan.md, the diagram and the HTML plan were written.
+async function runDeepPlan(root = '') {
+  if (running || loading || !current || !ready) return false;
+  const sessionID = current.id;
+  loading = true; controls(); error();
+  message('user', root ? `/deepplan ${root}` : '/deepplan'); scroll();
+  $('activity').textContent = 'Mapping the workspace for a deep plan…';
+  try {
+    const result = await api.deepPlan({sessionID, root});
+    if (current?.id !== sessionID) return true;
+    const body = message('assistant', result.message || 'Deep plan written.');
+    const actions = document.createElement('div'); actions.className = 'plan-actions';
+    for (const [label, file] of [['Open HTML plan', result.html_path], ['Open plan.md', result.plan_path], ['Open diagram', result.diagram_path]]) {
+      if (!file) continue;
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'md-copy'; button.textContent = label;
+      button.addEventListener('click', () => api.openPlanFile(file).catch(e => error(e.message)));
+      actions.append(button);
+    }
+    // No Retry/Undo/Fork bar: this reply is not part of the agent's history,
+    // so those actions would act on the previous exchange instead.
+    body.append(actions);
+    $('activity').textContent = 'Deep plan written.';
+  } catch (e) {
+    if (current?.id === sessionID) { error(e.message); $('activity').textContent = 'Ready when you are.'; }
+  } finally { loading = false; controls(); scroll(); }
+  return true;
+}
+// Model-written session titles land a few seconds after the first answer
+// (internal/api/session_titles.go); re-read the list a few times, once per chat.
+const TITLE_REFRESH_DELAYS_MS = [2500, 6000, 15000];
+const titleRefreshDone = new Set();
+let titleRefreshTimer = null;
+function refreshTitleSoon(sessionID, attempt = 0) {
+  if (titleRefreshDone.has(sessionID) || current?.id !== sessionID || !tools?.titlePending(current)) return;
+  if (attempt >= TITLE_REFRESH_DELAYS_MS.length) { titleRefreshDone.add(sessionID); return; }
+  clearTimeout(titleRefreshTimer);
+  titleRefreshTimer = setTimeout(() => {
+    refresh().then(() => refreshTitleSoon(sessionID, attempt + 1)).catch(() => {});
+  }, TITLE_REFRESH_DELAYS_MS[attempt]);
 }
 function appendAnswer(node, chunk) {
   answerText.set(node, (answerText.get(node) || '') + chunk);

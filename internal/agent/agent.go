@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/audit"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automemory"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/events"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
@@ -97,6 +98,7 @@ type Agent struct {
 	maxSteps              int
 	disableAtMentions     bool
 	mentionWorkspace      string
+	commandsCfg           config.CommandsConfig // /deepplan, /variant, /diff limits; see SetCommandsConfig
 	_sessionID            string
 	_sidMu                sync.RWMutex
 	approvalFn            ApprovalFunc
@@ -1334,7 +1336,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// before entering the agent loop. Commands return an immediate response
 	// and short-circuit normal processing.
 	if cmd := ParseSlashCommand(userInput); cmd != nil {
-		if msg, handled := a.handleSlashCommand(cmd); handled {
+		if msg, handled := a.handleSlashCommandContext(ctx, cmd); handled {
 			if cmd.Command != "build" || !a.hasFreshLoadedPlan() {
 				return &RunResult{Response: msg, Model: a.Model()}, nil
 			}

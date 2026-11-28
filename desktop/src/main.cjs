@@ -57,7 +57,7 @@ let stopLatched=false,stopGeneration=0,stopOperation=null;
 function requireWorkAdmission(){if(stopLatched)throw new Error('All agents in this app are stopped. Explicitly reconnect in Provider settings; queued requests may resume.');}
 const documentPath = path.join(__dirname, 'index.html');
 const isDocumentURL = allowLocalFiles([documentPath]);
-const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','chat-tools.js','harness-core.js','harness.js','git-graph.js','git-graph.css','codeintel-panel.js'].map(name => path.join(__dirname, name)));
+const isBundledURL = allowLocalFiles(['index.html','renderer.js','history.js','workspace.js','contract-editor.js','request-review.js','request-agreements.js','style.css','canvas.js','canvas.css','canvas-panel.js','usage-reconciliation.js','clarification.js','flows.js','evolution.js','team.js','team.css','markdown.js','diff-view.js','chat-tools.js','harness-core.js','harness.js','git-graph.js','git-graph.css','codeintel-panel.js'].map(name => path.join(__dirname, name)));
 const emit = value => { if (window && !window.isDestroyed()) window.webContents.send('desktop:event', value); };
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isDocumentURL(event.senderFrame.url)) throw new Error('Untrusted desktop request.');
@@ -781,6 +781,25 @@ else {
       return workspace;
     });
     register('desktop:sessions', () => backend.call('session.list', {}));
+    // /deepplan: the backend bounds the run with commands.deep_plan_timeout_sec;
+    // this longer client limit only guards against a hung backend.
+    const DEEP_PLAN_CLIENT_TIMEOUT_MS = 30 * 60 * 1000;
+    register('desktop:deepplan', input => {
+      requireWorkAdmission();
+      if (!input || typeof input !== 'object' || Object.keys(input).some(k => !['sessionID', 'root'].includes(k))) throw new Error('Invalid deep plan request.');
+      const root = input.root === undefined ? '' : input.root;
+      if (typeof root !== 'string' || root.length > 4096 || root.includes(String.fromCharCode(0))) throw new Error('Invalid folder.');
+      return backend.call('plan.deep', {session_id: sessionID(input.sessionID), root}, {timeoutMs: DEEP_PLAN_CLIENT_TIMEOUT_MS});
+    });
+    // Opens a file the deep planner wrote; only files inside the backend's plans folder.
+    register('desktop:openPlanFile', async file => {
+      if (typeof file !== 'string' || !file) throw new Error('Invalid plan file.');
+      const plans = await fs.realpath(path.join(backend.home, 'plans'));
+      const real = await fs.realpath(file);
+      if (!real.startsWith(plans + path.sep) || !/\.(md|mmd|html)$/i.test(real)) throw new Error('Only plan files can be opened.');
+      const failure = await shell.openPath(real); if (failure) throw new Error(failure);
+      return {opened: real};
+    });
     register('desktop:create', async () => {
       requireWorkAdmission();
       if (!workspace) throw new Error('Choose a workspace first.');

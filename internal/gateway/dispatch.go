@@ -1393,8 +1393,11 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		d.runTurn(ctx, in, reply, sid, raw, 0)
 		return
 	case "/plan":
-		// Delegate to agent stream; StreamWithAttachments parses and
-		// runs DeepPlanner synchronously via handleSlashCommand.
+		// Delegate to agent stream. StreamWithAttachments parses it via
+		// handleSlashCommandContext: bare /plan switches to read-only plan
+		// mode (spec-driven), /plan view lists rendered plans, and
+		// /plan deep (alias /deepplan) runs the DeepPlanner and replies
+		// with the plan, diagram and HTML paths.
 		sid, routeErr := d.resolveSession(in)
 		if routeErr != nil {
 			d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())

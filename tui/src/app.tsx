@@ -19,6 +19,7 @@ import { ClarifyDialog } from "./components/dialogs/clarify-dialog.tsx";
 import { ToastContainer } from "./components/toast.tsx";
 import { Sidebar } from "./components/sidebar/sidebar.tsx";
 import { SteerDialog } from "./components/dialogs/steer-dialog.tsx";
+import { SlashInputDialog, type SlashPrompt } from "./components/dialogs/slash-input-dialog.tsx";
 import { SettingsPanel } from "./components/settings/SettingsPanel.tsx";
 import { DashboardCard } from "./components/dashboard/DashboardCard.tsx";
 import { SessionPanel } from "./components/sidebar/session-panel.tsx";
@@ -112,6 +113,7 @@ export function App(): React.JSX.Element {
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<string>("off");
   const [agentMode, setAgentMode] = useState<"plan" | "build">("build");
+  const [slashPrompt, setSlashPrompt] = useState<SlashPrompt | null>(null);
   const { show: showToast } = useToast();
   const {
     messages,
@@ -195,6 +197,13 @@ export function App(): React.JSX.Element {
       sessionId,
       themeName,
       setTheme,
+      sendMessage: (text: string) => {
+        void sendMessage(text);
+      },
+      promptSlash: (prompt: SlashPrompt) => {
+        setSlashPrompt(prompt);
+        open("slash-input");
+      },
     }),
     [
       open,
@@ -207,6 +216,7 @@ export function App(): React.JSX.Element {
       sessionId,
       themeName,
       setTheme,
+      sendMessage,
     ],
   );
   const commands = useMemo(() => allCommands(commandCtx), [commandCtx]);
@@ -321,7 +331,7 @@ export function App(): React.JSX.Element {
             panels={{
               todos: <TodoPanel key={sessionId} sessionId={sessionId} active={sidebarVisible && activeTab === "todos" && !isDialogOpen} backend={backend} />,
               skills: <SkillsPanel active={sidebarVisible && activeTab === "skills" && !isDialogOpen} backend={backend} />,
-              sessions: <SessionPanel backend={backend} currentSessionId={sessionId} onSessionSelect={handleSessionSelect} active={sidebarVisible && !isDialogOpen} />,
+              sessions: <SessionPanel backend={backend} currentSessionId={sessionId} onSessionSelect={handleSessionSelect} active={sidebarVisible && !isDialogOpen} refreshKey={isLoading ? -1 : messages.length} />,
               agents: <CoordinationPanel backend={backend} sessionId={sessionId} active={sidebarVisible && activeTab === "agents" && !isDialogOpen} />,
               "self-eval": <SelfEvalPanel backend={backend} sessionId={sessionId} />,
               tests: <TestPanel backend={backend} sessionId={sessionId} />,
@@ -369,6 +379,14 @@ export function App(): React.JSX.Element {
           backend.steer(sessionId, msg).catch((err: unknown) => {
             log.error("steer failed:", err);
           });
+        }}
+      />
+      <SlashInputDialog
+        open={openDialog === "slash-input"}
+        prompt={slashPrompt}
+        onClose={close}
+        onSubmit={(message) => {
+          void sendMessage(message);
         }}
       />
       <SettingsPanel

@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   saveSettings: settings => ipcRenderer.invoke('desktop:settings', settings),
   pickWorkspace: () => ipcRenderer.invoke('desktop:workspace'),
   listSessions: () => ipcRenderer.invoke('desktop:sessions'),
+  deepPlan: input => ipcRenderer.invoke('desktop:deepplan', input),
+  openPlanFile: file => ipcRenderer.invoke('desktop:openPlanFile', file),
   createSession: () => ipcRenderer.invoke('desktop:create'),
   messages: id => ipcRenderer.invoke('desktop:messages', id),
   flows: id => ipcRenderer.invoke('desktop:flows', id),

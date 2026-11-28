@@ -8,9 +8,11 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 )
 
-// PersistAgentSession is the shared CLI/API/ACP durable history commit. Title
-// generation is deterministic so an optional provider call cannot consume the
-// deadline needed to save a cancelled turn's partial history.
+// PersistAgentSession is the shared CLI/API/ACP durable history commit. The
+// title it sets (the truncated first message) is deterministic so an optional
+// provider call cannot consume the deadline needed to save a cancelled turn's
+// partial history; the API server replaces it with a model title in the
+// background afterwards (session_titles.go).
 func PersistAgentSession(ctx context.Context, store session.Store, id string, a *agent.Agent) error {
 	if store == nil {
 		return fmt.Errorf("persist session: store unavailable")

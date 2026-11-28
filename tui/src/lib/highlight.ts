@@ -360,5 +360,17 @@ export function highlight(
   }
 
   const lines = code.split("\n");
+  if (lang === "diff" || lang === "patch") return lines.map(diffLine);
   return lines.map((line) => tokenizeLine(line, lang));
+}
+
+/** Whole-line colours for unified diffs (/diff answers). */
+function diffLine(line: string): HighlightToken[] {
+  if (line.length === 0) return [];
+  let kind: TokenKind = "text";
+  if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")) kind = "comment";
+  else if (line.startsWith("@@")) kind = "type";
+  else if (line.startsWith("+")) kind = "string";
+  else if (line.startsWith("-")) kind = "operator";
+  return [{ text: line, color: colorFor(kind) }];
 }

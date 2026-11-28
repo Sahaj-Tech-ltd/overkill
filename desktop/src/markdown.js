@@ -142,8 +142,45 @@
     });
     bar.append(copy);
     const pre = h('pre'); pre.tabIndex = 0; pre.setAttribute('aria-label', `${lang || 'Code'} block`);
-    pre.append(h('code', lang ? `lang-${lang}` : '', code));
+    const diffView = lang === 'diff' && window.overkillDiffView;
+    if (!diffView) { pre.append(h('code', lang ? `lang-${lang}` : '', code)); wrap.append(bar, pre); return wrap; }
+    // Diffs: coloured unified view, with a Side by side toggle.
+    const unified = h('code', 'lang-diff');
+    code.split('\n').forEach((line, i, all) => { const kind = diffView.lineKind(line); unified.append(h('span', `diff-line diff-${kind}`, line + (i < all.length - 1 ? '\n' : ''))); });
+    pre.append(unified);
+    let split = null;
+    const toggle = h('button', 'md-copy diff-toggle', 'Side by side'); toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.addEventListener('click', () => {
+      if (!split) split = sideBySideTable(diffView.sideBySide(code));
+      const showSplit = !split.isConnected;
+      if (showSplit) pre.replaceWith(split); else split.replaceWith(pre);
+      toggle.textContent = showSplit ? 'Unified' : 'Side by side';
+      toggle.setAttribute('aria-pressed', String(showSplit));
+    });
+    bar.insertBefore(toggle, copy);
     wrap.append(bar, pre);
+    return wrap;
+  }
+  function sideBySideTable(files) {
+    const wrap = h('div', 'diff-sbs-wrap'); wrap.tabIndex = 0; wrap.setAttribute('aria-label', 'Side-by-side diff');
+    const t = h('table', 'diff-sbs');
+    const cell = (side, cls) => {
+      const num = h('td', `diff-num ${cls}`, side ? String(side.num) : '');
+      const text = h('td', `diff-text ${cls}`, side ? side.text : '');
+      return [num, text];
+    };
+    for (const file of files) {
+      const head = h('tr', 'diff-file'); const th = h('th', '', file.file || 'Changes'); th.colSpan = 4; th.scope = 'colgroup'; head.append(th); t.append(head);
+      for (const row of file.rows) {
+        const tr = h('tr');
+        if (row.type === 'hunk' || row.type === 'meta') { const td = h('td', `diff-${row.type}`, row.text); td.colSpan = 4; tr.append(td); }
+        else tr.append(...cell(row.left, row.left ? `diff-${row.left.kind}` : 'diff-empty'), ...cell(row.right, row.right ? `diff-${row.right.kind}` : 'diff-empty'));
+        t.append(tr);
+      }
+    }
+    if (!files.length) { const tr = h('tr'); tr.append(h('td', 'diff-meta', 'No changes to show.')); t.append(tr); }
+    wrap.append(t);
     return wrap;
   }
 
