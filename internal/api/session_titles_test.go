@@ -86,8 +86,8 @@ type titleStubProvider struct {
 	calls  []string
 }
 
-func (p *titleStubProvider) Name() string               { return "stub" }
-func (p *titleStubProvider) Models() []providers.Model  { return p.models }
+func (p *titleStubProvider) Name() string              { return "stub" }
+func (p *titleStubProvider) Models() []providers.Model { return p.models }
 func (p *titleStubProvider) Stream(context.Context, providers.Request) (<-chan providers.Chunk, error) {
 	return nil, errors.New("not implemented")
 }

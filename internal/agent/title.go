@@ -90,7 +90,7 @@ func (a *Agent) GenerateTitleWithModel(ctx context.Context, titleModel string) (
 	if err != nil {
 		return "", err
 	}
-	title = strings.TrimSpace(resp.Content)
+	title = firstTitleLine(resp.Content)
 	// Defensive cleanup: strip wrapping quotes / trailing period if the
 	// model ignored the instruction. Truncate to a hard 80-rune cap so
 	// we never persist a runaway title.
@@ -101,4 +101,23 @@ func (a *Agent) GenerateTitleWithModel(ctx context.Context, titleModel string) (
 		title = string(r[:80])
 	}
 	return title, nil
+}
+
+// firstTitleLine keeps the first non-empty line of a title reply and drops a
+// leading "Title:" label or Markdown emphasis, which some models add despite
+// the instruction.
+func firstTitleLine(reply string) string {
+	line := ""
+	for _, l := range strings.Split(reply, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			line = l
+			break
+		}
+	}
+	line = strings.TrimLeft(line, "#*_ ")
+	line = strings.TrimRight(line, "*_ ")
+	if lower := strings.ToLower(line); strings.HasPrefix(lower, "title:") {
+		line = strings.TrimSpace(line[len("title:"):])
+	}
+	return line
 }

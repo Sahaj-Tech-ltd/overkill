@@ -111,11 +111,11 @@ func TestDeepPlanCommand_WritesArtifacts(t *testing.T) {
 		}
 	}
 	files := map[string]string{
-		"go.mod":                "module example.com/demo\n\ngo 1.22\n",
-		"cmd/demo/main.go":      "package main\nfunc main() {}\n",
-		"internal/api/api.go":   "package api\ntype Handler interface {\n\tServe()\n}\n",
-		"internal/store/s.go":   "package store\n",
-		"AGENTS.md":             "rules\n",
+		"go.mod":              "module example.com/demo\n\ngo 1.22\n",
+		"cmd/demo/main.go":    "package main\nfunc main() {}\n",
+		"internal/api/api.go": "package api\ntype Handler interface {\n\tServe()\n}\n",
+		"internal/store/s.go": "package store\n",
+		"AGENTS.md":           "rules\n",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(project, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
