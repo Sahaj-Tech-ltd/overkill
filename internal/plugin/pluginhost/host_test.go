@@ -267,3 +267,40 @@ func TestHostForwardsAgentEventsOffTheAgentGoroutine(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+func TestHostRescanLoadsPluginInstalledAfterStart(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Default()
+	cfg.Plugins.Dir = root
+	host := New(cfg)
+	if launched, err := host.Rescan(); err != nil || len(launched) != 0 {
+		t.Fatalf("rescan before Start = %v, %v; want nothing", launched, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer host.Stop()
+	reg := tools.NewRegistry()
+	host.Attach(reg)
+	if len(host.Status()) != 0 {
+		t.Fatalf("status before install = %+v", host.Status())
+	}
+
+	installHostFixture(t, root)
+	launched, err := host.Rescan()
+	if err != nil || len(launched) != 1 || launched[0] != "hostfx" {
+		t.Fatalf("rescan = %v, %v; want [hostfx]", launched, err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) && !reg.Has("plugin:hostfx:shout") {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !reg.Has("plugin:hostfx:shout") {
+		t.Fatalf("plugin installed after start never loaded; status %+v", host.Status())
+	}
+	if again, _ := host.Rescan(); len(again) != 0 {
+		t.Fatalf("second rescan relaunched %v", again)
+	}
+}

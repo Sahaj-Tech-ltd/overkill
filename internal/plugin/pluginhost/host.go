@@ -240,6 +240,15 @@ func (h *Host) SyncRegistry(reg *tools.Registry) {
 	h.m.RescanTools(reg.Has, func(a *plugin.ToolAdapter) error { return reg.Register(a) })
 }
 
+// Rescan picks up plugins installed (or removed) since Start without a
+// restart; see plugin.Manager.Rescan.
+func (h *Host) Rescan() ([]string, error) {
+	if h == nil {
+		return nil, nil
+	}
+	return h.m.Rescan()
+}
+
 // Status is the live plugin list.
 func (h *Host) Status() []plugin.Status {
 	if h == nil {

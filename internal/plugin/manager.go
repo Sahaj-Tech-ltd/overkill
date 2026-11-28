@@ -164,6 +164,52 @@ func (m *Manager) Start(ctx context.Context) error {
 	return nil
 }
 
+// Rescan re-reads the plugins directory after Start: plugins installed
+// since then are launched (unless disabled), and plugins removed from disk
+// that are no longer running leave the list. It returns the names of the
+// plugins it launched. Before Start it does nothing.
+func (m *Manager) Rescan() ([]string, error) {
+	if m == nil {
+		return nil, nil
+	}
+	m.mu.RLock()
+	started := m.ctx != nil && !m.stopped
+	m.mu.RUnlock()
+	if !started {
+		return nil, nil
+	}
+	found, err := Discover(m.root)
+	if err != nil {
+		return nil, err
+	}
+	onDisk := make(map[string]bool, len(found))
+	var fresh []Discovered
+	m.mu.Lock()
+	for _, d := range found {
+		onDisk[d.Name] = true
+		if _, ok := m.known[d.Name]; !ok {
+			m.known[d.Name] = d
+			fresh = append(fresh, d)
+		}
+	}
+	for name := range m.known {
+		if !onDisk[name] && m.running[name] == nil && m.clients[name] == nil {
+			delete(m.known, name)
+		}
+	}
+	m.mu.Unlock()
+	var launched []string
+	for _, d := range fresh {
+		if m.isDisabled(d.Name) {
+			continue
+		}
+		m.launch(d)
+		launched = append(launched, d.Name)
+	}
+	m.changed()
+	return launched, nil
+}
+
 func (m *Manager) isDisabled(name string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

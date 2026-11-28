@@ -223,6 +223,11 @@ test('plugins status and toggle go to the chat backend and validate input', asyn
   const backend = fakeChatBackend({'plugins.status': () => status, 'plugins.toggle': params => ({...status, plugins: [{...status.plugins[0], state: params.enabled ? 'running' : 'disabled'}]})});
   const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
   assert.deepEqual(await calls.plugins(), {available: true, ...status});
+  assert.deepEqual(backend.calls.at(-1), ['plugins.status', {}]);
+  await calls.plugins({rescan: true});
+  assert.deepEqual(backend.calls.at(-1), ['plugins.status', {rescan: true}], 'Refresh and installs rescan the plugins folder');
+  await calls.plugins({rescan: 'yes'});
+  assert.deepEqual(backend.calls.at(-1), ['plugins.status', {}]);
   const toggled = await calls.pluginToggle({name: 'fx', enabled: false});
   assert.equal(toggled.plugins[0].state, 'disabled');
   assert.deepEqual(backend.calls.at(-1), ['plugins.toggle', {name: 'fx', enabled: false}]);

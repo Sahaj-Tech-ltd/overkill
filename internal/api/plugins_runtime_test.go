@@ -47,6 +47,13 @@ func TestPluginsStatusAndToggleWithHost(t *testing.T) {
 	if _, rpcErr := s.handlePlugins(context.Background(), "plugins.toggle", params); rpcErr == nil || rpcErr.Code != InvalidParams {
 		t.Fatalf("missing enabled flag: %+v", rpcErr)
 	}
+	res, rpcErr = s.handlePlugins(context.Background(), "plugins.status", []byte(`{"rescan":true}`))
+	if rpcErr != nil || !res.(*PluginsStatusResult).Enabled || len(res.(*PluginsStatusResult).Launched) != 0 {
+		t.Fatalf("rescan of an empty folder = %+v, %+v", res, rpcErr)
+	}
+	if _, rpcErr := s.handlePlugins(context.Background(), "plugins.status", []byte(`{"rescan":"yes"}`)); rpcErr == nil || rpcErr.Code != InvalidParams {
+		t.Fatalf("bad rescan flag: %+v", rpcErr)
+	}
 	if s.pluginsBackend() == nil {
 		t.Fatal("live plugins backend not available")
 	}

@@ -3489,15 +3489,17 @@ ${s.textarea.value}`;
     const b = button(label, '', async () => { b.disabled = true; const was = b.textContent; b.textContent = 'Working…'; try { report(''); await run(); } catch (error) { report(clean(error)); } finally { b.disabled = false; b.textContent = was; } });
     return b;
   }
-  // Plugins as the chat backend runs them, with on/off switches. New
-  // installs load when the backend restarts.
-  async function paintLivePlugins(box) {
+  // Plugins as the chat backend runs them, with on/off switches. Refresh
+  // (and every install or removal here) rescans the plugins folder, so a new
+  // install loads without restarting the backend.
+  async function paintLivePlugins(box, rescan = false) {
     const heading = el('h3', {text: 'Running in Overkill'});
     let st;
-    try { st = await window.overkill.chat.plugins(); }
+    try { st = await window.overkill.chat.plugins(rescan ? {rescan: true} : undefined); }
     catch (error) { box.replaceChildren(heading, el('p', {class: 'side-empty', text: `Live plugin state needs the chat backend: ${clean(error)}`})); return; }
     if (!st?.available || !st.enabled) { box.replaceChildren(heading, el('p', {class: 'side-empty', text: st?.reason || st?.message || 'Plugins are not loaded by this backend.'})); return; }
-    const refresh = busyButton('Refresh', () => paintLivePlugins(box));
+    const refresh = busyButton('Refresh', async () => { await paintLivePlugins(box, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); });
+    if ((st.launched || []).length) announce(`Loaded ${st.launched.join(', ')}.`);
     const plugins = st.plugins || [];
     const commands = st.commands || [];
     const rows = plugins.map(p => {
@@ -3530,7 +3532,7 @@ ${s.textarea.value}`;
     });
     box.replaceChildren(heading,
       el('p', {class: 'dialog-help', text: `Folder: ${st.root || 'not set'}. Plugin tools join every session; plugin commands work in the chat as /name.`}),
-      rows.length ? el('ul', {class: 'mem-list'}, ...rows) : el('p', {class: 'side-empty', text: 'No plugins installed yet. Install one below, then restart the backend to load it.'}),
+      rows.length ? el('ul', {class: 'mem-list'}, ...rows) : el('p', {class: 'side-empty', text: 'No plugins installed yet. Install one below; it loads right away.'}),
       el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), refresh));
   }
   const EXT_TABS = [
@@ -3564,9 +3566,9 @@ ${s.textarea.value}`;
       const out = el('div');
       const url = el('input', {type: 'url', class: 'mem-search', placeholder: 'https://github.com/owner/plugin.git', 'aria-label': 'Plugin git URL'});
       const form = el('form', {class: 'mem-bar'}, url, el('button', {type: 'submit', text: 'Install'}));
-      form.addEventListener('submit', event => { event.preventDefault(); attempt(async () => { out.replaceChildren(textOut(await cli.pluginInstall(url.value))); url.value = ''; }); });
+      form.addEventListener('submit', event => { event.preventDefault(); attempt(async () => { out.replaceChildren(textOut(await cli.pluginInstall(url.value))); url.value = ''; await paintLivePlugins(live, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); }); });
       const name = el('input', {type: 'text', class: 'mem-search', placeholder: 'Plugin name', 'aria-label': 'Plugin name'});
-      const acts = el('div', {class: 'mem-bar'}, name, busyButton('Check', async () => out.replaceChildren(textOut(await cli.pluginDoctor(name.value)))), busyButton('Remove', async () => { if (!(await confirmDialog({title: `Remove ${name.value}?`, body: 'The plugin folder is deleted.', ok: 'Remove'}))) return; out.replaceChildren(textOut(await cli.pluginRemove(name.value))); }));
+      const acts = el('div', {class: 'mem-bar'}, name, busyButton('Check', async () => out.replaceChildren(textOut(await cli.pluginDoctor(name.value)))), busyButton('Remove', async () => { if (!(await confirmDialog({title: `Remove ${name.value}?`, body: 'The plugin folder is deleted.', ok: 'Remove'}))) return; out.replaceChildren(textOut(await cli.pluginRemove(name.value))); await paintLivePlugins(live, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); }));
       const live = el('section', {class: 'ext-group', 'aria-live': 'polite'});
       box.replaceChildren(el('p', {class: 'dialog-help', text: 'Plugins add tools, commands and hooks. Install only from sources you trust: a plugin runs as a program on this computer.'}), live, form, acts, out);
       await paintLivePlugins(live);

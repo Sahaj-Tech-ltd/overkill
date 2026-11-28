@@ -107,9 +107,13 @@ type PluginsStatusResult struct {
 	Plugins  []plugin.Status       `json:"plugins"`
 	Commands []plugin.SlashCommand `json:"commands"`
 	Reason   string                `json:"reason,omitempty"`
+	// Launched lists plugins a rescan found newly installed and started.
+	Launched []string `json:"launched,omitempty"`
 }
 
-// handlePlugins serves plugins.status and plugins.toggle {name, enabled}.
+// handlePlugins serves plugins.status {rescan?} and plugins.toggle {name,
+// enabled}. rescan=true first picks up plugins installed or removed since
+// the backend started, so a new install loads without a restart.
 func (s *Server) handlePlugins(_ context.Context, method string, params []byte) (interface{}, *RPCError) {
 	if s.pluginHost == nil {
 		return &PluginsStatusResult{Enabled: false, Plugins: []plugin.Status{}, Commands: []plugin.SlashCommand{}, Reason: "plugins are not loaded in this process (plugins.enabled = false, or this runtime has no plugin host)"}, nil
@@ -129,6 +133,21 @@ func (s *Server) handlePlugins(_ context.Context, method string, params []byte) 
 			return nil, &RPCError{Code: InvalidRequest, Message: err.Error()}
 		}
 	}
+	var launched []string
+	if method == "plugins.status" && len(params) > 0 {
+		var p struct {
+			Rescan bool `json:"rescan"`
+		}
+		if err := unmarshalParams(params, &p); err != nil {
+			return nil, err
+		}
+		if p.Rescan {
+			var err error
+			if launched, err = s.pluginHost.Rescan(); err != nil {
+				return nil, &RPCError{Code: InternalError, Message: "rescan plugins: " + err.Error()}
+			}
+		}
+	}
 	statuses := s.pluginHost.Status()
 	if statuses == nil {
 		statuses = []plugin.Status{}
@@ -137,5 +156,5 @@ func (s *Server) handlePlugins(_ context.Context, method string, params []byte) 
 	if commands == nil {
 		commands = []plugin.SlashCommand{}
 	}
-	return &PluginsStatusResult{Enabled: true, Root: s.pluginHost.Root(), Plugins: statuses, Commands: commands}, nil
+	return &PluginsStatusResult{Enabled: true, Root: s.pluginHost.Root(), Plugins: statuses, Commands: commands, Launched: launched}, nil
 }

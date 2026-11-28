@@ -57,10 +57,12 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
   };
   return {
     // Overkill plugins as the chat backend runs them: state, tools, commands,
-    // last error, restarts and recent toasts.
-    plugins: async () => {
+    // last error, restarts and recent toasts. {rescan: true} first loads
+    // plugins installed since the backend started.
+    plugins: async input => {
       ready();
-      try { return {available: true, ...(await backend.call('plugins.status', {}))}; }
+      const rescan = input?.rescan === true;
+      try { return {available: true, ...(await backend.call('plugins.status', rescan ? {rescan: true} : {}))}; }
       catch (error) { if (missingMethod(error)) return {available: false, message: 'This backend does not run plugins.'}; throw error; }
     },
     // Turns a plugin on or off now and saves plugins.disabled.
