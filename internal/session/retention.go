@@ -14,8 +14,23 @@ import (
 )
 
 type atomicRetentionStore interface {
-	enforceMaxSessions(context.Context, int) (int, error)
+	enforceMaxSessions(context.Context, int, RetentionOptions) (int, error)
 }
+
+// RetentionOptions tunes a session.max_sessions pass.
+type RetentionOptions struct {
+	// Keep reports sessions that must not be pruned this pass, such as a
+	// session open in a client or running a turn. Kept sessions still count
+	// toward the cap; the pass prunes the next-oldest idle ones instead.
+	Keep func(id string) bool
+	// Archive receives each session, with its full message history, before
+	// it is deleted. An error stops the pass: the session is not deleted (on
+	// PostgreSQL the whole pass rolls back).
+	Archive func(ctx context.Context, s *Session) error
+}
+
+func (o RetentionOptions) keep(id string) bool { return o.Keep != nil && o.Keep(id) }
+
 type retentionCandidate struct {
 	ID        string
 	UpdatedAt time.Time
@@ -31,11 +46,18 @@ type retentionCandidate struct {
 // spool. Their interface cannot make concurrent writes atomic: changed or
 // missing candidates are skipped and a later pass may still be necessary.
 func EnforceMax(ctx context.Context, store Store, max int) (int, error) {
+	return EnforceMaxWith(ctx, store, max, RetentionOptions{})
+}
+
+// EnforceMaxWith is EnforceMax with sessions to keep and an archive step run
+// before each deletion (see RetentionOptions). Oldest sessions by last update
+// go first.
+func EnforceMaxWith(ctx context.Context, store Store, max int, opts RetentionOptions) (int, error) {
 	if store == nil || max <= 0 {
 		return 0, nil
 	}
 	if native, ok := store.(atomicRetentionStore); ok {
-		return native.enforceMaxSessions(ctx, max)
+		return native.enforceMaxSessions(ctx, max, opts)
 	}
 	// Scan before mutating. Deleting while OFFSET paging would skip records, and
 	// root deletion may promote children which must not enter this snapshot.
@@ -112,6 +134,9 @@ func EnforceMax(ctx context.Context, store Store, max int) (int, error) {
 		if err = decoder.Decode(&candidate); err != nil {
 			return deleted, err
 		}
+		if opts.keep(candidate.ID) {
+			continue
+		}
 		current, e := store.Load(ctx, candidate.ID)
 		if errors.Is(e, ErrNotFound) {
 			continue
@@ -121,6 +146,11 @@ func EnforceMax(ctx context.Context, store Store, max int) (int, error) {
 		}
 		if current == nil || current.ParentID != "" || !current.UpdatedAt.Equal(candidate.UpdatedAt) {
 			continue
+		}
+		if opts.Archive != nil {
+			if e = opts.Archive(ctx, current); e != nil {
+				return deleted, fmt.Errorf("session retention: archive %s: %w", candidate.ID, e)
+			}
 		}
 		if e = store.Delete(ctx, candidate.ID); errors.Is(e, ErrNotFound) {
 			continue

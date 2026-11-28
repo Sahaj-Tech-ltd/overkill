@@ -73,6 +73,7 @@ type Server struct {
 	cfg                   *config.Config
 	sessionStore          session.Store
 	agents                map[string]*agent.Agent // session ID → agent
+	retention             sessionRetention        // session.max_sessions passes
 	toolRegistry          *tools.Registry
 	sessionRuntimeFactory SessionRuntimeFactory
 	sessionRuntimes       map[string]*SessionRuntime
@@ -744,6 +745,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 	if message == "" {
 		http.Error(w, "message query parameter required", http.StatusBadRequest)

@@ -89,9 +89,17 @@ interface ConfigResponse {
   security?: {
     autonomy_level?: string;
     sandbox_enabled?: boolean;
+    bash_validators?: boolean;
   };
   session?: {
     auto_title?: boolean;
+    max_sessions?: number;
+    archive_dir?: string;
+    retention?: {
+      last_run?: string;
+      last_archived?: number;
+      last_error?: string;
+    };
   };
   cost?: {
     daily_limit?: number;
@@ -302,6 +310,37 @@ export function ConfigTab({
     [backend],
   );
 
+  // Whole-number settings shown as an enum of presets; the current value is
+  // always one of the choices, and the patch sends a number.
+  const persistNumber = useCallback(
+    (path: string[], label: string, currentVal: number) => {
+      return (v: string) => {
+        const n = parseInt(v, 10);
+        if (!Number.isFinite(n) || n < 0) return;
+        isDirtyRef.current = true;
+        changeSummaryRef.current.push(`${label}: ${currentVal} → ${n}`);
+        setConfig((prev) => {
+          if (!prev) return prev;
+          const next = structuredClone(prev);
+          if (isRecord(next)) setNested(next, path, n);
+          return next;
+        });
+        backend
+          .call("config.update", { patch: buildPatch(path, n) })
+          .catch((err: unknown) => {
+            log.error("config.update (persistNumber) failed:", err);
+            setConfig((prev) => {
+              if (!prev) return prev;
+              const next = structuredClone(prev);
+              if (isRecord(next)) setNested(next, path, currentVal);
+              return next;
+            });
+          });
+      };
+    },
+    [backend],
+  );
+
   // ─── Build settings list from config ─────────────────────────────────────
 
   const allSettings = useMemo<Setting[]>(() => {
@@ -442,6 +481,46 @@ export function ConfigTab({
         value: "Unavailable — tools run on the host",
       },
       {
+        id: "security.bash_validators",
+        label: "Shell command validators",
+        type: "boolean" as const,
+        value: security.bash_validators ?? true,
+        onChange: persistBoolean(
+          ["security", "bash_validators"],
+          "Shell command validators",
+          security.bash_validators ?? true,
+        ),
+      },
+      {
+        id: "session.max_sessions",
+        label: "Keep at most (sessions)",
+        type: "enum" as const,
+        value: String(session.max_sessions ?? 0),
+        options: Array.from(
+          new Set([0, 50, 100, 250, 500, 1000, session.max_sessions ?? 0]),
+        )
+          .sort((a, b) => a - b)
+          .map(String),
+        optionLabels: { "0": "all (no limit)" },
+        onChange: persistNumber(
+          ["session", "max_sessions"],
+          "Keep at most (sessions)",
+          session.max_sessions ?? 0,
+        ),
+      },
+      {
+        id: "session.archive_dir",
+        label: "Pruned sessions archive",
+        type: "text" as const,
+        value:
+          (session.archive_dir || "not set") +
+          (session.retention?.last_error
+            ? ` — last pass failed: ${session.retention.last_error}`
+            : session.retention?.last_run
+              ? ` — last pass archived ${session.retention.last_archived ?? 0}`
+              : ""),
+      },
+      {
         id: "session.auto_title",
         label: "Auto title sessions",
         type: "boolean" as const,
@@ -572,7 +651,7 @@ export function ConfigTab({
     ];
 
     return settings;
-  }, [config, backend, persistBoolean, persistString]);
+  }, [config, backend, persistBoolean, persistString, persistNumber]);
 
   // ─── Filter settings ────────────────────────────────────────────────────
 

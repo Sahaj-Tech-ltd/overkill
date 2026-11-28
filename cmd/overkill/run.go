@@ -176,6 +176,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		if err = sessionStore.Create(ctx, sessionMetadata); err != nil {
 			return fmt.Errorf("create CLI session: %w", err)
 		}
+		enforceCLISessionCap(ctx, sessionStore, sessionMetadata.ID)
 	}
 	var syncManager *syncpkg.Manager
 	if cfg.Sync.AutoPush {

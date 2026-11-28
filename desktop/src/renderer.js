@@ -747,13 +747,14 @@ $('checkpoints-refresh').addEventListener('click', () => { void loadCheckpoints(
 $('checkpoints-close').addEventListener('click', () => $('checkpoints-dialog').close());
 
 // Settings → Agent behaviour and Usage.
-var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'};
+var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', maxSessions: 0, bashValidators: true};
 function fillBehaviour(saved) {
   const value = {...BEHAVIOUR_DEFAULTS, ...(saved || {})};
   $('behaviour-thinking').value = value.thinking; $('behaviour-personality').value = value.personality; $('behaviour-language').value = value.language;
   $('behaviour-safety').value = value.safetyProfile; $('behaviour-compaction').value = value.compaction;
   $('behaviour-soft').value = String(value.compactSoft); $('behaviour-hard').value = String(value.compactHard);
   $('behaviour-rewriter').checked = value.rewriter; $('behaviour-memory').checked = value.autoMemory;
+  $('behaviour-max-sessions').value = String(value.maxSessions); $('behaviour-bash-validators').checked = value.bashValidators;
   $('behaviour-fallbacks').value = value.fallbackModels.join(', ');
 }
 function readBehaviour() {
@@ -761,6 +762,7 @@ function readBehaviour() {
     safetyProfile: $('behaviour-safety').value, compaction: $('behaviour-compaction').value,
     compactSoft: Number($('behaviour-soft').value) || 50, compactHard: Number($('behaviour-hard').value) || 95,
     rewriter: $('behaviour-rewriter').checked, autoMemory: $('behaviour-memory').checked,
+    maxSessions: Math.max(0, Math.trunc(Number($('behaviour-max-sessions').value) || 0)), bashValidators: $('behaviour-bash-validators').checked,
     fallbackModels: $('behaviour-fallbacks').value.split(',').map(item => item.trim()).filter(Boolean)};
 }
 async function showUsage(load) {

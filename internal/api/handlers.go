@@ -58,6 +58,7 @@ func (s *Server) handleAgentSend(ctx context.Context, params []byte) (interface{
 			return nil, &RPCError{Code: InternalError, Message: fmt.Sprintf("failed to create session: %v", createErr)}
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 
 	release, err := s.beginSessionOperation(sessionID)
@@ -248,6 +249,7 @@ func (s *Server) handleSessionCreate(ctx context.Context, params []byte) (interf
 	if err := s.sessionStore.Create(ctx, sess); err != nil {
 		return nil, &RPCError{Code: InternalError, Message: err.Error()}
 	}
+	s.afterSessionCreate()
 
 	return &SessionCreateResult{Session: toSessionInfo(sess)}, nil
 }
@@ -381,7 +383,10 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		"sandbox_reason":    config.SandboxUnavailableReason,
 	}
 	result.Session = map[string]interface{}{
-		"auto_title": s.cfg.Session.AutoTitle,
+		"auto_title":   s.cfg.Session.AutoTitle,
+		"max_sessions": s.cfg.Session.MaxSessions,
+		"archive_dir":  s.cfg.Session.ResolvedArchiveDir(),
+		"retention":    s.retentionStatus(),
 	}
 	if s.cfg.Cost.DailyLimitUSD > 0 {
 		result.Cost = map[string]interface{}{
@@ -497,6 +502,10 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 				s.cfg.Session.AutoTitle = b
 			}
 		}
+		if typed.maxSessions != nil {
+			// Enforced on the next session creation.
+			s.cfg.Session.MaxSessions = *typed.maxSessions
+		}
 	}
 	if typed.bashValidators != nil {
 		// Shell tools are built per session runtime: sessions opened from
@@ -567,6 +576,7 @@ type typedConfigPatch struct {
 	softTrigger     *int
 	hardTrigger     *int
 	autonomyLevel   *string
+	maxSessions     *int
 	bashValidators  *bool
 }
 
@@ -646,6 +656,21 @@ func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedCo
 			return invalid("security.bash_validators must be true or false, got %v", v)
 		}
 		out.bashValidators = &b
+	}
+
+	sessPatch, rpcErr := section("session")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(sessPatch, "max_sessions"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
+				return invalid("session.max_sessions must be a whole number >= 0 (0 = keep every session), got %v", v)
+			}
+		}
+		out.maxSessions = &n
 	}
 
 	costPatch, rpcErr := section("cost")

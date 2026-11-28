@@ -1,8 +1,10 @@
 package config
 
 import (
-	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
+	"path/filepath"
 	"time"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 )
 
 // ThinkingLevel controls how much internal reasoning/thinking the model
@@ -679,9 +681,29 @@ func (c SecurityConfig) BashValidatorsEnabled() bool {
 }
 
 type SessionConfig struct {
-	AutoTitle   bool   `toml:"auto_title"`
+	AutoTitle bool `toml:"auto_title"`
+	// MaxSessions caps how many top-level sessions are kept. When a new
+	// session pushes the count over the cap, the oldest idle sessions (by
+	// last update; never one open in a client or running a turn) are written
+	// to ArchiveDir and then removed from the session store. 0 (the default)
+	// keeps every session.
 	MaxSessions int    `toml:"max_sessions"`
 	DataDir     string `toml:"data_dir"`
+	// ArchiveDir is where sessions pruned by MaxSessions are written as
+	// <id>.json, messages included. Empty means <data_dir>/session-archive.
+	ArchiveDir string `toml:"archive_dir,omitempty"`
+}
+
+// ResolvedArchiveDir is ArchiveDir, or <data_dir>/session-archive when unset.
+// It is empty only when neither directory is known.
+func (c SessionConfig) ResolvedArchiveDir() string {
+	if c.ArchiveDir != "" {
+		return c.ArchiveDir
+	}
+	if c.DataDir != "" {
+		return filepath.Join(c.DataDir, "session-archive")
+	}
+	return ""
 }
 
 type CostConfig struct {
