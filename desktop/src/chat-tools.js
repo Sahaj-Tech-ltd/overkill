@@ -21,6 +21,7 @@
   {command:'/goal resume',description:'Resume this chat’s goal'},
   {command:'/goal clear',description:'Remove this chat’s goal'},
   {command:'/doom',description:'Play DOOM in its own window'},
+  {command:'/lats',args:'[N] <task>',description:'Race N sub-agents on the task in separate git worktrees; the best one wins (LATS)'},
  ]);
  function modeFromReply(text){
   const match=/\*\*(Safe|YOLO|Auto|Plan|Build) mode\*\*/i.exec(typeof text==='string'?text:'');
@@ -50,6 +51,8 @@
   if(['pause','resume','clear'].includes(action))return {control:action};
   return {error:'Use /goal set <objective>, /goal complete, /goal blocked, /goal pause, /goal resume or /goal clear.'};
  }
+ // /lats goes to the backend's lats.start, not to the agent (desktop/src/orchestration.cjs parses it).
+ function isLatsCommand(text){return typeof text==='string'&&/^\/lats(\s|$)/i.test(text.trim());}
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;
   for(const item of messages||[]){const content=item.content??item.Content;if(typeof content==='string')chars+=content.length;}
@@ -82,6 +85,6 @@
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,isLatsCommand,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);
