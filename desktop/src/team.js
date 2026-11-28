@@ -35,7 +35,7 @@
   };
   const clean = message => String(message?.message || message || '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   const PROVIDER = {claude: 'Claude Code', codex: 'Codex'};
-  const STATUS = {starting: 'Starting', idle: 'Ready', running: 'Working', closed: 'Ended'};
+  const STATUS = {starting: 'Starting', idle: 'Ready', running: 'Working', closed: 'Ended', resumable: 'Resumable'};
   const ROLE_HELP = {
     '': 'No fixed job: it does whatever you, or an orchestrator, ask.',
     main: 'Builds in the workspace and can hand tasks to your helper accounts.',
@@ -319,6 +319,14 @@
       setRowStatus(account, known);
       renderAccountActions(account);
     }
+    // With several accounts of one CLI, start on whichever has the most usage left
+    // (measured from the CLIs' own usage-limit events; limited accounts are skipped).
+    for (const provider of ['claude', 'codex']) {
+      if (accounts.filter(a => a.provider === provider).length < 2) continue;
+      const auto = el('button', {type: 'button', class: 'subtle', text: `Start on the ${PROVIDER[provider]} account with the most usage left`, 'aria-label': `Start a session on the ${PROVIDER[provider]} account with the most usage left`});
+      auto.addEventListener('click', () => startSession('auto', auto, {provider}));
+      list.append(el('li', {class: 'acct acct-auto', 'data-provider': provider}, auto));
+    }
     renderSteps();
   }
   // The visible line is the role; the avatar dot and hidden text carry the sign-in state.
@@ -533,16 +541,16 @@
   }
 
   // --------------------------------------------------------------- sessions --
-  async function startSession(name, button, {worktree = false} = {}) {
+  async function startSession(name, button, {worktree = false, provider = ''} = {}) {
     if (!(await refreshWorkspace())) {
       showError('Choose a workspace folder first.');
       $('team-pick-workspace').focus(); return;
     }
     if (button) button.disabled = true;
     await attempt(async () => {
-      const info = await hub.start({name, worktree});
+      const info = await hub.start({name, worktree, ...(provider ? {provider} : {})});
       ensureSession(info); select(info.id, true);
-      announce(info.worktree ? `Started ${name} in a worktree on branch ${info.worktree.branch}.` : `Started a session as ${name}.`);
+      announce(info.worktree ? `Started ${info.account} in a worktree on branch ${info.worktree.branch}.` : `Started a session as ${info.account}.`);
     });
     if (button?.isConnected) button.disabled = false;
   }
@@ -555,6 +563,8 @@
       sessions.set(info.id, s);
       hub.options(info.id).then(options => renderOptions(s, options)).catch(() => {});
       hub.loopState(info.id).then(loop => { if (loop?.active) renderLoop(s, loop); }).catch(() => {});
+      // A session brought back after a restart: show what it said before this window existed.
+      if (info.restored) hub.backlog(info.id).then(r => { for (const e of r?.events || []) onSessionEvent({...e, session: info.id}); }).catch(() => {});
     }
     s.info = info;
     updatePanel(s);
@@ -1471,6 +1481,7 @@
         break;
       }
       case 'info': entry(s, 'note', null, el('p', {text: e.text})); break;
+      case 'warning': entry(s, 'error', 'Warning', el('p', {text: e.text})); announce(`${who}: ${e.text}`); break;
       case 'error':
         if (e.message === s.lastError) break;
         s.lastError = e.message; entry(s, 'error', 'Problem', el('p', {text: e.message})); announce(`${who}: ${e.message}`); break;
@@ -2591,7 +2602,9 @@
       : [el('tr', {}, el('td', {colSpan: 6, class: 'empty', text: 'Nothing recorded in this period yet.'}))]));
     const sum = f => r.rows.reduce((n, x) => n + (x[f] || 0), 0);
     await paintPolicies();
-    $('team-auto-resume').checked = (await hub.policies()).autoResume !== false;
+    const policies = await hub.policies();
+    $('team-auto-resume').checked = policies.autoResume !== false;
+    $('team-restart-resume').value = policies.restartResume || 'auto';
     $('team-usage-days-table').tFoot.replaceChildren(...(r.rows.length ? [el('tr', {}, el('th', {scope: 'row', text: 'Total'}), cell(''), cell(String(sum('turns')), 1), cell(fmtTokens(sum('input')), 1), cell(fmtTokens(sum('output')), 1), cell(fmtCost(sum('costUsd')), 1))] : []));
   }
   async function paintPolicies() {
@@ -3898,6 +3911,7 @@ ${s.textarea.value}`;
   const closeSkill = () => { $('team-skill').close(); (skillBack?.isConnected ? skillBack : skillFor?.textarea)?.focus(); };
   $('team-skill-close').addEventListener('click', closeSkill);
   $('team-skill').addEventListener('cancel', event => { event.preventDefault(); closeSkill(); });
+  $('team-restart-resume').addEventListener('change', () => attempt(async () => { const r = await hub.setRestartResume($('team-restart-resume').value); announce({auto: 'After a restart, autopilot, full-access and team sessions carry on by themselves.', always: 'After a restart, every session carries on by itself.', never: 'After a restart, sessions wait for you.'}[r.restartResume]); }));
   $('team-auto-resume').addEventListener('change', () => attempt(async () => { await hub.setAutoResume($('team-auto-resume').checked); announce($('team-auto-resume').checked ? 'Sessions will carry on when a usage limit resets.' : 'Automatic resume is off.'); }));
   $('team-skill-auto').addEventListener('change', () => attempt(() => hub.setAutoSkills($('team-skill-auto').checked)));
   $('team-skill-save').addEventListener('click', async () => {

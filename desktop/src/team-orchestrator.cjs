@@ -7,9 +7,17 @@
 //
 // The orchestrator reaches the hub through MCP tools: `overkill mcp-bridge`
 // (stdio) relays JSON-RPC to a loopback HTTP server here, one token per team.
+//
+// Reports and decisions go into a durable mailbox (the hub store) and reach the
+// lead automatically: through an open wait_for_reports call, as a message when
+// the lead is idle and the team runs on autopilot (approvals "orchestrator" or
+// "full"), or otherwise inside the lead's next turn. Teams, their workers and
+// undelivered reports come back after a restart. The delivery pattern follows
+// T3 Code's delegated-completion mailbox (https://github.com/pingdotgg/t3code, MIT).
 const http = require('node:http');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const {newId} = require('./hub-store.cjs');
 
 const MAX_WORKERS = 8;
 const WAIT_DEFAULT_S = 600, WAIT_MAX_S = 1500;
@@ -18,9 +26,9 @@ const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? `${s.slice(0
 
 const TOOLS = [
   {name: 'list_team', description: 'Accounts you can start workers on (with what each CLI is good at), and the workers so far with their status.', inputSchema: {type: 'object', properties: {}}},
-  {name: 'start_worker', description: 'Start a worker session on an account and give it a task. Returns at once; the worker runs in parallel and reports when its turn ends. Workers know nothing of your conversation: give complete, self-contained instructions, the files to touch, and what "done" means.',
+  {name: 'start_worker', description: 'Start a worker session on an account and give it a task. Returns at once; the worker runs in parallel and reports when its turn ends (the report reaches you automatically). Workers know nothing of your conversation: give complete, self-contained instructions, the files to touch, and what "done" means.',
     inputSchema: {type: 'object', required: ['account', 'task'], properties: {
-      account: {type: 'string', description: 'Account name from list_team.'},
+      account: {type: 'string', description: 'Account name from list_team, or "auto:claude" / "auto:codex" to let Overkill pick the team account of that CLI with the most usage left (accounts inside a usage-limit window are skipped).'},
       task: {type: 'string', description: 'The full task for the worker.'},
       name: {type: 'string', description: 'Short label for the worker, e.g. "api" or "planner".'},
       worktree: {type: 'boolean', description: 'Work on its own Git branch in a separate folder, so parallel workers cannot clash. Merge it yourself afterwards (git) or ask the user.'},
@@ -133,8 +141,7 @@ const methods = {
     const id = `tm-${crypto.randomBytes(4).toString('hex')}`;
     const team = {id, lead, workspace, approvals, accounts: names, workers: new Map(), waiters: new Set(), active: true, orchestrator: '', seq: 0};
     (this.teamsById ||= new Map()).set(id, team);
-    const token = this.teamBridge.issue(id);
-    const server = {type: 'stdio', command: this.overkillExecutable, args: ['mcp-bridge'], env: {OVERKILL_BRIDGE_URL: this.teamBridge.url(), OVERKILL_BRIDGE_TOKEN: token}, toolTimeoutSec: WAIT_MAX_S + 120};
+    const server = await this.teamServer(team);
     const accounts = all.filter(a => names.includes(a.name) || a.name === lead);
     const mode = approvals === 'full' ? (leadAccount.provider === 'codex' ? 'full' : 'bypassPermissions') : '';
     let info;
@@ -142,16 +149,40 @@ const methods = {
       info = await this.startSession({name: lead, workspace}, {team: {id, as: 'orchestrator', name: 'orchestrator', lead}, servers: {'overkill-team': server}, instructions: orchestratorInstructions(team, accounts), ...(mode ? {mode} : {})});
     } catch (error) { this.teamBridge.revoke(id); this.teamsById.delete(id); throw error; }
     team.orchestrator = info.id;
+    this.commitDurable({stream: `team:${id}`, commandId: `team:${id}`, events: [{type: 'team.created', payload: {id, lead, orchestrator: info.id, workspace, approvals, accounts: names}}]});
     this.emitTeam(team);
     const goal = typeof input?.goal === 'string' ? input.goal.trim() : '';
     if (goal) await this.send({session: info.id, text: goal});
     return {team: this.teamView(team), session: info};
+  },
+  // The orchestrator's MCP server entry: a fresh bridge token for this run of the app.
+  async teamServer(team) {
+    this.teamBridge ||= new TeamBridge(this);
+    await this.teamBridge.start();
+    const token = this.teamBridge.issue(team.id);
+    return {type: 'stdio', command: this.overkillExecutable, args: ['mcp-bridge'], env: {OVERKILL_BRIDGE_URL: this.teamBridge.url(), OVERKILL_BRIDGE_TOKEN: token}, toolTimeoutSec: WAIT_MAX_S + 120};
+  },
+  // A team from the store after a restart: its workers and undelivered reports.
+  // Decisions that were waiting died with the old processes and are dropped.
+  restoreTeam(rec) {
+    const team = {id: rec.id, lead: rec.lead, workspace: rec.workspace, approvals: APPROVALS.includes(rec.approvals) ? rec.approvals : 'orchestrator', accounts: rec.accounts, workers: new Map(), waiters: new Set(), active: true, orchestrator: rec.orchestrator, seq: rec.seq || 0, restored: true};
+    for (const w of this.durable.workers(rec.id)) team.workers.set(w.id, {id: w.id, name: w.id, account: w.account, session: w.session, task: w.task, reports: [], unread: [], pending: new Map(), workspace: w.workspace, branch: w.branch, closed: w.closed});
+    const expired = [];
+    for (const m of this.durable.mailbox(rec.id)) {
+      const w = team.workers.get(m.worker);
+      if (m.kind === 'report' && w) { const r = {...m.item, mailboxId: m.id}; w.reports.push(r); w.unread.push(r); }
+      else expired.push(m.id);
+    }
+    if (expired.length) this.commitDurable({stream: `team:${rec.id}`, events: [{type: 'mailbox.delivered', payload: {ids: expired, via: 'expired at restart'}}]});
+    (this.teamsById ||= new Map()).set(team.id, team);
+    return team;
   },
   validTeamName(n) { if (typeof n !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(n)) throw new Error('Pick an account.'); return n; },
   async stopTeam(id, {closeWorkers = false} = {}) {
     const t = this.teamsById?.get(id);
     if (!t) throw new Error('That team has ended.');
     t.active = false;
+    if (!this.shuttingDown) this.commitDurable({stream: `team:${id}`, events: [{type: 'team.stopped', payload: {id}}]});
     this.teamBridge?.revoke(id);
     for (const w of t.waiters) w.resolve();
     t.waiters.clear();
@@ -207,13 +238,17 @@ const methods = {
         const w = this.findWorker(t, args.worker);
         if (this.sessions.has(w.session)) await this.closeSession(w.session);
         w.closed = true; this.emitTeam(t);
+        this.commitDurable({stream: `team:${t.id}`, events: [{type: 'team.worker_closed', payload: {teamId: t.id, workerId: w.id}}]});
         return {stopped: w.id, branch: w.branch || undefined};
       }
       default: throw new Error(`Unknown tool ${name}`);
     }
   },
   async startWorker(t, args) {
-    const account = this.validTeamName(args.account);
+    let picked = null;
+    const auto = /^auto(?::(claude|codex))?$/.exec(String(args.account || ''));
+    if (auto) picked = await this.chooseAccount(auto[1] || 'claude', {among: t.accounts});
+    const account = picked ? picked.account.name : this.validTeamName(args.account);
     if (!t.accounts.includes(account)) throw new Error(`${account} is not on this team. Accounts: ${t.accounts.join(', ')}.`);
     const task = String(args.task || '').trim();
     if (!task) throw new Error('Give the worker a task.');
@@ -232,19 +267,21 @@ const methods = {
     const info = await this.startSession({name: account, workspace: t.workspace, worktree: args.worktree === true}, {team: {id: t.id, as: 'worker', name: id, lead: t.lead}, instructions: workerInstructions(t, worker), ...(mode ? {mode} : {})});
     worker.session = info.id; worker.workspace = info.workspace || t.workspace; worker.branch = info.worktree?.branch || '';
     t.workers.set(id, worker);
+    this.commitDurable({stream: `team:${t.id}`, events: [{type: 'team.worker', payload: {teamId: t.id, workerId: id, account, sessionId: info.id, task: worker.task, workspace: worker.workspace, branch: worker.branch, seq: t.seq}}]});
     this.emitTeam(t);
     await this.send({session: info.id, text: task});
-    return {worker: id, account, session_tab: info.id, worktree: worker.branch ? {branch: worker.branch, path: worker.workspace} : undefined, note: 'Running. Call wait_for_reports to get its report.'};
+    return {worker: id, account, ...(picked ? {picked_because: picked.reason, skipped_limited: picked.skipped} : {}), session_tab: info.id, worktree: worker.branch ? {branch: worker.branch, path: worker.workspace} : undefined, note: 'Running. Its report reaches you automatically; wait_for_reports also returns it.'};
   },
   waitForReports(t, args) {
     const only = Array.isArray(args.workers) && args.workers.length ? args.workers.map(r => this.findWorker(t, r).id) : null;
     const pick = () => [...t.workers.values()].filter(w => !only || only.includes(w.id));
     const collect = () => {
-      const reports = [], decisions = [];
+      const reports = [], decisions = [], ids = [];
       for (const w of pick()) {
-        while (w.unread.length) reports.push({worker: w.id, account: w.account, ...w.unread.shift()});
-        for (const p of w.pending.values()) if (!p.seen) { p.seen = true; decisions.push({worker: w.id, ...p.view}); }
+        while (w.unread.length) { const {mailboxId, ...r} = w.unread.shift(); if (mailboxId) ids.push(mailboxId); reports.push({worker: w.id, account: w.account, ...r}); }
+        for (const p of w.pending.values()) if (!p.seen) { p.seen = true; if (p.mailboxId) ids.push(p.mailboxId); decisions.push({worker: w.id, ...p.view}); }
       }
+      if (ids.length) this.markDelivered({team: t, ids}, 'wait_for_reports');
       return {reports, decisions};
     };
     const busy = () => pick().some(w => { const st = workerState(this, w); return st === 'working' || st === 'starting'; });
@@ -298,12 +335,14 @@ const methods = {
       if (t.approvals === 'me' && event.kind === 'approval') return;
       const kind = event.kind === 'approval' ? 'approval' : event.kind === 'question' ? 'question' : 'plan';
       const view = {request_id: event.requestId, kind, ...(kind === 'approval' ? {title: event.title, detail: clip(event.detail, 3000), warning: !!event.warning} : kind === 'question' ? {questions: event.questions} : {plan: clip(event.plan, 12000)})};
-      w.pending.set(event.requestId, {kind, view, seen: false});
+      const mailboxId = this.mailboxAdd(t, w, 'decision', view);
+      w.pending.set(event.requestId, {kind, view, seen: false, mailboxId});
       this.wakeTeam(t);
     } else if (event.kind === 'approval_resolved') {
       if (w.pending.delete(event.requestId)) this.emitTeam(t);
     } else if (event.kind === 'turn_end') {
       const report = {ok: !!event.ok, report: clip(event.ok ? event.text || '(no text)' : `The turn failed: ${event.error || 'unknown error'}`, 20000), at: new Date().toISOString()};
+      report.mailboxId = this.mailboxAdd(t, w, 'report', {ok: report.ok, report: report.report, at: report.at});
       w.reports.push(report); if (w.reports.length > 20) w.reports.shift();
       w.unread.push(report);
       this.wakeTeam(t);
@@ -318,20 +357,47 @@ const methods = {
     if (t.waiters.size) { for (const w of [...t.waiters]) w.resolve(); return; }
     setImmediate(() => this.deliverReports(t));
   },
-  // No wait_for_reports call is open: send the news to the orchestrator as a message when it is idle.
+  // No wait_for_reports call is open: on autopilot, send the news to the idle
+  // orchestrator as a message. Otherwise it rides along with the lead's next turn.
   deliverReports(t) {
-    if (!t.active || t.waiters.size) return;
+    if (!t.active || t.waiters.size || t.approvals === 'me') return;
     const s = this.sessions.get(t.orchestrator);
     if (!s || s.status !== 'idle' || s.queue?.length || t.delivering) return;
-    const parts = [];
-    for (const w of t.workers.values()) {
-      while (w.unread.length) { const r = w.unread.shift(); parts.push(`Report from ${w.id} (${w.account})${r.ok ? '' : ' — failed'}:\n${r.report}`); }
-      for (const [id, p] of w.pending) if (!p.seen) { p.seen = true; parts.push(`${w.id} needs a decision (request_id ${id}, ${p.kind}):\n${JSON.stringify(p.view, null, 2)}\nDecide with answer_worker.`); }
-    }
-    if (!parts.length) return;
+    const update = this.takeTeamUpdate(s);
+    if (!update) return;
     t.delivering = true;
-    this.send({session: s.id, text: `Team update:\n\n${parts.join('\n\n---\n\n')}`}).catch(error => this.event({type: 'notice', text: `Could not pass worker reports to the orchestrator: ${error.message}`})).finally(() => { t.delivering = false; });
+    Promise.resolve(this.send({session: s.id, text: update.text}))
+      .then(r => { this.markDelivered(update, r?.queued ? 'queued message' : 'message'); })
+      .catch(error => { this.returnUndelivered(update); this.event({type: 'notice', text: `Could not pass worker reports to the orchestrator: ${error.message}`}); })
+      .finally(() => { t.delivering = false; });
   },
+  // Everything the lead has not heard yet, taken out of the in-memory queues as one message.
+  takeTeamUpdate(s) {
+    const t = this.teamOf(s);
+    if (!t || !t.active || t.waiters.size || s.id !== t.orchestrator) return null;
+    const parts = [], ids = [], taken = [];
+    for (const w of t.workers.values()) {
+      while (w.unread.length) { const r = w.unread.shift(); taken.push({w, r}); if (r.mailboxId) ids.push(r.mailboxId); parts.push(`Report from ${w.id} (${w.account})${r.ok ? '' : ' — failed'}:\n${r.report}`); }
+      for (const [id, p] of w.pending) if (!p.seen) { p.seen = true; taken.push({w, p}); if (p.mailboxId) ids.push(p.mailboxId); parts.push(`${w.id} needs a decision (request_id ${id}, ${p.kind}):\n${JSON.stringify(p.view, null, 2)}\nDecide with answer_worker.`); }
+    }
+    if (!parts.length) return null;
+    return {team: t, ids, taken, text: `Team update:\n\n${parts.join('\n\n---\n\n')}`};
+  },
+  // A delivery that did not go out: the items wait for the next chance.
+  returnUndelivered(update) {
+    for (const {w, r, p} of update.taken.slice().reverse()) { if (r) w.unread.unshift(r); if (p) p.seen = false; }
+  },
+  markDelivered(update, via) {
+    if (!update?.ids?.length) return;
+    this.commitDurable({stream: `team:${update.team.id}`, events: [{type: 'mailbox.delivered', payload: {ids: update.ids, via}}]});
+  },
+  mailboxAdd(t, w, kind, item) {
+    const id = newId('mb');
+    this.commitDurable({stream: `team:${t.id}`, events: [{type: 'mailbox.added', payload: {id, teamId: t.id, workerId: w.id, kind, item}}]});
+    return id;
+  },
+  // Mailbox items of a team (diagnostics and tests).
+  teamMailbox(id, {undelivered = true} = {}) { return this.durable ? this.durable.mailbox(id, {undelivered}) : []; },
 };
 
 function workerState(hub, w) {

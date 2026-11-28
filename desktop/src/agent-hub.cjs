@@ -14,6 +14,7 @@ const {EventEmitter} = require('node:events');
 const trajectories = require('./trajectories.cjs');
 const securityScan = require('./security-scan.cjs');
 const {NO_POLICY} = require('./policy.cjs');
+const wire = require('./wire.cjs');
 
 const PROVIDERS = ['claude', 'codex'];
 // Roles are optional. '' (any job) is the default: the account does whatever
@@ -182,8 +183,13 @@ function findBinary(provider, env = process.env) {
   throw new Error('Codex is not installed. Install the Codex app or CLI, then try again.');
 }
 
-function launch(binary, args, options) {
-  return spawn(binary.command, [...binary.prefix, ...args], {windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...options});
+// Long-lived CLIs start in their own process group on macOS and Linux, so the
+// whole tree (tool commands, MCP servers) can be stopped together.
+function launch(binary, args, options, {group = false} = {}) {
+  const detached = group && process.platform !== 'win32';
+  const child = spawn(binary.command, [...binary.prefix, ...args], {windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...options, ...(detached ? {detached: true} : {})});
+  if (detached && child.pid) child.processGroup = true;
+  return child;
 }
 // Runs the CLI somewhere else: over SSH, inside a running container, or in a
 // fresh container that mounts the workspace and the account's own sign-in.
@@ -223,16 +229,14 @@ function checkRuntime(input) {
 function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'}).on('error', () => child.kill());
+  else if (child.processGroup) { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
   else child.kill('SIGTERM');
 }
-function lines(stream, onLine) {
-  let buffer = '';
-  stream.setEncoding('utf8');
-  stream.on('data', chunk => {
-    buffer += chunk;
-    if (buffer.length > 32 * 1024 * 1024) buffer = '';
-    let index;
-    while ((index = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, index).trim(); buffer = buffer.slice(index + 1); if (line) onLine(line); }
+// JSON-RPC from a short-lived Codex app-server (sign-in, history): bad lines are logged and skipped.
+function rpcLines(stream, onMessage) {
+  wire.lineReader(stream, {
+    onLine: line => { const d = wire.decodeRpc(line); if (d.ok) onMessage(d.message); else console.warn(`[agent-hub] codex: ${d.reason}: ${wire.excerpt(line)}`); },
+    onOversize: o => console.warn(`[agent-hub] codex: dropped a ${o.chars}-character line`),
   });
 }
 function tail(text, limit = 600) { text = String(text || '').trim(); return text.length > limit ? '…' + text.slice(-limit) : text; }
@@ -315,10 +319,11 @@ const HOOK_POST_TOOLS = 'WebFetch|WebSearch|Bash|PowerShell|Write|Edit|MultiEdit
 
 // ---------------------------------------------------------------- sessions --
 let counter = 0;
+const BACKLOG_SKIP = new Set(['text_delta', 'reasoning_delta', 'options', 'mcp', 'context', 'usage', 'stats', 'status']);
 class Session extends EventEmitter {
-  constructor(account, {workspace, role}) {
+  constructor(account, {workspace, role, id}) {
     super();
-    this.id = `s${Date.now().toString(36)}${(++counter).toString(36)}`;
+    this.id = id || `s${Date.now().toString(36)}${(++counter).toString(36)}`;
     this.account = account; this.workspace = workspace; this.role = role || account.role;
     this.status = 'starting'; this.lastAnswer = ''; this.pending = new Map();
     this.settings = {model: '', effort: '', mode: ''};
@@ -353,8 +358,31 @@ class Session extends EventEmitter {
     for (const key of Object.keys(t)) this.stats[key] += t[key];
     this.out({kind: 'stats', stats: {...this.stats}, turn: t});
   }
-  info() { return {id: this.id, account: this.account.name, bot: this.bot || '', provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null, runtime: this.runtime ? {name: this.runtime.name, type: this.runtime.type} : null, team: this.team ? {id: this.team.id, as: this.team.as, name: this.team.name || '', lead: this.team.lead || ''} : null}; }
-  out(event) { this.emit('event', {session: this.id, ...event}); }
+  info() { return {id: this.id, account: this.account.name, bot: this.bot || '', provider: this.account.provider, role: this.role, status: this.status, workspace: this.workspace, historyId: this.sessionId || this.threadId || this.resumeId || '', worktree: this.worktree ? {branch: this.worktree.branch, from: this.worktree.from, path: this.worktree.path} : null, runtime: this.runtime ? {name: this.runtime.name, type: this.runtime.type} : null, team: this.team ? {id: this.team.id, as: this.team.as, name: this.team.name || '', lead: this.team.lead || ''} : null, ...(this.restored ? {restored: {interrupted: !!this.restored.interrupted, note: this.restored.note || '', auto: !!this.restored.auto}} : {})}; }
+  out(event) {
+    // A restored session keeps what it says until a window asks for it (hub.backlog).
+    if (this.backlog && !BACKLOG_SKIP.has(event.kind) && this.backlog.length < 60) this.backlog.push({...event});
+    this.emit('event', {session: this.id, ...event});
+  }
+  // A protocol problem: logged, and shown in the session as a warning, never dropped silently.
+  wireWarning(text, line = '') {
+    console.warn(`[agent-hub] ${this.account.provider} ${this.id}: ${text}${line ? `: ${wire.excerpt(line)}` : ''}`);
+    this.wireWarnings = (this.wireWarnings || 0) + 1;
+    if (this.wireWarnings > 20) { if (this.wireWarnings === 21) this.out({kind: 'warning', code: 'wire', text: 'More protocol warnings were logged; showing no more for this session.'}); return; }
+    this.out({kind: 'warning', code: 'wire', text: `${this.account.provider === 'codex' ? 'Codex' : 'Claude Code'} sent something Overkill could not read (${text}). It was skipped.`});
+  }
+  // Reads the CLI's stdout through the bounded line reader and validator.
+  readWire(stream, decode) {
+    wire.lineReader(stream, {
+      maxLine: this.maxLine || wire.DEFAULT_MAX_LINE,
+      onLine: line => {
+        const d = decode(line);
+        if (!d.ok) { this.wireWarning(d.reason, line); return; }
+        try { this.handle(d.message); } catch (error) { this.wireWarning(`a message that could not be handled: ${error.message}`, line); }
+      },
+      onOversize: o => this.wireWarning(`a line of ${o.chars.toLocaleString('en-US')} characters, over the ${(this.maxLine || wire.DEFAULT_MAX_LINE).toLocaleString('en-US')} limit`),
+    });
+  }
   // Model, effort and permission mode, with the choices the CLI itself reports.
   options() { return {settings: {...this.settings}, choices: this.choices, lockedMode: !!this.lockedMode, usage: this.usage || null, context: this.context || null, mcp: this.mcp || [], queue: this.queueView ? this.queueView() : [], canSteer: typeof this.steer === 'function', stats: {...this.stats}, rules: this.rules.slice()}; }
   setUsage(usage) { this.usage = usage; this.out({kind: 'usage', ...usage}); }
@@ -462,7 +490,8 @@ class ClaudeSession extends Session {
     if (this.systemPrompt) args.push('--append-system-prompt', this.systemPrompt);
     const spec = runtimeLaunch(this.runtime, {provider: 'claude', binary: this.binary, args, workspace: this.workspace, account: this.account, binaries: this.runtimeBinaries});
     spec.env.MCP_TOOL_TIMEOUT = String(31 * 60 * 1000);
-    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env});
+    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env}, {group: true});
+    this.processes?.register(this.child, {kind: 'claude', session: this.id});
     this.child.on('error', error => { this.fail(`Could not start Claude Code: ${error.message}`); this.setStatus('closed'); });
     let stderr = '';
     this.child.stderr.on('data', d => { stderr = tail(stderr + d, 2000); });
@@ -472,7 +501,7 @@ class ClaudeSession extends Session {
       if (this.status !== 'closed' && code) this.fail(`Claude Code exited (${code}). ${tail(stderr, 400)}`);
       this.setStatus('closed');
     });
-    lines(this.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } this.handle(m); });
+    this.readWire(this.child.stdout, wire.decodeClaude);
     this.write({type: 'control_request', request_id: 'init', request: {subtype: 'initialize'}});
     this.setStatus('idle');
     return this;
@@ -588,9 +617,11 @@ class ClaudeSession extends Session {
     if (m.type === 'rate_limit_event') {
       const info = m.rate_limit_info || {};
       const entries = info.unifiedWindows && typeof info.unifiedWindows === 'object' ? Object.entries(info.unifiedWindows) : info.rateLimitType ? [[info.rateLimitType, info]] : [];
+      // Extra usage (overage) that is allowed or in use means the turn is not blocked.
+      const overage = info.overageStatus === 'allowed' || info.overageStatus === 'allowed_warning' || info.isUsingOverage === true || info.overageInUse === true;
       const windows = entries.filter(([, w]) => w && typeof w.utilization === 'number')
-        .map(([key, w]) => ({label: windowLabel(key), usedPercent: Math.round(w.utilization * 100), resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0, limited: w.status === 'rejected'}));
-      this.setUsage({windows, limited: info.status === 'rejected' || windows.some(w => w.limited), resetsAt: info.resetsAt ? info.resetsAt * 1000 : 0});
+        .map(([key, w]) => ({label: windowLabel(key), usedPercent: Math.round(w.utilization * 100), resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0, limited: w.status === 'rejected' && !overage}));
+      this.setUsage({windows, limited: !overage && (info.status === 'rejected' || windows.some(w => w.limited)), resetsAt: info.resetsAt ? info.resetsAt * 1000 : 0});
       return;
     }
     // A sub-agent's (Task tool) messages carry the id of the Task call that started it.
@@ -697,7 +728,8 @@ class CodexSession extends Session {
   }
   async start() {
     const spec = runtimeLaunch(this.runtime, {provider: 'codex', binary: this.binary, args: ['app-server', ...(this.runtime ? [] : codexMcpArgs(this.mcpServers))], workspace: this.workspace, account: this.account, binaries: this.runtimeBinaries});
-    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env});
+    this.child = launch(spec.binary, spec.args, {cwd: spec.cwd, env: spec.env}, {group: true});
+    this.processes?.register(this.child, {kind: 'codex', session: this.id});
     let stderr = '';
     this.child.stderr.on('data', d => { stderr = tail(stderr + d, 2000); });
     this.child.on('error', error => { this.fail(`Could not start Codex: ${error.message}`); this.setStatus('closed'); });
@@ -709,7 +741,7 @@ class CodexSession extends Session {
       if (this.status !== 'closed' && code) this.fail(`Codex exited (${code}). ${tail(stderr, 400)}`);
       this.setStatus('closed');
     });
-    lines(this.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } this.handle(m); });
+    this.readWire(this.child.stdout, wire.decodeRpc);
     try {
       await this.call('initialize', {clientInfo: {name: 'overkill_desktop', title: 'Overkill', version: this.version}});
       this.notify('initialized', {});
@@ -782,13 +814,22 @@ class CodexSession extends Session {
     } catch {}
   }
   async readLimits() {
-    try { this.onLimits((await this.call('account/rateLimits/read', {}, 20000))?.rateLimits); } catch {}
+    try { const r = await this.call('account/rateLimits/read', {}, 20000); this.onLimits(r?.rateLimitsByLimitId?.codex || r?.rateLimits, true); } catch {}
   }
-  onLimits(snapshot) {
-    if (!snapshot) return;
+  // Rate-limit notifications are partial: omitted fields keep earlier values, and
+  // model-specific snapshots (limitId other than "codex") never replace the main allowance.
+  onLimits(update, full = false) {
+    if (!update || typeof update !== 'object') return;
+    if (update.limitId && update.limitId !== 'codex') return;
+    const prev = full ? null : this.rateSnapshot;
+    const snapshot = prev ? {...prev, ...Object.fromEntries(['limitId', 'planType', 'rateLimitReachedType', 'primary', 'secondary'].filter(k => update[k] !== undefined).map(k => [k, update[k]]))} : update;
+    this.rateSnapshot = snapshot;
     const windows = [snapshot.primary, snapshot.secondary].filter(w => w && typeof w.usedPercent === 'number')
-      .map(w => ({label: windowLabel(w.windowDurationMins), usedPercent: w.usedPercent, resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0}));
-    this.setUsage({windows, limited: !!snapshot.rateLimitReachedType, plan: snapshot.planType || ''});
+      .map(w => ({label: windowLabel(w.windowDurationMins), usedPercent: w.usedPercent, resetsAt: w.resetsAt ? w.resetsAt * 1000 : 0, limited: w.usedPercent >= 100}));
+    // Every exhausted window must reset before work can continue.
+    const exhausted = windows.filter(w => w.limited);
+    const resetsAt = exhausted.length && exhausted.every(w => w.resetsAt) ? Math.max(...exhausted.map(w => w.resetsAt)) : 0;
+    this.setUsage({windows, limited: !!snapshot.rateLimitReachedType || exhausted.length > 0, resetsAt, plan: snapshot.planType || ''});
   }
   async review(target, label) {
     this.ready();
@@ -1044,8 +1085,11 @@ function validDefaultModes(d) {
 
 // -------------------------------------------------------------------- hub --
 class AgentHub extends EventEmitter {
-  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = '', snapshots = null, worktrees = null} = {}) {
+  // stateDir: where sessions are kept across restarts (agent-hub.sqlite). Left
+  // out, the store lives in memory for this process; false turns it off.
+  constructor({store = new AccountStore(), binaries = findBinary, openExternal, overkillExecutable, version = '0.0.0', loginTimeoutMs = 15 * 60 * 1000, attachmentsDir = '', snapshots = null, worktrees = null, stateDir, processIdentities, killProcess} = {}) {
     super();
+    this.initDurable({stateDir, processIdentities, killProcess});
     this.attachmentsDir = attachmentsDir; this.snapshots = snapshots; this.changes = new Map(); this.worktrees = worktrees;
     this.store = store; this.binaries = binaries; this.openExternal = openExternal; this.overkillExecutable = overkillExecutable; this.version = version; this.loginTimeoutMs = loginTimeoutMs;
     this.sessions = new Map(); this.logins = new Map(); this.autoReview = false; this.reviewRounds = 0;
@@ -1128,10 +1172,11 @@ class AgentHub extends EventEmitter {
       return {started: true};
     }
     const session = new CodexSession(account, {binary, workspace: os.homedir(), version: this.version});
-    session.child = launch(binary, ['app-server'], {cwd: os.homedir(), env: accountEnv(account)});
+    session.child = launch(binary, ['app-server'], {cwd: os.homedir(), env: accountEnv(account)}, {group: true});
+    this.processes?.register(session.child, {kind: 'codex-login'});
     session.child.on('error', () => {});
     session.child.stderr.resume();
-    lines(session.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } if (m.method === 'account/login/completed') finish(m.params); else session.handle(m); });
+    rpcLines(session.child.stdout, m => { if (m.method === 'account/login/completed') finish(m.params); else session.handle(m); });
     const login = {cancel: () => { if (login.loginId) session.call('account/login/cancel', {loginId: login.loginId}).catch(() => {}); setTimeout(() => killTree(session.child), 500); }};
     this.logins.set(name, login);
     this.expireLogin(name, login, () => emit({state: 'failed', message: 'Sign-in timed out. Start it again when you are ready.'}));
@@ -1188,6 +1233,8 @@ class AgentHub extends EventEmitter {
     return {signedOut: result.code === 0, detail: tail(result.stdout + result.stderr, 300)};
   }
 
+  // `<cli> --version` with the account's environment (the version check in hub-durable.cjs).
+  runVersion(binary, account) { return run(binary, ['--version'], accountEnv(account), {timeout: 15000}); }
   // Sessions.
   listSessions() { return [...this.sessions.values()].map(s => s.info()); }
   session(id) {
@@ -1197,9 +1244,18 @@ class AgentHub extends EventEmitter {
   }
   // `internal` carries what only the hub itself may set (team membership,
   // extra MCP servers and instructions); the renderer's IPC never reaches it.
-  async startSession(input, internal = {}) {
+  // `restore` (recovery only) rebuilds a session from the store: same id, the
+  // CLI's own session id to resume, and no process until it is reattached.
+  // name "auto" with a provider picks the account by measured usage-limit state.
+  async startSession(input, internal = {}, restore = null) {
+    if (!restore && input?.name === 'auto') {
+      const choice = await this.chooseAccount(input.provider === 'codex' ? 'codex' : 'claude', {among: internal.among || null});
+      input = {...input, name: choice.account.name};
+      internal = {...internal, chosen: choice};
+    }
     const name = validName(input?.name);
-    let workspace = input?.workspace, worktree = input?.inheritWorktree || null;
+    let workspace = input?.workspace, worktree = restore ? restore.spec?.worktree || null : input?.inheritWorktree || null;
+    if (restore && worktree) workspace = worktree.path;
     if (typeof workspace !== 'string' || !path.isAbsolute(workspace) || !(await fsp.stat(workspace).catch(() => null))?.isDirectory()) throw new Error('Choose a workspace folder first.');
     const account = await this.store.get(name);
     const bot = input?.bot ? await this.getBot(input.bot) : null;
@@ -1210,17 +1266,20 @@ class AgentHub extends EventEmitter {
     if (!this.policy.allows('runtime', runtime ? {name: runtime.name, type: runtime.type} : 'local')) throw new Error(`Your administrator's machine policy does not allow ${runtime ? `the ${runtime.name} runtime` : 'sessions on this computer'}.`);
     if (input?.worktree === true && this.policy.lockedValue('worktrees') === false) throw new Error("Your administrator's machine policy turns worktrees off.");
     if (runtime && input?.worktree === true) throw new Error('Worktrees run on this computer; pick one or the other.');
-    if (input?.worktree === true && !input.resumeId) {
+    if (input?.worktree === true && !input.resumeId && !restore) {
       if (!this.worktrees) throw new Error('Worktrees are not available.');
       if (account.role === 'reviewer' && !internal.team) throw new Error('Reviewers read the main checkout; start a builder in a worktree instead.');
       worktree = await this.worktrees.create({repo: workspace, name});
       workspace = worktree.path;
     }
     const binary = this.binaries(account.provider);
+    // The CLI's version, checked once per account: a version known not to work is refused here.
+    const compat = runtime ? null : await this.checkCli(account, binary);
     const defaults = (await this.policies()).defaultModes || {};
+    const resumeId = restore ? restore.cliSessionId || '' : input.resumeId, fork = restore ? false : input.fork;
     let session;
     if (account.provider === 'claude') {
-      const options = {workspace, binary, role: internal.team ? '' : account.role, resumeId: input.resumeId, fork: input.fork};
+      const options = {workspace, binary, role: internal.team ? '' : account.role, resumeId, fork, id: restore?.id};
       const mode = internal.mode || defaults.claude;
       if (mode && CLAUDE_MODES.some(m => m.value === mode)) options.permissionMode = mode;
       const lead = !internal.team && (account.role === 'main' || !account.role) ? await this.leadOptions(account.name) : {};
@@ -1238,16 +1297,26 @@ class AgentHub extends EventEmitter {
       const tools = runtime ? null : this.toolsServer(account, workspace, bot);
       const readOnly = internal.team ? internal.mode === 'read-only' : account.role === 'reviewer';
       const mcpServers = {...(tools ? {overkill_tools: tools} : {}), ...(runtime ? {} : internal.servers || {})};
-      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: readOnly ? 'read-only' : 'workspace-write', mode: internal.mode || defaults.codex, resumeId: input.resumeId, fork: input.fork, mcpServers, instructions: [internal.instructions, bot ? botPrompt(bot) : ''].filter(Boolean).join('\n\n'), guard: runtime ? null : (event, payload) => this.runHook(event, {session_id: session?.id || '', cwd: workspace, hook_event_name: event === 'pre-tool' ? 'PreToolUse' : 'PostToolUse', ...payload})});
+      session = new CodexSession(account, {workspace, binary, version: this.version, sandbox: readOnly ? 'read-only' : 'workspace-write', mode: internal.mode || defaults.codex, resumeId, fork, id: restore?.id, mcpServers, instructions: [internal.instructions, bot ? botPrompt(bot) : ''].filter(Boolean).join('\n\n'), guard: runtime ? null : (event, payload) => this.runHook(event, {session_id: session?.id || '', cwd: workspace, hook_event_name: event === 'pre-tool' ? 'PreToolUse' : 'PostToolUse', ...payload})});
     }
     session.bot = bot ? bot.name : '';
     if (internal.team) { session.team = internal.team; session.role = ''; }
     session.runtime = runtime; session.runtimeBinaries = this.binaries;
     if (bot && (bot.model || bot.effort)) session.botSettings = {...(bot.model ? {model: bot.model} : {}), ...(bot.effort ? {effort: bot.effort} : {})};
+    // A restored session gets back the model and effort it had.
+    if (restore && (restore.model || restore.effort)) session.botSettings = {...(session.botSettings || {}), ...(restore.model && restore.model !== 'default' ? {model: restore.model} : {}), ...(restore.effort ? {effort: restore.effort} : {})};
     session.worktree = worktree;
+    session.processes = this.processes;
+    if (this.maxLine) session.maxLine = this.maxLine;
     session.on('event', event => this.onSessionEvent(session, event));
+    if (restore) { session.status = 'resumable'; session.backlog = []; }
     this.sessions.set(session.id, session);
+    if (!restore) this.persistCreated(session, {name: account.name, workspace, bot: bot?.name || '', runtime: runtime?.name || '', worktree: worktree ? {path: worktree.path, branch: worktree.branch, base: worktree.base, from: worktree.from, repo: worktree.repo} : null,
+      internal: {...(internal.team ? {team: internal.team} : {}), ...(internal.mode ? {mode: internal.mode} : {}), ...(internal.instructions ? {instructions: internal.instructions} : {}), ...(internal.servers?.['overkill-team'] ? {teamServer: true} : {})}});
     this.event({type: 'session', session: session.info()});
+    if (compat?.message) session.out({kind: 'warning', code: 'cli_version', text: compat.message});
+    if (internal.chosen) session.out({kind: 'info', text: `Picked ${internal.chosen.reason}.${internal.chosen.skipped.length ? ` Skipped (usage limit): ${internal.chosen.skipped.join(', ')}.` : ''}`});
+    if (restore) return session;
     if (input.transcript) session.out({kind: 'history', entries: input.transcript, forked: !!input.fork});
     await session.start();
     return session.info();
@@ -1273,10 +1342,11 @@ class AgentHub extends EventEmitter {
   // A short-lived app-server for the account, used to list threads.
   async withCodex(account, fn) {
     const session = new CodexSession(account, {binary: this.binaries('codex'), workspace: os.homedir(), version: this.version});
-    session.child = launch(session.binary, ['app-server'], {cwd: os.homedir(), env: accountEnv(account)});
+    session.child = launch(session.binary, ['app-server'], {cwd: os.homedir(), env: accountEnv(account)}, {group: true});
+    this.processes?.register(session.child, {kind: 'codex-history'});
     session.child.on('error', () => {});
     session.child.stderr.resume();
-    lines(session.child.stdout, line => { let m; try { m = JSON.parse(line); } catch { return; } session.handle(m); });
+    rpcLines(session.child.stdout, m => session.handle(m));
     try {
       await session.call('initialize', {clientInfo: {name: 'overkill_desktop', title: 'Overkill', version: this.version}}, 20000);
       session.notify('initialized', {});
@@ -1612,6 +1682,8 @@ class AgentHub extends EventEmitter {
     const text = validText(input?.text), images = validImages(input?.images, this.attachmentsDir);
     if (!input?.resuming) this.clearResume(s, 'you sent a message');
     if (s.status === 'closed') throw new Error('This session has ended. Start a new one.');
+    // A session brought back after a restart starts its CLI (resuming the conversation) on first use.
+    if (s.status === 'resumable') await this.reattach(s);
     await this.checkCap(s.account);
     const over = this.overSessionLimit(s);
     if (over) throw new Error(`${over} Raise it in Session limits, or start a new session.`);
@@ -1679,7 +1751,17 @@ class AgentHub extends EventEmitter {
       });
       if (s.turnBase) s.out({kind: 'checkpoint', checkpointId: this.addCheckpoint(s.workspace, s.turnBase, s.id), at: Date.now()});
     }
-    try { return await s.send(text, images); } catch (error) { s.turnBase = null; throw error; }
+    // A team lead's next turn carries whatever its workers reported since it last heard.
+    const delivered = s.team?.as === 'orchestrator' ? this.takeTeamUpdate(s) : null;
+    if (delivered) text = `${delivered.text}
+
+---
+
+Message:
+
+${text}`;
+    try { const r = await s.send(text, images); if (delivered) this.markDelivered(delivered, 'next_turn'); return r; }
+    catch (error) { s.turnBase = null; if (delivered) this.returnUndelivered(delivered); throw error; }
   }
   // ---------------------------------------------------------- checkpoints --
   // The workspace as it was before a message; files can be put back to it.
@@ -1910,15 +1992,22 @@ class AgentHub extends EventEmitter {
     const reset = this.resetTime(session);
     // A reset time we can trust (in the future, under 8 days away), else check back every half hour.
     const at = reset > now && reset - now < 8 * 86400000 ? reset + grace : now + retry;
-    session.resumeAt = at;
-    session.resumeTimer = setTimeout(() => this.fireResume(session), Math.max(0, at - now));
-    session.resumeTimer.unref?.();
+    // With the store, the resume is an effect due at that time, so it survives a restart.
+    if (this.durable && session.persisted) this.armResume(session, at, reset > now);
+    else {
+      session.resumeAt = at;
+      session.resumeTimer = setTimeout(() => this.fireResume(session), Math.max(0, at - now));
+      session.resumeTimer.unref?.();
+    }
     session.out({kind: 'resume', at, known: reset > now});
     return true;
   }
   clearResume(session, reason) {
-    if (!session?.resumeTimer) return;
-    clearTimeout(session.resumeTimer); session.resumeTimer = null; session.resumeAt = 0;
+    if (!session) return;
+    const durable = this.durable && session.persisted && !this.shuttingDown ? this.disarmResume(session, reason) : false;
+    if (!session.resumeTimer && !durable) return;
+    if (session.resumeTimer) { clearTimeout(session.resumeTimer); session.resumeTimer = null; }
+    session.resumeAt = 0;
     if (reason) { session.resumeTries = 0; session.out({kind: 'resume', at: 0, reason}); }
   }
   cancelResume(id) { this.clearResume(this.session(id), 'cancelled'); return {cancelled: true}; }
@@ -2042,14 +2131,14 @@ class AgentHub extends EventEmitter {
   async writePolicies(p) {
     let old = {};
     try { old = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')) || {}; } catch {}
-    const out = {...old, accounts: p.accounts || {}, autoResume: p.autoResume !== false, defaultModes: p.defaultModes || {}};
+    const out = {...old, accounts: p.accounts || {}, autoResume: p.autoResume !== false, defaultModes: p.defaultModes || {}, restartResume: this.restartResumeMode(p)};
     await fsp.mkdir(this.store.root, {recursive: true, mode: 0o700});
     await fsp.writeFile(this.policiesFile(), JSON.stringify(out, null, 2), {mode: 0o600});
   }
   async policies() {
     if (this.policyCache) return this.policyCache;
-    try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}, autoResume: d?.autoResume !== false, defaultModes: validDefaultModes(d?.defaultModes)}; }
-    catch { this.policyCache = {accounts: {}, autoResume: true, defaultModes: {}}; }
+    try { const d = JSON.parse(await fsp.readFile(this.policiesFile(), 'utf8')); this.policyCache = {accounts: d?.accounts && typeof d.accounts === 'object' ? d.accounts : {}, autoResume: d?.autoResume !== false, defaultModes: validDefaultModes(d?.defaultModes), restartResume: this.restartResumeMode(d)}; }
+    catch { this.policyCache = {accounts: {}, autoResume: true, defaultModes: {}, restartResume: 'auto'}; }
     if (this.policy.locked('permissionMode')) this.policyCache.defaultModes = {...this.policyCache.defaultModes, claude: this.policy.lockedValue('permissionMode')};
     this.policyCache.autoResume = this.policy.effective('autoResume', this.policyCache.autoResume);
     const machine = this.policy.summary();
@@ -2328,15 +2417,18 @@ class AgentHub extends EventEmitter {
     const state = await this.worktrees.status(wt);
     if (state.exists && state.dirty && input?.force !== true) { const error = new Error(`${wt.branch} has ${state.dirty} uncommitted change${state.dirty === 1 ? '' : 's'}.`); error.code = 'dirty'; throw error; }
     // The CLI's process works inside the folder, so end it before removing.
-    this.sessions.delete(s.id); await s.close().catch(() => {});
+    s.userClosed = true; this.sessions.delete(s.id); await s.close().catch(() => {});
     this.event({type: 'session', session: {...s.info(), status: 'closed'}});
     await new Promise(resolve => setTimeout(resolve, process.platform === 'win32' ? 400 : 0));
     return this.worktrees.remove(wt, {force: input?.force === true});
   }
-  async closeSession(id) { const s = this.session(id); this.clearResume(s, ''); this.sessions.delete(id); await s.close(); return {closed: true}; }
+  async closeSession(id) { const s = this.session(id); this.clearResume(s, ''); s.userClosed = true; this.sessions.delete(id); await s.close(); return {closed: true}; }
+  // Quitting keeps open sessions in the store, interrupted turns included, so
+  // they come back on the next start; only the processes stop.
   closeAll() {
     clearTimeout(this.ledgerTimer); this.flushLedger().catch(() => {});
-    for (const s of this.sessions.values()) this.clearResume(s, '');
+    this.shuttingDown = true;
+    for (const s of this.sessions.values()) { if (s.resumeTimer) { clearTimeout(s.resumeTimer); s.resumeTimer = null; } }
     for (const f of this.fanOuts?.values() || []) f.active = false;
     for (const t of this.teamsById?.values() || []) { t.active = false; for (const w of t.waiters) w.resolve(); }
     this.teamBridge?.close(); this.teamBridge = null;
@@ -2344,7 +2436,8 @@ class AgentHub extends EventEmitter {
     this.sessions.clear();
     for (const l of this.logins.values()) { l.cancelled = true; l.cancel(); }
     this.logins.clear();
-    return Promise.all(closing);
+    const all = Promise.all(closing);
+    return this.durable ? this.shutdownDurable(all).then(() => all) : all;
   }
   setAutoReview(value) { this.refuseLocked('autoReview', value === true); this.autoReview = value === true; this.reviewRounds = 0; this.saveToggles().catch(() => {}); return {autoReview: this.autoReview}; }
 
@@ -2590,6 +2683,9 @@ Work through this step by step across several turns if needed. When it is comple
       setImmediate(() => { try { session.configure(wanted); } catch (error) { session.out({kind: 'info', text: `${session.bot}: ${error.message}`}); } });
     }
     if (session.forkOf && !session.forkSaved) this.recordFork(session).catch(() => {});
+    this.persistSessionEvent(session, event);
+    if (event.kind === 'usage') this.ingestUsage(session, event);
+    if (event.kind === 'turn_end' && !event.ok && event.limit) this.noteLimitHit(session);
     this.onLoopEvent(session, event);
     this.logEvent(session, event);
     this.trackSessionLimits(session, event);
@@ -2643,5 +2739,6 @@ function isGitRepo(dir) {
 }
 
 require('./team-orchestrator.cjs').installTeams(AgentHub);
+require('./hub-durable.cjs').installDurable(AgentHub);
 
-module.exports = {runtimeLaunch, checkRuntime, codexMcpArgs, commandRule, AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};
+module.exports = {claudeProjectDir, claudeTranscript, runtimeLaunch, checkRuntime, codexMcpArgs, commandRule, AgentHub, AccountStore, ClaudeSession, CodexSession, accountEnv, findBinary, safeSignInURL, validName, ROLES, ROLE_LABELS, RED_TEAM_INSTRUCTIONS};
