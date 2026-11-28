@@ -36,7 +36,8 @@ func TestConfigUpdateThinkingBudgetTokens(t *testing.T) {
 	require.Nil(t, r.Error)
 	assert.Equal(t, 0, s.cfg.Thinking.BudgetTokens)
 
-	for _, bad := range []interface{}{-1, 1.5, "lots"} {
+	// 500 is below the 1024 minimum Anthropic accepts.
+	for _, bad := range []interface{}{-1, 1.5, "lots", 500} {
 		r = readRPCResponse(t, doRPC(t, ts, "config.update", map[string]interface{}{"patch": map[string]interface{}{
 			"thinking": map[string]interface{}{"budget_tokens": bad},
 		}}))

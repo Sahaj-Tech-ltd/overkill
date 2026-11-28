@@ -28,7 +28,7 @@ The running agent picks up changes via hotreload (config file watcher).
 
 Key sections:
 - `[agent]` — name, provider, model, max_turns, system_prompt
-- `[thinking]` — level (off/minimal/low/medium/high/x-high)
+- `[thinking]` — level (off/minimal/low/medium/high/x-high), budget_tokens (0 = the level's budget; otherwise >= 1024, Anthropic's minimum)
 - `[[providers]]` — LLM provider blocks (name, type, api_key, base_url, models)
 - `[personality]`, `[security]`, `[cost]`, `[compaction]`
 

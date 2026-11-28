@@ -76,7 +76,7 @@ Overall picture: the agent-facing stores (playbooks, tags, tasks, segments, stan
 | `auto_memory` | `AutoMemoryConfig` config.go:72 | `enabled`, `min_new_messages` |
 | `version` | config.go:82 | schema version (`CurrentVersion=1`, :711) |
 | `agent` | `AgentConfig` config.go:610 | `name`, `default_provider`, `default_model`, `max_turns`, `max_output_tokens`, `spec_driven`, `system_prompt`, `system_prompt_overrides`, `fallback_models` (:628), `instructions.*` |
-| `thinking` | `ThinkingConfig` config.go:131 | `level` (off…x-high) |
+| `thinking` | `ThinkingConfig` config.go:131 | `level` (off…x-high), `budget_tokens` (0 = the level's budget, else >= 1024; sent as the Anthropic thinking budget; TUI Settings "Thinking budget") |
 | `[[providers]]` | `ProviderConfig` config.go:631 / `ModelConfig` :641 | `name`, `type`, `api_key`, `auth_type`, `base_url`, `headers`, models with `context_window`, `max_output_tokens`, `cost_*` |
 | `tts` | config.go:228 | `provider`, `voice`, keys |
 | `personality` | config.go:653 | `level`, `language` |

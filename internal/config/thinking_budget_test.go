@@ -32,3 +32,22 @@ func TestValidateRejectsNegativeThinkingBudget(t *testing.T) {
 	}
 	t.Fatal("expected a thinking.budget_tokens validation error")
 }
+
+func TestValidateThinkingBudgetFloor(t *testing.T) {
+	hasErr := func(budget int) bool {
+		c := Default()
+		c.Thinking.BudgetTokens = budget
+		for _, err := range c.Validate() {
+			if err != nil && strings.Contains(err.Error(), "thinking.budget_tokens") {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasErr(MinThinkingBudgetTokens - 1) {
+		t.Fatal("a budget below the provider minimum must fail validation")
+	}
+	if hasErr(0) || hasErr(MinThinkingBudgetTokens) {
+		t.Fatal("0 and the minimum are valid")
+	}
+}

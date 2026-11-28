@@ -420,7 +420,7 @@ export function ConfigTab({
         id: "thinking.budget_tokens",
         label: "Thinking budget",
         type: "managedEnum" as const,
-        hint: "tokens, or default",
+        hint: "tokens (1024 or more), or default",
         value:
           thinking.budget_tokens_override != null
             ? `${thinking.budget_tokens_override} tokens`

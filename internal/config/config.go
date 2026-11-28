@@ -141,6 +141,11 @@ type ThinkingConfig struct {
 	BudgetTokens int `toml:"budget_tokens"`
 }
 
+// MinThinkingBudgetTokens is the smallest thinking budget Anthropic's API
+// accepts (it rejects budget_tokens below 1024). It is the provider's limit,
+// not a tunable, so a thinking.budget_tokens override below it is refused.
+const MinThinkingBudgetTokens = 1024
+
 // EffectiveBudgetTokens returns the thinking token budget a request should
 // carry: 0 when thinking is off, the BudgetTokens override when set, else the
 // level's default budget.

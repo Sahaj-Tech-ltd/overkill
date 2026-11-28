@@ -640,8 +640,8 @@ func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedCo
 		n := 0
 		if v != nil {
 			var valid bool
-			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
-				return invalid("thinking.budget_tokens must be a whole number >= 0 or null (null/0 = the thinking level's budget), got %v", v)
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid || (n > 0 && n < config.MinThinkingBudgetTokens) {
+				return invalid("thinking.budget_tokens must be null/0 (the thinking level's budget) or a whole number >= %d, got %v", config.MinThinkingBudgetTokens, v)
 			}
 		}
 		out.thinkingBudget = &n

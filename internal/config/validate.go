@@ -16,8 +16,8 @@ func (w Warning) String() string {
 
 func (c *Config) Validate() []error {
 	var errs []error
-	if c.Thinking.BudgetTokens < 0 {
-		errs = append(errs, fmt.Errorf("thinking.budget_tokens must be >= 0 (0 = use the thinking level's budget), got %d", c.Thinking.BudgetTokens))
+	if b := c.Thinking.BudgetTokens; b < 0 || (b > 0 && b < MinThinkingBudgetTokens) {
+		errs = append(errs, fmt.Errorf("thinking.budget_tokens must be 0 (use the thinking level's budget) or at least %d, got %d", MinThinkingBudgetTokens, b))
 	}
 	if err := c.MCP.ValidateLimits(); err != nil {
 		errs = append(errs, err)
