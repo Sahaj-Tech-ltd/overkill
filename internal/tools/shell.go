@@ -17,6 +17,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/processrunner"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/bash"
 )
 
 var (
@@ -64,12 +65,28 @@ type ShellTool struct {
 	// sandbox, when set, runs every command in a Docker container with the
 	// workspace mounted (security.sandbox_enabled) instead of on the host.
 	sandbox *sandbox.Docker
+	// bashValidate is the shell validator chain (internal/tools/bash),
+	// installed by WithShellBashValidation. Nil skips it.
+	bashValidate func(string) bash.Result
 }
 
 // WithSandbox runs the tool's commands inside the Docker sandbox. nil keeps
 // host execution.
 func WithSandbox(sb *sandbox.Docker) func(*ShellTool) {
 	return func(s *ShellTool) { s.sandbox = sb }
+}
+
+// WithShellBashValidation runs the bash validator chain before every
+// command: a Deny result refuses the command. Ask results are left to the
+// agent's approval flow (the safety profile decides whether they prompt).
+func WithShellBashValidation(enabled bool) func(*ShellTool) {
+	return func(s *ShellTool) {
+		if enabled {
+			s.bashValidate = bash.Validate
+		} else {
+			s.bashValidate = nil
+		}
+	}
 }
 
 // WithoutCommandScan disables the in-tool security scan. Used by tests
@@ -237,6 +254,13 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	// plugins). Scan the raw user command, not the marker-appended form.
 	if _, err := security.ShellSyntaxFindings(in.Command); err != nil {
 		return nil, fmt.Errorf("shell: %w", err)
+	}
+	if s.bashValidate != nil {
+		// Dangerous commands (rm -rf, curl | sh) are left to the approval
+		// flow, which already asked before this call (see bash.Refuses).
+		if r := s.bashValidate(in.Command); r.Refuses() {
+			return nil, fmt.Errorf("shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
+		}
 	}
 	if s.scanner != nil {
 		res, err := s.scanner.Scan(in.Command)

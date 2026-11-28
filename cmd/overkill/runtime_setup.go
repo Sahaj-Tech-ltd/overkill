@@ -33,6 +33,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/pipeline"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/plan"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/playbooks"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -67,6 +68,10 @@ type runtimeServices struct {
 	Coordination *coordination.Store
 	FlowQueue    *agent.FlowQueue
 	Canvas       *web.CanvasStore
+	// Plugins runs installed plugins (nil when plugins.enabled = false).
+	// Nothing starts until an API server's StartBackground or a one-shot
+	// command starts it.
+	Plugins *pluginhost.Host
 }
 
 func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*runtimeServices, error) {
@@ -79,7 +84,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if home == "" {
 		return nil, fmt.Errorf("runtime: configuration directory required")
 	}
-	services := &runtimeServices{cfg: cfg, database: database, home: home, Tasks: tasks.NewStore(filepath.Join(home, "tasks"))}
+	services := &runtimeServices{cfg: cfg, database: database, home: home, Tasks: tasks.NewStore(filepath.Join(home, "tasks")), Plugins: pluginhost.New(cfg)}
 	compactionCtx, stopCompaction := context.WithTimeout(context.Background(), 10*time.Second)
 	historyFactory, historyErr := compaction.NewHistoryFactory(compactionCtx, cfg.Compaction, database)
 	stopCompaction()
@@ -219,7 +224,11 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: user hooks: %w", err)
 	}
 	verifierCtx, stopVerifier := context.WithCancel(context.Background())
-	verifier, err := newVerifierAdapter(verifierCtx, workspace)
+	var verifierOpts []verifierOption
+	if tq := r.cfg.TestQuality; tq.IsEnabled() {
+		verifierOpts = append(verifierOpts, withTestQuality(walls.NewTestQualityWall(walls.TestQualityConfig{Enabled: true, MinCoverage: tq.MinCoverage, RequireTests: tq.RequireTests, StrictMode: tq.StrictMode})))
+	}
+	verifier, err := newVerifierAdapter(verifierCtx, workspace, verifierOpts...)
 	if err != nil {
 		stopVerifier()
 		return tools.FactoryDeps{}, nil, err
@@ -237,6 +246,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	if deps.Sandbox, err = sessionSandbox(ctx, r.cfg, workspace); err != nil {
 		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: %w", err)
 	}
+	deps.DisableBashValidators = !r.cfg.Security.BashValidatorsEnabled()
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas
@@ -422,7 +432,7 @@ func (r *runtimeServices) APIConfig(store session.Store) api.ServerConfig {
 	}
 	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, GoalControls: goalControls, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
 		return plan.NewStore(filepath.Join(r.home, "plans"), id).Load()
-	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus, GatewayVision: r.base.VisionDescriber}
+	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus, GatewayVision: r.base.VisionDescriber, PluginHost: r.Plugins}
 }
 
 // sessionTasks keeps normal agent tools within their owning session. The

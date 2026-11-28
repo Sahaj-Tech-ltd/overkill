@@ -59,6 +59,9 @@ func (s *Server) StartBackground(ctx context.Context) error {
 	if err := s.startMCP(ctx); err != nil {
 		return err
 	}
+	if err := s.startPlugins(ctx); err != nil {
+		log.Printf("plugins: start: %v", err)
+	}
 	s.startFlowResumes(ctx)
 	s.backgroundStarted = true
 	if s.coordinationStore == nil {

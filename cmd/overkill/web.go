@@ -15,6 +15,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
@@ -104,8 +105,9 @@ func runWeb(cmd *cobra.Command, args []string) error {
 	// their deps are nil in the web context.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD:     cwd,
-		Sandbox: commandSandbox(loadedCfg, cwd),
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(loadedCfg, cwd),
+		DisableBashValidators: !loadedCfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if loadedCfg.Ouroboros.Enabled {
 				ouroCfg := loadedCfg.Ouroboros
@@ -165,6 +167,10 @@ func runWeb(cmd *cobra.Command, args []string) error {
 		wireGatewayContextEngines(a, provider, loadedCfg, home, cwd)
 	}
 	wireSafetyWalls(a, loadedCfg, cwd)
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(cmd.Context(), pluginhost.New(loadedCfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, a, "web", nil)
 
 	// Fetch the models.dev catalog for the model picker.
 	catalog, _ := providers.FetchCatalog(cmd.Context())

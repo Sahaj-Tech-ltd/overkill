@@ -148,3 +148,24 @@ func TestSafetyPolicyDeniedToolsAreHiddenAndRefused(t *testing.T) {
 	blocked, _ = a.preToolScan("pty_shell", `{"command":"ls"}`)
 	require.False(t, blocked)
 }
+
+func TestSafetyPolicyReviewShellSyntaxAsksForValidatorAskVerdicts(t *testing.T) {
+	sub := `{"command":"echo $(whoami)"}`
+	plain := `{"command":"ls -la"}`
+	a := &Agent{}
+	a.SetSafetyPolicy(SafetyPolicy{ConfirmDangerous: true, ReviewShellSyntax: true})
+	if !a.PolicyRequiresApproval("shell", sub, "high") {
+		t.Fatal("command substitution should need approval with ReviewShellSyntax")
+	}
+	if a.PolicyRequiresApproval("shell", plain, "high") {
+		t.Fatal("plain ls should not need approval")
+	}
+	a.SetSafetyPolicy(SafetyPolicy{ConfirmDangerous: true})
+	if a.PolicyRequiresApproval("shell", sub, "high") {
+		t.Fatal("without ReviewShellSyntax (bash_validators off) the validator verdict must not prompt")
+	}
+	a.SetSafetyPolicy(SafetyPolicy{ReviewShellSyntax: true, DeniedTools: []string{"x"}})
+	if a.PolicyRequiresApproval("shell", sub, "high") {
+		t.Fatal("profiles that do not confirm dangerous commands (yolo) must not prompt")
+	}
+}

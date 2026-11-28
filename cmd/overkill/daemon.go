@@ -167,7 +167,8 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	}
 	defer resumeOwner.Close()
 	daemonResumeQueue = sharedRuntime.FlowQueue
-	defer func() { daemonResumeQueue = nil; daemonFlowStore = nil }()
+	daemonPluginHost = sharedRuntime.Plugins
+	defer func() { daemonResumeQueue = nil; daemonFlowStore = nil; daemonPluginHost = nil }()
 
 	// Health check sweep on boot (§7.1.5.2). Non-blocking — failures
 	// are logged but never prevent daemon startup.

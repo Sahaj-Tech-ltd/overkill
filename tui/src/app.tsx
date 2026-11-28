@@ -105,6 +105,14 @@ function useVersion(backend: ReturnType<typeof useBackend>["backend"]): string {
   return version;
 }
 
+/** A plugin command as plugins.status lists it. */
+interface PluginCommand {
+  name: string;
+  plugin: string;
+  title?: string;
+  description?: string;
+}
+
 export function App(): React.JSX.Element {
   const { backend, connected } = useBackend();
   const { exists: configExists, loading: configLoading } =
@@ -222,7 +230,51 @@ export function App(): React.JSX.Element {
       sendMessage,
     ],
   );
-  const commands = useMemo(() => allCommands(commandCtx), [commandCtx]);
+  const builtinCommands = useMemo(
+    () => allCommands(commandCtx),
+    [commandCtx],
+  );
+
+  // Plugin commands (plugins.status) join the palette. Choosing one sends
+  // "/<name>" to the agent, which hands it to the plugin.
+  const [pluginCommands, setPluginCommands] = useState<PluginCommand[]>([]);
+  useEffect(() => {
+    if (!connected) return;
+    let cancelled = false;
+    backend
+      .call<{ enabled?: boolean; commands?: PluginCommand[] }>(
+        "plugins.status",
+        {},
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setPluginCommands(
+          res?.enabled && Array.isArray(res.commands) ? res.commands : [],
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPluginCommands([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backend, connected]);
+  const commands = useMemo(
+    () => [
+      ...builtinCommands,
+      ...pluginCommands.map((c) => ({
+        id: `plugin:${c.plugin}:${c.name}`,
+        title: `/${c.name}`,
+        description: `${c.description || c.title || "Plugin command"} (plugin ${c.plugin})`,
+        action: () => {
+          sendMessage(`/${c.name}`).catch((err: unknown) => {
+            showToast(`Failed: ${(err as Error).message}`, "error");
+          });
+        },
+      })),
+    ],
+    [builtinCommands, pluginCommands, sendMessage, showToast],
+  );
 
   const isDialogOpen = openDialog !== null;
 

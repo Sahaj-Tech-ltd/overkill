@@ -175,6 +175,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		if err = sessionStore.Create(ctx, sessionMetadata); err != nil {
 			return fmt.Errorf("create CLI session: %w", err)
 		}
+		enforceCLISessionCap(ctx, sessionStore, sessionMetadata.ID)
 	}
 	var syncManager *syncpkg.Manager
 	if cfg.Sync.AutoPush {
@@ -287,6 +288,11 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	} else {
 		log.Printf("permission ledger unavailable: %v", lerr)
 	}
+	// Plugins: tools into this run's registry, slash commands, context
+	// providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(ctx, services.Plugins, toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, a, sessionMetadata.ID, nil)
 	if sessionStore != nil {
 		defer func() {
 			commitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -317,7 +323,9 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	// Denied tools and approval requirements from the safety profile. This
 	// loop has no approval prompt, so calls the profile says must be approved
 	// are refused, as the safe level already does here.
-	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	runPolicy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	runPolicy.ReviewShellSyntax = cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(runPolicy)
 	wireSafetyWalls(a, cfg, cwd)
 
 	// BeatRecorder — relationship arc tracking.

@@ -427,8 +427,9 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 	// ── Agent (minimal) ──
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD:     cwd,
-		Sandbox: commandSandbox(cfg, cwd),
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(cfg, cwd),
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -486,10 +487,13 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 		MaxSteps:      cfg.Agent.MaxTurns,
 	})
 	wireSafetyWalls(ag, cfg, cwd)
+	// Plugins: the daemon's running host serves gateway agents too.
+	detachPlugins := attachSharedPlugins(daemonPluginHost, toolReg, ag, "")
 	gwWG.Add(1)
 	go func() {
 		defer gwWG.Done()
 		<-ctx.Done()
+		detachPlugins()
 		ag.Shutdown()
 	}()
 

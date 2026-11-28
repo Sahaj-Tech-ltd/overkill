@@ -1,8 +1,10 @@
 package config
 
 import (
-	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
+	"path/filepath"
 	"time"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 )
 
 // ThinkingLevel controls how much internal reasoning/thinking the model
@@ -104,6 +106,7 @@ type Config struct {
 	Browser        BrowserConfig       `toml:"browser"`
 	Rewriter       RewriterConfig      `toml:"rewriter"`
 	Ouroboros      OuroborosConfig     `toml:"ouroboros"`
+	TestQuality    TestQualityConfig   `toml:"test_quality"`
 	RedTeam        RedTeamConfig       `toml:"red_team"`
 	ImageGen       ImageGenConfig      `toml:"image_gen"`
 	MediaGen       MediaGenConfig      `toml:"media_gen"`
@@ -168,6 +171,27 @@ type OuroborosConfig struct {
 	// When empty, the built-in prompt is used.
 	SystemPrompt string `toml:"system_prompt"`
 }
+
+// TestQualityConfig governs the test-quality wall, which runs after the
+// agent writes a Go *_test.go file and reports weak tests back to it (no test
+// functions, no edge or error cases). It reads source only; it does not run
+// tests or measure coverage.
+type TestQualityConfig struct {
+	// Enabled turns the wall on (default true; set false to skip it).
+	Enabled *bool `toml:"enabled,omitempty"`
+	// MinCoverage (0-1) asks for measured statement coverage. The post-write
+	// check has no coverage profile, so a non-zero value only adds a note
+	// that coverage could not be measured. Default 0.
+	MinCoverage float64 `toml:"min_coverage,omitempty"`
+	// RequireTests treats an empty test file as a failure instead of a
+	// warning. Default false.
+	RequireTests bool `toml:"require_tests,omitempty"`
+	// StrictMode reports every finding as a failure. Default false.
+	StrictMode bool `toml:"strict_mode,omitempty"`
+}
+
+// IsEnabled reports test_quality.enabled (default true).
+func (c TestQualityConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // RedTeamConfig governs the red-team adversarial test generator
 // (master plan §6.5, Wall 1 extension). Unlike Ouroboros (which
@@ -544,6 +568,65 @@ type VisionConfig struct {
 type PluginsConfig struct {
 	Disabled []string `toml:"disabled"`
 	Dir      string   `toml:"dir"`
+	// Enabled loads installed plugins into every runtime (default true).
+	Enabled *bool `toml:"enabled,omitempty"`
+	// MaxRestarts is how often a crashing plugin is restarted before it is
+	// left stopped until the next launch (default 3).
+	MaxRestarts int `toml:"max_restarts,omitempty"`
+	// StartTimeoutSec is how long one-shot runs (overkill run, gateway
+	// commands) wait for plugins to start before the first turn
+	// (default 10). Long-running servers never wait: plugin tools appear
+	// as each plugin registers them.
+	StartTimeoutSec int `toml:"start_timeout_sec,omitempty"`
+	// ContextMaxChars caps the plugin context added to the system prompt
+	// each turn (default 8000).
+	ContextMaxChars int `toml:"context_max_chars,omitempty"`
+	// ContextTimeoutMS bounds each plugin's context.provide call
+	// (default 2000).
+	ContextTimeoutMS int `toml:"context_timeout_ms,omitempty"`
+}
+
+// Plugin runtime defaults (plugins.* keys).
+const (
+	DefaultPluginMaxRestarts      = 3
+	DefaultPluginStartTimeoutSec  = 10
+	DefaultPluginContextMaxChars  = 8000
+	DefaultPluginContextTimeoutMS = 2000
+)
+
+// IsEnabled reports plugins.enabled (default true).
+func (c PluginsConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
+
+// MaxRestartsOrDefault is plugins.max_restarts or its default.
+func (c PluginsConfig) MaxRestartsOrDefault() int {
+	if c.MaxRestarts > 0 {
+		return c.MaxRestarts
+	}
+	return DefaultPluginMaxRestarts
+}
+
+// StartTimeout is plugins.start_timeout_sec or its default.
+func (c PluginsConfig) StartTimeout() time.Duration {
+	if c.StartTimeoutSec > 0 {
+		return time.Duration(c.StartTimeoutSec) * time.Second
+	}
+	return DefaultPluginStartTimeoutSec * time.Second
+}
+
+// ContextMaxCharsOrDefault is plugins.context_max_chars or its default.
+func (c PluginsConfig) ContextMaxCharsOrDefault() int {
+	if c.ContextMaxChars > 0 {
+		return c.ContextMaxChars
+	}
+	return DefaultPluginContextMaxChars
+}
+
+// ContextTimeout is plugins.context_timeout_ms or its default.
+func (c PluginsConfig) ContextTimeout() time.Duration {
+	if c.ContextTimeoutMS > 0 {
+		return time.Duration(c.ContextTimeoutMS) * time.Millisecond
+	}
+	return DefaultPluginContextTimeoutMS * time.Millisecond
 }
 
 // CronConfig governs the cron scheduler's behaviour. Cron jobs produce
@@ -607,6 +690,9 @@ type ACPConfig struct {
 	Token          string          `toml:"token"`
 	AllowedOrigins []string        `toml:"allowed_origins"`
 	Enabled        bool            `toml:"enabled"`
+	// JobWorkers is how many /v1/jobs jobs `overkill acp serve` runs at
+	// once. Default 1; values below 1 mean 1.
+	JobWorkers int `toml:"job_workers"`
 }
 
 // UIConfig controls TUI-level cosmetics. Animations is a soft kill-switch for
@@ -716,6 +802,12 @@ type SecurityConfig struct {
 	// (see Sandbox). Sessions refuse to start when Docker cannot run them.
 	SandboxEnabled bool          `toml:"sandbox_enabled"`
 	Sandbox        SandboxConfig `toml:"sandbox"`
+	// BashValidators runs the shell validator chain (internal/tools/bash)
+	// on every shell and pty_shell command. Unset means on. Commands the
+	// chain denies (process substitution, IFS injection, control characters
+	// and the like) are refused; commands it flags for review ask for
+	// approval when the safety profile confirms dangerous commands.
+	BashValidators *bool `toml:"bash_validators,omitempty"`
 	// AskToOverrideBlocks makes the desktop/TUI chat ask before giving up on
 	// a tool call the command scanner blocked on an overridable deny pattern
 	// (Allow once / Allow for the rest of this chat / Deny). Non-overridable
@@ -729,13 +821,26 @@ type SecurityConfig struct {
 	PrivilegeMode string `toml:"privilege_mode"`
 }
 
+// BashValidatorsEnabled reports security.bash_validators (default true).
+func (c SecurityConfig) BashValidatorsEnabled() bool {
+	return c.BashValidators == nil || *c.BashValidators
+}
+
 type SessionConfig struct {
 	// AutoTitle asks a model for a short session title after the first
 	// exchange. The truncated first message is kept when it is off or the
 	// model call fails.
-	AutoTitle   bool   `toml:"auto_title"`
+	AutoTitle bool `toml:"auto_title"`
+	// MaxSessions caps how many top-level sessions are kept. When a new
+	// session pushes the count over the cap, the oldest idle sessions (by
+	// last update; never one open in a client or running a turn) are written
+	// to ArchiveDir and then removed from the session store. 0 (the default)
+	// keeps every session.
 	MaxSessions int    `toml:"max_sessions"`
 	DataDir     string `toml:"data_dir"`
+	// ArchiveDir is where sessions pruned by MaxSessions are written as
+	// <id>.json, messages included. Empty means <data_dir>/session-archive.
+	ArchiveDir string `toml:"archive_dir,omitempty"`
 	// TitleModel is the model used for session titles. Empty picks the
 	// cheapest priced model of the session's provider, falling back to the
 	// session model.
@@ -789,6 +894,30 @@ func (c CommandsConfig) Normalized() CommandsConfig {
 	return c
 }
 
+// DefaultSeahorseDepthWarning is compaction.seahorse_depth_warning's default.
+const DefaultSeahorseDepthWarning = 2
+
+// SeahorseDepthWarningLevel is compaction.seahorse_depth_warning, or its
+// default when unset.
+func (c CompactionConfig) SeahorseDepthWarningLevel() int {
+	if c.SeahorseDepthWarning > 0 {
+		return c.SeahorseDepthWarning
+	}
+	return DefaultSeahorseDepthWarning
+}
+
+// ResolvedArchiveDir is ArchiveDir, or <data_dir>/session-archive when unset.
+// It is empty only when neither directory is known.
+func (c SessionConfig) ResolvedArchiveDir() string {
+	if c.ArchiveDir != "" {
+		return c.ArchiveDir
+	}
+	if c.DataDir != "" {
+		return filepath.Join(c.DataDir, "session-archive")
+	}
+	return ""
+}
+
 type CostConfig struct {
 	DailyLimitUSD   float64 `toml:"daily_limit_usd"`
 	PerTaskLimitUSD float64 `toml:"per_task_limit_usd"`
@@ -813,7 +942,12 @@ type CompactionConfig struct {
 	SoftTriggerPercent int `toml:"soft_trigger_percent"`
 	HardTriggerPercent int `toml:"hard_trigger_percent"`
 	PreserveMessages   int `toml:"preserve_messages"`
-	MaxSummaryTokens   int `toml:"max_summary_tokens"`
+	// SeahorseDepthWarning is the Seahorse summary depth at which compacted
+	// history carries a warning not to assert details from condensed
+	// summaries without expanding them (memory_expand). Default 2; 0 means
+	// the default.
+	SeahorseDepthWarning int `toml:"seahorse_depth_warning,omitempty"`
+	MaxSummaryTokens     int `toml:"max_summary_tokens"`
 	// Model overrides the model used for the summarisation LLM call.
 	// Empty falls back to the same provider's cheapest listed model at runtime.
 	Model string `toml:"model,omitempty"`

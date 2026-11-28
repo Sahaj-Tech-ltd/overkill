@@ -91,13 +91,18 @@ test('agent behaviour settings validate and reach the backend config and user.ya
   assert.match(toml, /\[compaction\]\nstrategy = "lcm"\nsoft_trigger_percent = 40\nhard_trigger_percent = 90/);
   assert.equal((toml.match(/^\[agent\]$/gm) || []).length, 1, 'one [agent] table');
   assert.equal(userYAML(saved), 'schema_version: 1\nprofile: paranoid\n');
-  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
+  assert.match(toml, /\[session\]\ndata_dir = "[^"]*"\nmax_sessions = 0\n\[security\]/);
+  assert.match(toml, /sandbox_enabled = false\nbash_validators = true\n/);
+  const capped = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {maxSessions: 200, bashValidators: false}}), '/home');
+  assert.match(capped, /max_sessions = 200\n/); assert.match(capped, /bash_validators = false\n/);
+  assert.doesNotMatch(configTOML(legacy, '/home'), /max_sessions|bash_validators/);
+  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', maxSessions: 0, bashValidators: true, promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
   // Context engines land in their config.toml tables.
   assert.match(toml, /hard_trigger_percent = 90\nprompt_compress = false\n\[reflexion\]\nenabled = true\n\[harness_digest\]\nenabled = true\n\[standing_orders\]\ninject = true\n\[introspection\]\ninject = true\n/);
   const engines = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {promptCompress: true, reflexion: false, harnessDigest: false, standingOrders: false, introspection: false}}), '/home');
   assert.match(engines, /prompt_compress = true\n\[reflexion\]\nenabled = false\n\[harness_digest\]\nenabled = false\n\[standing_orders\]\ninject = false\n\[introspection\]\ninject = false/);
   assert.throws(() => validateBehaviour({reflexion: 'yes'}), /behaviour switch/);
-  for (const bad of [{thinking: 'on'}, {personality: 'loud'}, {language: 'en"\n[x]'}, {rewriter: 'yes'}, {compaction: 'zip'}, {compactSoft: 95, compactHard: 50}, {compactHard: 101}, {fallbackModels: ['a"b']}, {fallbackModels: ['a', 'b', 'c', 'd', 'e', 'f']}, {safetyProfile: 'off'}, {extra: true}, []])
+  for (const bad of [{thinking: 'on'}, {personality: 'loud'}, {language: 'en"\n[x]'}, {rewriter: 'yes'}, {compaction: 'zip'}, {compactSoft: 95, compactHard: 50}, {compactHard: 101}, {fallbackModels: ['a"b']}, {fallbackModels: ['a', 'b', 'c', 'd', 'e', 'f']}, {safetyProfile: 'off'}, {maxSessions: -1}, {maxSessions: 1.5}, {bashValidators: 'yes'}, {extra: true}, []])
     assert.throws(() => validateSettings({provider: 'openai', model: 'main', behaviour: bad}), undefined, JSON.stringify(bad));
 });
 

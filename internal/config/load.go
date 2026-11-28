@@ -80,12 +80,13 @@ func Default() *Config {
 			WarnAtPercent:    80,
 		},
 		Compaction: CompactionConfig{
-			Strategy:           "auto",
-			SoftTriggerPercent: 50,
-			HardTriggerPercent: 95,
-			PreserveMessages:   20,
-			MaxSummaryTokens:   2048,
-			UseLCM:             true,
+			Strategy:             "auto",
+			SoftTriggerPercent:   50,
+			HardTriggerPercent:   95,
+			PreserveMessages:     20,
+			MaxSummaryTokens:     2048,
+			SeahorseDepthWarning: DefaultSeahorseDepthWarning,
+			UseLCM:               true,
 		},
 		UI: UIConfig{
 			Animations: true,
@@ -116,6 +117,9 @@ func Default() *Config {
 		},
 		Cron: CronConfig{
 			IdleWindowSec: 300,
+		},
+		ACP: ACPConfig{
+			JobWorkers: 1,
 		},
 		Sync: SyncConfig{
 			PushTimeoutSec: 30,

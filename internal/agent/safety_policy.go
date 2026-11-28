@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/bash"
 )
 
 // SafetyPolicy is the user.yaml safety profile (internal/config profiles) as
@@ -31,6 +32,12 @@ type SafetyPolicy struct {
 	// AllowedWebDomains, when non-empty, limits URL-fetching tools to these
 	// hosts and their subdomains. Empty means no restriction.
 	AllowedWebDomains []string
+	// ReviewShellSyntax adds the bash validator chain's "ask" verdicts
+	// (command substitution, brace expansion, obfuscated flags, newlines...)
+	// to the dangerous commands ConfirmDangerous asks about. Callers set it
+	// from security.bash_validators. It has no effect without
+	// ConfirmDangerous.
+	ReviewShellSyntax bool
 }
 
 // IsZero reports whether the policy adds nothing to built-in behaviour.
@@ -132,7 +139,35 @@ func (a *Agent) PolicyRequiresApproval(toolName, args, risk string) bool {
 	if r.policy.ConfirmWrites && (risk == "medium" || risk == "high") {
 		return true
 	}
-	return r.policy.ConfirmDangerous && isDangerousCall(toolName, args)
+	if !r.policy.ConfirmDangerous {
+		return false
+	}
+	return isDangerousCall(toolName, args) || (r.policy.ReviewShellSyntax && shellSyntaxNeedsReview(toolName, args))
+}
+
+// shellSyntaxNeedsReview reports whether the bash validator chain asks for
+// review of a shell call's command.
+func shellSyntaxNeedsReview(toolName, args string) bool {
+	switch toolName {
+	case "shell", "bash", "pty_shell":
+	default:
+		return false
+	}
+	var in struct {
+		Command string `json:"command"`
+		Cmd     string `json:"cmd"`
+	}
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return false
+	}
+	cmd := in.Command
+	if cmd == "" {
+		cmd = in.Cmd
+	}
+	if strings.TrimSpace(cmd) == "" {
+		return false
+	}
+	return bash.Validate(cmd).NeedsReview()
 }
 
 // policyBlocks reports whether the safety profile refuses this call outright.

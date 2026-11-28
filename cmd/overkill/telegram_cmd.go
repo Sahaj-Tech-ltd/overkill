@@ -17,6 +17,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	telegrambot "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/telegram"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -70,8 +71,9 @@ func runTelegram(cmd *cobra.Command, args []string) error {
 	// Tool registry.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD:     cwd,
-		Sandbox: commandSandbox(cfg, cwd),
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(cfg, cwd),
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -134,6 +136,10 @@ func runTelegram(cmd *cobra.Command, args []string) error {
 	})
 	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "telegram", nil)
 
 	// Wire goal store and cost tracker with a shared database connection.
 	var sharedDB *sql.DB

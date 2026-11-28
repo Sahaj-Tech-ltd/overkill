@@ -31,6 +31,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/plan"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/shadows"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -75,6 +76,7 @@ type Server struct {
 	cfg                   *config.Config
 	sessionStore          session.Store
 	agents                map[string]*agent.Agent // session ID → agent
+	retention             sessionRetention        // session.max_sessions passes
 	toolRegistry          *tools.Registry
 	sessionRuntimeFactory SessionRuntimeFactory
 	sessionRuntimes       map[string]*SessionRuntime
@@ -82,7 +84,8 @@ type Server struct {
 	mcpCancel             context.CancelFunc
 	mcpDone               chan struct{}
 	mcpManager            *mcp.Manager // MCP server manager (nil when no servers configured)
-	db                    *sql.DB      // shared database pool (opened once at startup)
+	pluginHost            *pluginhost.Host
+	db                    *sql.DB // shared database pool (opened once at startup)
 	httpServer            *http.Server
 	port                  int // protected by mu
 	address               string
@@ -214,6 +217,11 @@ func (s *Server) AuthToken() string { return s.authToken }
 // ServerConfig holds everything the API server needs at startup.
 type ServerConfig struct {
 	FlowQueue *agent.FlowQueue
+	// PluginHost runs installed plugins for this process (nil: plugins are
+	// not loaded). The server starts it in StartBackground, keeps its tool
+	// registries in sync, attaches every session agent, and stops it on
+	// Close.
+	PluginHost *pluginhost.Host
 	// ConfigCredentialStore explicitly injects the onboarding vault; nil uses OS credentials.
 	ConfigCredentialStore credentials.Store
 	Canvas                *web.CanvasStore
@@ -320,7 +328,7 @@ func NewServer(sc ServerConfig) *Server {
 	if sc.Config != nil {
 		extensionManager.AddBackend(extensions.NewMCPBackend(sc.Config.MCP, mcpMgr))
 	}
-	return &Server{
+	srv := &Server{
 		flowQueue:             sc.FlowQueue,
 		dashboardGoalReader:   sc.DashboardGoalReader,
 		goalControls:          sc.GoalControls,
@@ -358,8 +366,13 @@ func NewServer(sc ServerConfig) *Server {
 		tasksStore:            sc.TasksStore,
 		skillsStore:           newSkillsStore(sc.SkillsRegistry),
 		mcpManager:            mcpMgr,
+		pluginHost:            sc.PluginHost,
 		db:                    sc.DB,
 	}
+	if backend := srv.pluginsBackend(); backend != nil {
+		extensionManager.AddBackend(backend)
+	}
+	return srv
 }
 
 // Start binds to localhost:0 (OS-chosen port), prints the address to stderr,
@@ -651,6 +664,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = s.handleFeatures(ctx, req.Method, req.Params)
 	case "extensions.list", "extensions.toggle":
 		resp.Result, resp.Error = s.handleExtensions(ctx, req.Method, req.Params)
+	case "plugins.status", "plugins.toggle":
+		resp.Result, resp.Error = s.handlePlugins(ctx, req.Method, req.Params)
 	case "skills.toggle":
 		result, rpcErr := s.handleSkillsToggle(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -765,6 +780,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 	if message == "" {
 		http.Error(w, "message query parameter required", http.StatusBadRequest)

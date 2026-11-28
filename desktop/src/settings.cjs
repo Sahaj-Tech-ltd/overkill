@@ -15,11 +15,13 @@ const PERSONALITY = ['off', 'subtle', 'witty', 'full'];
 const COMPACTION = ['auto', 'seahorse', 'lcm', 'legacy'];
 const SAFETY_PROFILES = ['yolo', 'default', 'paranoid', 'enterprise', 'remote'];
 const MODEL_ID = /^[\w./:@+-]{1,200}$/;
+// maxSessions is session.max_sessions (0 keeps every session); bashValidators
+// is security.bash_validators (the shell validator chain, on by default).
 // Context engines (docs/context-engines.md): reflexion notes, harness notes,
 // standing orders and introspection notes default on; prompt compression is
 // off (an extra model call that rewrites tool guidance lossily).
-const BEHAVIOUR_DEFAULTS = Object.freeze({thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
-const BEHAVIOUR_SWITCHES = ['rewriter', 'autoMemory', 'promptCompress', 'reflexion', 'harnessDigest', 'standingOrders', 'introspection'];
+const BEHAVIOUR_DEFAULTS = Object.freeze({thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', maxSessions: 0, bashValidators: true, promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
+const BEHAVIOUR_SWITCHES = ['rewriter', 'autoMemory', 'promptCompress', 'reflexion', 'harnessDigest', 'standingOrders', 'introspection', 'bashValidators'];
 function validateBehaviour(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Agent behaviour must be an object.');
   for (const key of Object.keys(input)) if (!Object.hasOwn(BEHAVIOUR_DEFAULTS, key)) throw new Error('Unknown agent behaviour setting.');
@@ -28,6 +30,7 @@ function validateBehaviour(input) {
   if (!PERSONALITY.includes(out.personality)) throw new Error('Choose a personality level.');
   if (typeof out.language !== 'string' || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(out.language)) throw new Error('Enter a language code such as en or pt-BR.');
   for (const key of BEHAVIOUR_SWITCHES) if (typeof out[key] !== 'boolean') throw new Error('Invalid agent behaviour switch.');
+  if (!Number.isInteger(out.maxSessions) || out.maxSessions < 0 || out.maxSessions > 1000000) throw new Error('Keep at most must be a whole number of sessions (0 keeps them all).');
   if (!COMPACTION.includes(out.compaction)) throw new Error('Choose a compaction strategy.');
   for (const key of ['compactSoft', 'compactHard']) if (!Number.isInteger(out[key]) || out[key] < 1 || out[key] > 100) throw new Error('Compaction triggers must be whole percentages from 1 to 100.');
   if (out.compactSoft >= out.compactHard) throw new Error('The soft compaction trigger must be below the hard trigger.');
@@ -210,7 +213,7 @@ function configTOML(settings, backendHome, previous = '') {
   // Fallbacks reuse the desktop provider (agent.fallback_models takes "provider/model").
   const fallbackLine = fallbacks.length ? `fallback_models = [${fallbacks.map(model => quote(`desktop/${model}`)).join(', ')}]\n` : '';
   const extraModels = fallbacks.map(model => `[[providers.models]]\nid = ${quote(model)}\nname = ${quote(model)}\n`).join('');
-  let text = `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n${fallbackLine}[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "${"$"}{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n${extraModels}[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n[security]\nautonomy_level = ${quote(AUTONOMY.includes(settings.autonomy) ? settings.autonomy : settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n`;
+  let text = `version = 1\n[agent]\ndefault_provider = "desktop"\ndefault_model = ${quote(settings.model)}\nmax_turns = 40\n${fallbackLine}[agent.instructions]\nenabled = ${settings.workspaceInstructions === true}\n[[providers]]\nname = "desktop"\ntype = ${quote(settings.provider)}\napi_key = "${"$"}{OVERKILL_DESKTOP_PROVIDER_KEY}"\nbase_url = ${quote(settings.baseURL)}\n[[providers.models]]\nid = ${quote(settings.model)}\nname = ${quote(settings.model)}\n${extraModels}[session]\ndata_dir = ${quote(path.join(backendHome, 'sessions'))}\n${behaviour ? `max_sessions = ${behaviour.maxSessions}\n` : ''}[security]\nautonomy_level = ${quote(AUTONOMY.includes(settings.autonomy) ? settings.autonomy : settings.autoMode === true ? "auto" : "supervised")}\nsandbox_enabled = false\n${behaviour ? `bash_validators = ${behaviour.bashValidators}\n` : ''}`;
   if (behaviour) {
     text += `[thinking]\nlevel = ${quote(behaviour.thinking)}\n[personality]\nlevel = ${quote(behaviour.personality)}\nlanguage = ${quote(behaviour.language)}\n`;
     text += `[rewriter]\nenabled = ${behaviour.rewriter}\nstrip_sycophancy = ${behaviour.rewriter}\nanti_pattern_guard = ${behaviour.rewriter}\nllm_rewrite = false\n`;

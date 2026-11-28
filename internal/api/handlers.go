@@ -58,6 +58,7 @@ func (s *Server) handleAgentSend(ctx context.Context, params []byte) (interface{
 			return nil, &RPCError{Code: InternalError, Message: fmt.Sprintf("failed to create session: %v", createErr)}
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 
 	release, err := s.beginSessionOperation(sessionID)
@@ -249,6 +250,7 @@ func (s *Server) handleSessionCreate(ctx context.Context, params []byte) (interf
 	if err := s.sessionStore.Create(ctx, sess); err != nil {
 		return nil, &RPCError{Code: InternalError, Message: err.Error()}
 	}
+	s.afterSessionCreate()
 
 	return &SessionCreateResult{Session: toSessionInfo(sess)}, nil
 }
@@ -379,8 +381,12 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 	}
 	result.Security = s.sandboxInfo(context.Background())
 	result.Security["autonomy_level"] = s.cfg.Security.AutonomyLevel
+	result.Security["bash_validators"] = s.cfg.Security.BashValidatorsEnabled()
 	result.Session = map[string]interface{}{
-		"auto_title": s.cfg.Session.AutoTitle,
+		"auto_title":   s.cfg.Session.AutoTitle,
+		"max_sessions": s.cfg.Session.MaxSessions,
+		"archive_dir":  s.cfg.Session.ResolvedArchiveDir(),
+		"retention":    s.retentionStatus(),
 	}
 	if s.cfg.Cost.DailyLimitUSD > 0 {
 		result.Cost = map[string]interface{}{
@@ -515,6 +521,16 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 				s.cfg.Session.AutoTitle = b
 			}
 		}
+		if typed.maxSessions != nil {
+			// Enforced on the next session creation.
+			s.cfg.Session.MaxSessions = *typed.maxSessions
+		}
+	}
+	if typed.bashValidators != nil {
+		// Shell tools are built per session runtime: sessions opened from
+		// now on use the new setting.
+		v := *typed.bashValidators
+		s.cfg.Security.BashValidators = &v
 	}
 	if thinkingPatch, ok := p.Patch["thinking"].(map[string]interface{}); ok {
 		if v, exists := thinkingPatch["level"]; exists {
@@ -579,6 +595,8 @@ type typedConfigPatch struct {
 	softTrigger     *int
 	hardTrigger     *int
 	autonomyLevel   *string
+	maxSessions     *int
+	bashValidators  *bool
 }
 
 var validAutonomyLevels = []string{"supervised", "safe", "yolo", "auto", "readonly", "full"}
@@ -650,6 +668,28 @@ func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedCo
 			return invalid("security.autonomy_level must be one of %s, got %v", strings.Join(validAutonomyLevels, ", "), v)
 		}
 		out.autonomyLevel = &str
+	}
+	if v, _, ok := lookup(secPatch, "bash_validators"); ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return invalid("security.bash_validators must be true or false, got %v", v)
+		}
+		out.bashValidators = &b
+	}
+
+	sessPatch, rpcErr := section("session")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(sessPatch, "max_sessions"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
+				return invalid("session.max_sessions must be a whole number >= 0 (0 = keep every session), got %v", v)
+			}
+		}
+		out.maxSessions = &n
 	}
 
 	costPatch, rpcErr := section("cost")
@@ -1376,6 +1416,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		runtime.ExtensionsManager.AddBackend(extensions.NewSkillsBackend(s.skillsStore.registry))
 	}
 	runtime.ExtensionsManager.AddBackend(extensions.NewMCPBackend(s.cfg.MCP, s.mcpManager))
+	if backend := s.pluginsBackend(); backend != nil {
+		runtime.ExtensionsManager.AddBackend(backend)
+	}
 	instructionSource, err := instructions.New(sess.Folder, s.cfg.Agent.Instructions)
 	if err != nil {
 		if runtime != nil && runtime.Cleanup != nil {
@@ -1498,7 +1541,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 
 	// The safety profile adds denied tools and approval requirements on top
 	// of the autonomy level, and may cap monthly spend.
-	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	policy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	policy.ReviewShellSyntax = s.cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(policy)
 	// Deploy-hours wall, loop detector and their alerts.
 	if err := s.wireSafetyWalls(a, sess.Folder); err != nil {
 		a.Shutdown()
@@ -1532,6 +1577,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	cm.Register(chips.NewGitBranchChip(sess.Folder))
 	cm.Register(chips.NewGitDiffChip(sess.Folder))
 	a.SetChipManager(cm)
+	// Plugins: tools into this session's registry, slash commands, context
+	// providers (after the chips) and event hooks.
+	s.attachPlugins(a, registry, sessionID, cm.ContextProvider())
 
 	// Wire the QuestionFunc so the agent can ask the user questions
 	// via the TUI clarify dialog (§8.6).

@@ -84,7 +84,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       return () => ipcRenderer.removeListener('desktop:terminal-event', listener);
     }]]))),
   orchestration: Object.freeze(Object.fromEntries(['status', 'latsStart', 'latsCancel', 'contractRun', 'contractCancel'].map(name => [name, input => ipcRenderer.invoke(`desktop:orch:${name}`, input)]))),
-  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'snapshots', 'createSnapshot', 'restoreSnapshot', 'stashSave', 'stashList', 'stashPop', 'stashDrop', 'permissions', 'setPrivilege', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
+  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'plugins', 'pluginToggle', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'snapshots', 'createSnapshot', 'restoreSnapshot', 'stashSave', 'stashList', 'stashPop', 'stashDrop', 'permissions', 'setPrivilege', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
   focusWindow: () => ipcRenderer.invoke('desktop:focusWindow'),
   onEvent: callback => {
     const listener = (_event, value) => callback(value);

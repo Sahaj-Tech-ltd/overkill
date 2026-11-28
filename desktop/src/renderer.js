@@ -109,7 +109,7 @@ async function select(session) {
   } finally { loading = false; controls(); }
 }
 function applyState(state) {
-  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; backendStarting = !!state.starting; if (state.workspace) workspaceFolder = state.workspace; if (ready && !wasReady) void loadChatConfig();
+  const wasReady=ready; ready = state.ready; chatSettings = state.settings || null; backendStarting = !!state.starting; if (state.workspace) workspaceFolder = state.workspace; if (ready && !wasReady) { void loadChatConfig(); void loadPluginCommands(); }
   $('settings-stop-warning').hidden=!state.stopped;$('settings-save').textContent=state.stopped?'Reconnect and allow queued work':'Save and connect';
   if(wasReady!==ready){canvasPanel.connection();if(!ready)clarification.reset();else void clarification.sync();}
   $('connection').textContent = ready ? `${state.settings.provider} · ${state.settings.model} · Local database` : state.starting ? 'Connecting to the local backend…' : 'Connect a provider to begin.';
@@ -961,7 +961,7 @@ $('message').addEventListener('keydown', event => { if ((event.ctrlKey || event.
 $('message').addEventListener('input', () => { $('stash-draft').disabled = !ready || !$('message').value.trim(); });
 
 // Settings → Agent behaviour and Usage.
-var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true};
+var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', maxSessions: 0, bashValidators: true, promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true};
 // Context-engine checkboxes in Settings → Agent behaviour (docs/context-engines.md).
 var CONTEXT_SWITCHES = [['behaviour-compress', 'promptCompress'], ['behaviour-reflexion', 'reflexion'], ['behaviour-harness', 'harnessDigest'], ['behaviour-orders', 'standingOrders'], ['behaviour-introspection', 'introspection']];
 function fillBehaviour(saved) {
@@ -970,6 +970,7 @@ function fillBehaviour(saved) {
   $('behaviour-safety').value = value.safetyProfile; $('behaviour-compaction').value = value.compaction;
   $('behaviour-soft').value = String(value.compactSoft); $('behaviour-hard').value = String(value.compactHard);
   $('behaviour-rewriter').checked = value.rewriter; $('behaviour-memory').checked = value.autoMemory;
+  $('behaviour-max-sessions').value = String(value.maxSessions); $('behaviour-bash-validators').checked = value.bashValidators;
   $('behaviour-fallbacks').value = value.fallbackModels.join(', ');
   for (const [id, key] of CONTEXT_SWITCHES) if ($(id)) $(id).checked = value[key] === true;
 }
@@ -978,6 +979,7 @@ function readBehaviour() {
     safetyProfile: $('behaviour-safety').value, compaction: $('behaviour-compaction').value,
     compactSoft: Number($('behaviour-soft').value) || 50, compactHard: Number($('behaviour-hard').value) || 95,
     rewriter: $('behaviour-rewriter').checked, autoMemory: $('behaviour-memory').checked,
+    maxSessions: Math.max(0, Math.trunc(Number($('behaviour-max-sessions').value) || 0)), bashValidators: $('behaviour-bash-validators').checked,
     fallbackModels: $('behaviour-fallbacks').value.split(',').map(item => item.trim()).filter(Boolean),
     ...Object.fromEntries(CONTEXT_SWITCHES.map(([id, key]) => [key, $(id) ? $(id).checked : BEHAVIOUR_DEFAULTS[key]]))};
 }
@@ -1009,6 +1011,13 @@ $('usage-cli').addEventListener('click', () => showUsage(async () => {
   }
   return JSON.stringify(result, null, 2);
 }));
+
+// Plugin commands join the "/" hint and the palette once the backend runs.
+async function loadPluginCommands() {
+  try { const st = await window.overkill.chat.plugins(); tools.setPluginSlash(st?.available && st.enabled ? st.commands : []); }
+  catch { tools.setPluginSlash([]); }
+}
+document.addEventListener('overkill:plugins-changed', () => { if (ready) void loadPluginCommands(); });
 
 // "/" hint in the composer.
 var slashIndex = 0;
@@ -1076,8 +1085,8 @@ function paletteActions() {
     {label: 'AI accounts & team commands', hint: 'Ctrl+Shift+P', run: () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'P', ctrlKey: true, shiftKey: true, bubbles: true})), enabled: true},
   ];
   for (const option of $('thinking-level').options) actions.push({label: `Thinking: ${option.textContent}`, hint: 'reasoning level', run: () => { $('thinking-level').value = option.value; $('thinking-level').dispatchEvent(new Event('change')); }, enabled: !$('thinking-level').disabled});
-  for (const item of tools.SLASH) {
-    const direct = !item.args && (!item.command.startsWith('/goal') || ['/goal pause', '/goal resume', '/goal clear'].includes(item.command));
+  for (const item of tools.allSlash()) {
+    const direct = item.plugin !== undefined || (!item.args && (!item.command.startsWith('/goal') || ['/goal pause', '/goal resume', '/goal clear'].includes(item.command)));
     actions.push({label: item.command, hint: item.description, enabled: idle, run: () => {
       if (item.command === '/build') return chooseBuildPlan();
       if (direct) return submitMessage(item.command);

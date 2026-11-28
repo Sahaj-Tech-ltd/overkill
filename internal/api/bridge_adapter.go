@@ -129,6 +129,7 @@ func (ba *bridgeAgent) ensureSession(ctx context.Context, id string) error {
 	if err := ba.state.server.sessionStore.Create(ctx, metadata); err != nil {
 		return fmt.Errorf("bridge: persist session: %w", err)
 	}
+	ba.state.server.afterSessionCreate()
 	return nil
 }
 

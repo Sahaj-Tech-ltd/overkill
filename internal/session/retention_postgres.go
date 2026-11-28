@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func (s *PostgresStore) enforceMaxSessions(ctx context.Context, max int) (int, error) {
+func (s *PostgresStore) enforceMaxSessions(ctx context.Context, max int, opts RetentionOptions) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
@@ -50,10 +50,22 @@ func (s *PostgresStore) enforceMaxSessions(ctx context.Context, max int) (int, e
 			break
 		}
 		for _, id := range ids {
-			if err = deleteSessionTx(ctx, tx, id); err != nil {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM pg_temp.overkill_retention_candidates WHERE id=$1`, id); err != nil {
 				return 0, err
 			}
-			if _, err = tx.ExecContext(ctx, `DELETE FROM pg_temp.overkill_retention_candidates WHERE id=$1`, id); err != nil {
+			if opts.keep(id) {
+				continue
+			}
+			if opts.Archive != nil {
+				sess, e := s.loadTx(ctx, tx, id)
+				if e != nil {
+					return 0, e
+				}
+				if e = opts.Archive(ctx, sess); e != nil {
+					return 0, fmt.Errorf("session retention: archive %s: %w", id, e)
+				}
+			}
+			if err = deleteSessionTx(ctx, tx, id); err != nil {
 				return 0, err
 			}
 			deleted++

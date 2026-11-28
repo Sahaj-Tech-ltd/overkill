@@ -90,3 +90,24 @@ test('session tool slash commands: /btw, /snapshot, /rollback and the desktop-on
   assert.equal(tools.isBtwReply(`${tools.BTW_PREFIX} — “q”\n\nanswer`), true);
   assert.equal(tools.isBtwReply('plain answer'), false);
 });
+
+test('plugin commands join the slash hint after the built-in ones', () => {
+  try {
+    assert.equal(tools.setPluginSlash([
+      {name: 'hello', plugin: 'fx', title: 'Hello', description: 'Say hello'},
+      {name: 'fx:ping', plugin: 'fx', title: 'Ping'},
+      {name: 'compact', plugin: 'shadow', title: 'Shadows a built-in'},
+      {name: 'bad name!', plugin: 'x'},
+      null,
+    ]), 2);
+    assert.deepEqual(tools.slashMatches('/he').map(item => item.command), ['/hello']);
+    assert.match(tools.slashMatches('/he')[0].description, /Say hello \(plugin fx\)/);
+    assert.deepEqual(tools.slashMatches('/fx:p').map(item => item.command), ['/fx:ping']);
+    assert.deepEqual(tools.slashMatches('/co').map(item => item.command), ['/compact']);
+    assert.equal(tools.slashMatches('/').length, tools.SLASH.length + 2);
+    assert.equal(tools.allSlash().at(-1).plugin, 'fx');
+  } finally {
+    tools.setPluginSlash([]);
+  }
+  assert.equal(tools.allSlash(), tools.SLASH);
+});

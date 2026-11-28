@@ -93,7 +93,7 @@ func TestUnifiedExtensionsActualHTTPInventoriesAndRuntimeToggles(t *testing.T) {
 	inventory := list()
 	require.True(t, inventory["hook:file:before_tool_call/capture"].CanToggle)
 	require.False(t, inventory["plugin:installed-plugin"].Enabled)
-	require.Equal(t, "discovered_not_running", inventory["plugin:installed-plugin"].Metadata["runtime_state"])
+	require.Equal(t, "discovered", inventory["plugin:installed-plugin"].Metadata["runtime_state"])
 	toggle := func(kind, id string, enabled bool) {
 		result := sidebarRPC(t, server, "extensions.toggle", map[string]any{"session_id": sess.ID, "kind": kind, "id": id, "enabled": enabled})
 		require.Nil(t, result.Error)

@@ -50,6 +50,8 @@ func WithBashSecurity(enabled BashSecurityOption) func(*PTYShellTool) {
 	return func(t *PTYShellTool) {
 		if enabled {
 			t.bashValidate = bash.Validate
+		} else {
+			t.bashValidate = nil
 		}
 	}
 }
@@ -102,14 +104,12 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 	// Bash security validator chain (port from Claude Code):
 	// runs before the generic CommandScanner for shell-specific checks.
 	if t.bashValidate != nil {
-		r := t.bashValidate(in.Command)
-		switch r.Behavior {
-		case bash.Deny:
-			return nil, fmt.Errorf("pty_shell: blocked: %s (%s)", r.Message, r.Reason)
-		case bash.Ask:
-			// The agent loop's checkToolApproval will prompt the user.
-			// We pass through here — the agent sees the Ask result and
-			// surfaces it in the approval dialog.
+		// Ask verdicts and dangerous commands (rm -rf, curl | sh) are left
+		// to the agent's approval flow, which re-runs the chain: the safety
+		// profile decides whether they prompt (agent.PolicyRequiresApproval),
+		// and an approved command must still run.
+		if r := t.bashValidate(in.Command); r.Refuses() {
+			return nil, fmt.Errorf("pty_shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
 		}
 	}
 

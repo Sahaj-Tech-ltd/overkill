@@ -3512,6 +3512,52 @@ ${s.textarea.value}`;
     const b = button(label, '', async () => { b.disabled = true; const was = b.textContent; b.textContent = 'Working…'; try { report(''); await run(); } catch (error) { report(clean(error)); } finally { b.disabled = false; b.textContent = was; } });
     return b;
   }
+  // Plugins as the chat backend runs them, with on/off switches. Refresh
+  // (and every install or removal here) rescans the plugins folder, so a new
+  // install loads without restarting the backend.
+  async function paintLivePlugins(box, rescan = false) {
+    const heading = el('h3', {text: 'Running in Overkill'});
+    let st;
+    try { st = await window.overkill.chat.plugins(rescan ? {rescan: true} : undefined); }
+    catch (error) { box.replaceChildren(heading, el('p', {class: 'side-empty', text: `Live plugin state needs the chat backend: ${clean(error)}`})); return; }
+    if (!st?.available || !st.enabled) { box.replaceChildren(heading, el('p', {class: 'side-empty', text: st?.reason || st?.message || 'Plugins are not loaded by this backend.'})); return; }
+    const refresh = busyButton('Refresh', async () => { await paintLivePlugins(box, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); });
+    if ((st.launched || []).length) announce(`Loaded ${st.launched.join(', ')}.`);
+    const plugins = st.plugins || [];
+    const commands = st.commands || [];
+    const rows = plugins.map(p => {
+      const id = `live-plugin-${p.name}`.replace(/[^\w-]/g, '-');
+      const toggle = el('input', {type: 'checkbox', id}); toggle.checked = p.state !== 'disabled';
+      toggle.addEventListener('change', () => attempt(async () => {
+        toggle.disabled = true;
+        try { await window.overkill.chat.pluginToggle({name: p.name, enabled: toggle.checked}); announce(`${p.name} turned ${toggle.checked ? 'on' : 'off'}.`); }
+        finally { document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); await paintLivePlugins(box); }
+      }));
+      const slash = commands.filter(c => c.plugin === p.name).map(c => `/${c.name}`);
+      const facts = [
+        p.state, p.version && `v${p.version}`,
+        `${p.tools || 0} tool${p.tools === 1 ? '' : 's'}`, `${p.commands || 0} command${p.commands === 1 ? '' : 's'}`,
+        p.restarts ? `restarted ${p.restarts}/${p.max_restarts}` : '',
+        p.gave_up ? 'stopped after repeated crashes; turn it off and on to retry' : '',
+      ].filter(Boolean).join(' · ');
+      const details = [
+        p.description,
+        p.last_error && `Last error: ${p.last_error}`,
+        (p.tool_names || []).length ? `Tools: ${p.tool_names.join(', ')}` : '',
+        slash.length ? `Commands: ${slash.join(', ')}` : '',
+        (p.events || []).length ? `Hooks: ${p.events.join(', ')}` : '',
+        p.context_provider ? 'Adds context to each turn' : '',
+        ...(p.toasts || []).slice(-3).map(t => `Message: ${t.text}`),
+      ].filter(Boolean);
+      return el('li', {'data-status': p.state === 'running' ? 'ok' : p.state === 'disabled' ? 'skip' : p.state === 'starting' ? 'info' : 'fail'}, toggle,
+        el('label', {for: id, class: 'mem-main'}, el('p', {class: 'mem-title', text: p.name}), el('p', {class: 'mem-meta', text: facts}),
+          ...details.map(line => el('p', {class: 'mem-meta', text: line.slice(0, 400)}))));
+    });
+    box.replaceChildren(heading,
+      el('p', {class: 'dialog-help', text: `Folder: ${st.root || 'not set'}. Plugin tools join every session; plugin commands work in the chat as /name.`}),
+      rows.length ? el('ul', {class: 'mem-list'}, ...rows) : el('p', {class: 'side-empty', text: 'No plugins installed yet. Install one below; it loads right away.'}),
+      el('div', {class: 'dialog-actions'}, el('span', {class: 'spacer'}), refresh));
+  }
   const EXT_TABS = [
     {id: 'installed', label: 'Installed', async render(box) {
       const paint = items => {
@@ -3543,10 +3589,12 @@ ${s.textarea.value}`;
       const out = el('div');
       const url = el('input', {type: 'url', class: 'mem-search', placeholder: 'https://github.com/owner/plugin.git', 'aria-label': 'Plugin git URL'});
       const form = el('form', {class: 'mem-bar'}, url, el('button', {type: 'submit', text: 'Install'}));
-      form.addEventListener('submit', event => { event.preventDefault(); attempt(async () => { out.replaceChildren(textOut(await cli.pluginInstall(url.value))); url.value = ''; }); });
+      form.addEventListener('submit', event => { event.preventDefault(); attempt(async () => { out.replaceChildren(textOut(await cli.pluginInstall(url.value))); url.value = ''; await paintLivePlugins(live, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); }); });
       const name = el('input', {type: 'text', class: 'mem-search', placeholder: 'Plugin name', 'aria-label': 'Plugin name'});
-      const acts = el('div', {class: 'mem-bar'}, name, busyButton('Check', async () => out.replaceChildren(textOut(await cli.pluginDoctor(name.value)))), busyButton('Remove', async () => { if (!(await confirmDialog({title: `Remove ${name.value}?`, body: 'The plugin folder is deleted.', ok: 'Remove'}))) return; out.replaceChildren(textOut(await cli.pluginRemove(name.value))); }));
-      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Plugins add tools, commands and hooks. Install only from sources you trust: a plugin runs as a program on this computer.'}), form, acts, out);
+      const acts = el('div', {class: 'mem-bar'}, name, busyButton('Check', async () => out.replaceChildren(textOut(await cli.pluginDoctor(name.value)))), busyButton('Remove', async () => { if (!(await confirmDialog({title: `Remove ${name.value}?`, body: 'The plugin folder is deleted.', ok: 'Remove'}))) return; out.replaceChildren(textOut(await cli.pluginRemove(name.value))); await paintLivePlugins(live, true); document.dispatchEvent(new CustomEvent('overkill:plugins-changed')); }));
+      const live = el('section', {class: 'ext-group', 'aria-live': 'polite'});
+      box.replaceChildren(el('p', {class: 'dialog-help', text: 'Plugins add tools, commands and hooks. Install only from sources you trust: a plugin runs as a program on this computer.'}), live, form, acts, out);
+      await paintLivePlugins(live);
       out.replaceChildren(textOut(await cli.pluginList()));
     }},
     {id: 'health', label: 'Health', async render(box) {
@@ -3621,7 +3669,7 @@ ${s.textarea.value}`;
             if (!(await confirmDialog({title: 'Restore the database?', body: 'The backup you pick replaces the current contents of Overkill’s database: sessions, memory, jobs. Take a backup first if you are unsure.', ok: 'Choose a backup'}))) return;
             const r = await teamApi.doctorRestore(); if (r.restored) show(r.text || 'Restored.');
           }))),
-        el('section', {class: 'ext-group'}, el('h3', {text: 'ACP server'}), el('p', {class: 'dialog-help', text: 'Lets other agents call this computer’s Overkill over the Agent Communication Protocol, on the address in acp.listen (127.0.0.1:7777 by default). Clients need the access token.'}), acpState, el('div', {class: 'mem-bar'}, acpToggle, acpToken)),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'ACP server'}), el('p', {class: 'dialog-help', text: 'Lets other agents call this computer’s Overkill over the Agent Communication Protocol, on the address in acp.listen (127.0.0.1:7777 by default): messages, tasks, and background jobs at /v1/jobs (each job runs in its own new session; acp.job_workers sets how many run at once, 1 by default). Clients need the access token.'}), acpState, el('div', {class: 'mem-bar'}, acpToggle, acpToken)),
         el('section', {class: 'ext-group'}, el('h3', {text: 'Share a session as a link'}), el('p', {class: 'dialog-help', text: 'For Overkill’s own sessions stored in its database (not Claude Code or Codex sessions).'}), shareForm),
         el('section', {class: 'ext-group'}, el('h3', {text: 'CLI only'}), el('ul', {class: 'cli-only'}, ...[
           ['overkill sync setup', 'interactive sync wizard (the Backend settings tab sets the same keys)'],
