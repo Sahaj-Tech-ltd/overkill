@@ -111,15 +111,48 @@ func mergeAgentAdvisories(ctx context.Context, a *agent.Agent, events <-chan age
 				return false
 			}
 		}
+		// forwardPending sends advisories already queued on the bus, so the
+		// notices the agent published before finishing go out before the
+		// terminal event.
+		forwardPending := func() bool {
+			for busCh != nil {
+				select {
+				case bev, ok := <-busCh:
+					if !ok {
+						busCh = nil
+						return true
+					}
+					if adv, show := advisoryEvent(bev); show && !send(adv) {
+						return false
+					}
+				default:
+					return true
+				}
+			}
+			return true
+		}
 		for {
 			select {
 			case evt, ok := <-events:
 				if !ok {
 					return
 				}
+				terminal := evt.Type == agent.EventDone || evt.Type == agent.EventError
+				if terminal && !forwardPending() {
+					go drainStream(events)
+					return
+				}
 				if !send(evt) {
 					go drainStream(events)
 					return
+				}
+				if evt.Type == agent.EventError {
+					// Clients treat an error as the end of the turn and
+					// reject events after it; stop forwarding advisories.
+					if busCh != nil {
+						bus.Unsubscribe(sub)
+						busCh = nil
+					}
 				}
 			case bev, ok := <-busCh:
 				if !ok {

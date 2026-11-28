@@ -87,3 +87,30 @@ func TestConsumeStreamWritesAdvisorySSE(t *testing.T) {
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(body), "}"), "done is written last")
 	assert.Less(t, strings.Index(body, "event: advisory"), strings.Index(body, "event: done"))
 }
+
+func TestMergeAgentAdvisoriesFlushesBeforeTerminalAndStopsAfterError(t *testing.T) {
+	a := agent.New(agent.Config{SessionID: "s", Tools: tools.NewRegistry(), Model: "fixture"})
+	events := make(chan agent.StreamEvent)
+	merged := mergeAgentAdvisories(context.Background(), a, events)
+
+	go func() {
+		events <- agent.StreamEvent{Type: agent.EventToken, Content: "hi"}
+		// Queued on the bus right before the terminal event: must go first.
+		a.Bus().Emit("budget_warning", map[string]any{"utilization": 0.9})
+		events <- agent.StreamEvent{Type: agent.EventError}
+		// After the error nothing else from the bus may follow.
+		a.Bus().Emit("tool_call_blocked", map[string]any{"tool": "bash", "reason": "late"})
+		time.Sleep(30 * time.Millisecond)
+		close(events)
+	}()
+
+	var got []agent.StreamEvent
+	for evt := range merged {
+		got = append(got, evt)
+	}
+	require.Len(t, got, 3)
+	assert.Equal(t, agent.EventToken, got[0].Type)
+	assert.Equal(t, agent.EventAdvisory, got[1].Type)
+	assert.Equal(t, "budget_warning", got[1].Phase)
+	assert.Equal(t, agent.EventError, got[2].Type)
+}
