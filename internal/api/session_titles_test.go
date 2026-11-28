@@ -254,3 +254,98 @@ func TestPlanDeepRPC(t *testing.T) {
 		t.Fatalf("unknown session should be InvalidParams, got %+v", rpcErr)
 	}
 }
+
+func TestSessionTitle_KeepsTitleAPersonChose(t *testing.T) {
+	store := newCopyStore()
+	s := &Server{cfg: config.Default(), sessionStore: store}
+	s.cfg.Session = config.SessionConfig{AutoTitle: true, TitleTimeoutSec: 5}
+	t.Cleanup(s.titles.stop)
+	prov := &titleStubProvider{reply: "Model title"}
+
+	// A title written before title_source existed (no metadata) that is not
+	// the first-message placeholder.
+	legacy := session.NewSession(t.TempDir())
+	legacy.Title = "My release checklist"
+	if err := store.Create(context.Background(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	// A title given to session.create.
+	params, _ := json.Marshal(map[string]string{"folder": t.TempDir(), "title": "Named at creation"})
+	created, rpcErr := s.handleSessionCreate(context.Background(), params)
+	if rpcErr != nil {
+		t.Fatal(rpcErr.Message)
+	}
+	named := created.(*SessionCreateResult).Session.ID
+
+	for _, id := range []string{legacy.ID, named} {
+		a := agent.New(agent.Config{Provider: prov, Model: "main", MaxTokens: 100})
+		t.Cleanup(a.Shutdown)
+		a.RestoreHistory(firstExchange)
+		if err := s.saveSessionState(context.Background(), id, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.titles.wait()
+	if title, _ := loadTitle(t, store, legacy.ID); title != "My release checklist" {
+		t.Fatalf("legacy title replaced: %q", title)
+	}
+	if title, source := loadTitle(t, store, named); title != "Named at creation" || source != titleSourceUser {
+		t.Fatalf("created title replaced: %q %q", title, source)
+	}
+	if calls := prov.called(); len(calls) != 0 {
+		t.Fatalf("model called for a chosen title: %v", calls)
+	}
+}
+
+func TestSessionTitle_WaitsForBusySessionThenAppliesOnNextSave(t *testing.T) {
+	store := newCopyStore()
+	s := &Server{cfg: config.Default(), sessionStore: store}
+	s.cfg.Session = config.SessionConfig{AutoTitle: true, TitleTimeoutSec: 5}
+	t.Cleanup(s.titles.stop)
+	sess := session.NewSession(t.TempDir())
+	if err := store.Create(context.Background(), sess); err != nil {
+		t.Fatal(err)
+	}
+	prov := &titleStubProvider{reply: "Busy session title"}
+	a := agent.New(agent.Config{Provider: prov, Model: "main", MaxTokens: 100})
+	t.Cleanup(a.Shutdown)
+	a.RestoreHistory(firstExchange)
+
+	// A turn holds the session while the title arrives.
+	release, err := s.beginSessionOperation(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveSessionState(context.Background(), sess.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	s.titles.wait()
+	if title, source := loadTitle(t, store, sess.ID); source != "" || !strings.HasPrefix(title, "please fix") {
+		t.Fatalf("title written while the session was busy: %q %q", title, source)
+	}
+	// The running operation's next history save applies it.
+	if err := s.saveSessionState(context.Background(), sess.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if title, source := loadTitle(t, store, sess.ID); title != "Busy session title" || source != titleSourceModel {
+		t.Fatalf("pending title not applied: %q %q", title, source)
+	}
+	// The worker never left the session marked busy.
+	release2, err := s.beginSessionOperation(sess.ID)
+	if err != nil {
+		t.Fatalf("session left busy: %v", err)
+	}
+	release2()
+}
+
+func TestTitleModelFor_SkipsNonTextModels(t *testing.T) {
+	catalogue := []providers.Model{
+		{ID: "image", CostIn: 0.01, CostOut: 0.01, OutputModalities: []string{"image"}},
+		{ID: "pricey-in", CostIn: 5, CostOut: 0.5},
+		{ID: "balanced", CostIn: 0.5, CostOut: 1, OutputModalities: []string{"text"}},
+	}
+	if got := titleModelFor("", catalogue, "main"); got != "balanced" {
+		t.Fatalf("got %q, want balanced", got)
+	}
+}

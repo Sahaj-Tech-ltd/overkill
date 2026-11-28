@@ -35,6 +35,29 @@ type titleWorker struct {
 	closed    bool
 	attempted map[string]bool        // one model attempt per session per process
 	locks     map[string]*sync.Mutex // serialises title writes with history saves
+	pending   map[string]string      // titles waiting for the session to go idle
+}
+
+// setPending keeps a generated title until the session's next history save
+// (saveSessionState), used when a turn or other operation holds the session.
+func (w *titleWorker) setPending(id, title string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pending == nil {
+		w.pending = map[string]string{}
+	}
+	w.pending[id] = title
+}
+
+// takePending removes and returns the pending title for id.
+func (w *titleWorker) takePending(id string) (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	title, ok := w.pending[id]
+	if ok {
+		delete(w.pending, id)
+	}
+	return title, ok
 }
 
 // sessionLock returns the per-session mutex shared by saveSessionState and
@@ -102,8 +125,8 @@ func hasFirstExchange(history []providers.Message) bool {
 }
 
 // titleModelFor picks the title model: the configured one, else the
-// cheapest model of the provider that has pricing data, else the session
-// model.
+// cheapest text model of the provider that has pricing data (input plus
+// output price per token), else the session model.
 func titleModelFor(configured string, catalogue []providers.Model, sessionModel string) string {
 	if configured != "" {
 		return configured
@@ -111,17 +134,32 @@ func titleModelFor(configured string, catalogue []providers.Model, sessionModel 
 	best := ""
 	bestCost := 0.0
 	for _, m := range catalogue {
-		if m.CostOut <= 0 || m.Status == "deprecated" {
+		if m.CostOut <= 0 || m.Status == "deprecated" || !outputsText(m) {
 			continue
 		}
-		if best == "" || m.CostOut < bestCost {
-			best, bestCost = m.ID, m.CostOut
+		// A title prompt is mostly input, so rank by input plus output price.
+		if cost := m.CostIn + m.CostOut; best == "" || cost < bestCost {
+			best, bestCost = m.ID, cost
 		}
 	}
 	if best != "" {
 		return best
 	}
 	return sessionModel
+}
+
+// outputsText reports whether a catalogue model can answer in text (models
+// without modality data are assumed to).
+func outputsText(m providers.Model) bool {
+	if len(m.OutputModalities) == 0 {
+		return true
+	}
+	for _, mod := range m.OutputModalities {
+		if mod == "text" {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleTitle starts the background title call for sessionID when the
@@ -156,7 +194,7 @@ func (s *Server) generateTitle(ctx context.Context, sessionID string, a *agent.A
 	if err != nil || meta == nil {
 		return
 	}
-	if src := meta.Metadata[titleSourceKey]; src == titleSourceModel || src == titleSourceUser {
+	if !titleReplaceable(meta) {
 		return
 	}
 	timeout := time.Duration(cfg.TitleTimeoutSec) * time.Second
@@ -177,16 +215,29 @@ func (s *Server) generateTitle(ctx context.Context, sessionID string, a *agent.A
 		}
 		return
 	}
+	// The write replaces the whole session record, so it must not interleave
+	// with a turn, undo, retry or other session operation (they load and save
+	// the record too). When one is running the title waits and that
+	// operation's history save applies it (saveSessionState).
+	release, opErr := s.beginSessionOperation(sessionID)
+	if opErr != nil {
+		s.titles.setPending(sessionID, title)
+		return
+	}
+	defer release()
 	lock := s.titles.sessionLock(sessionID)
 	lock.Lock()
 	defer lock.Unlock()
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	meta, err = s.sessionStore.Load(saveCtx, sessionID)
-	if err != nil || meta == nil {
-		return
-	}
-	if src := meta.Metadata[titleSourceKey]; src == titleSourceUser {
+	s.writeTitleLocked(saveCtx, sessionID, title)
+}
+
+// writeTitleLocked stores a model title unless the session's title is no
+// longer the first-message placeholder. The caller holds the session lock.
+func (s *Server) writeTitleLocked(ctx context.Context, sessionID, title string) {
+	meta, err := s.sessionStore.Load(ctx, sessionID)
+	if err != nil || meta == nil || !titleReplaceable(meta) {
 		return
 	}
 	meta.Title = title
@@ -194,9 +245,32 @@ func (s *Server) generateTitle(ctx context.Context, sessionID string, a *agent.A
 		meta.Metadata = map[string]string{}
 	}
 	meta.Metadata[titleSourceKey] = titleSourceModel
-	if err := s.sessionStore.Save(saveCtx, meta); err != nil {
+	if err := s.sessionStore.Save(ctx, meta); err != nil {
 		log.Printf("session title: save %s: %v", sessionID, err)
 	}
+}
+
+// titleReplaceable reports whether the session still carries the
+// automatic first-message title. A title a person chose (at creation, on
+// fork, or before title_source existed) is never replaced.
+func titleReplaceable(sess *session.Session) bool {
+	if sess == nil {
+		return false
+	}
+	if src := sess.Metadata[titleSourceKey]; src == titleSourceModel || src == titleSourceUser {
+		return false
+	}
+	if sess.Title == "" {
+		return true
+	}
+	placeholder := &session.Session{}
+	for _, m := range sess.Messages {
+		if m.Role == "user" && m.Content != "" {
+			placeholder.AutoTitle(m.Content)
+			break
+		}
+	}
+	return sess.Title == placeholder.Title
 }
 
 func (s *Server) titleCall(ctx context.Context, a *agent.Agent, model string, timeout time.Duration) (string, error) {

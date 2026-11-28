@@ -1057,6 +1057,10 @@ func (s *Server) saveSessionState(ctx context.Context, sessionID string, a *agen
 	lock := s.titles.sessionLock(sessionID)
 	lock.Lock()
 	err := PersistAgentSession(ctx, s.sessionStore, sessionID, a)
+	if title, ok := s.titles.takePending(sessionID); ok && err == nil {
+		// A model title that arrived while this operation held the session.
+		s.writeTitleLocked(ctx, sessionID, title)
+	}
 	lock.Unlock()
 	if err == nil {
 		s.scheduleTitle(sessionID, a)

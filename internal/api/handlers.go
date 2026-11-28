@@ -231,6 +231,7 @@ func (s *Server) handleSessionCreate(ctx context.Context, params []byte) (interf
 	sess := session.NewSession(folder)
 	if p.Title != "" {
 		sess.Title = p.Title
+		sess.Metadata[titleSourceKey] = titleSourceUser // never replaced by a model title
 	}
 	s.mu.RLock()
 	if p.Model != "" {
@@ -336,6 +337,10 @@ func (s *Server) handleAgentFork(ctx context.Context, params []byte) (interface{
 	// Override the auto-generated title if the caller supplied a name.
 	if p.Name != "" {
 		child.Title = p.Name
+		if child.Metadata == nil {
+			child.Metadata = map[string]string{}
+		}
+		child.Metadata[titleSourceKey] = titleSourceUser
 		_ = s.sessionStore.Save(ctx, child)
 	}
 
