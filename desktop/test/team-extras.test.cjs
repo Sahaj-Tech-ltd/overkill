@@ -84,14 +84,27 @@ test('alerts: newest first, ack by id', async t => {
   const run = fakeRun(args => (args[1] === 'list'
     ? {ok: true, stdout: 'log line\n' + JSON.stringify([{id: 'a1', type: 'pattern_detected', message: 'Loops', timestamp: '2026-11-25T10:00:00Z'}, {id: 'a2', type: 'task_completed', message: 'Done', timestamp: '2026-11-26T10:00:00Z', acknowledged: true}]), stderr: ''}
     : {ok: true, stdout: '{"acknowledged":true}', stderr: ''}));
-  const {calls} = extras(t, run);
+  const {calls, chatHome} = extras(t, run);
   const list = await calls.alerts();
-  assert.deepEqual(list.map(a => a.id), ['a2', 'a1']);
-  assert.equal(list[1].type, 'pattern_detected');
+  // Listed from the CLI home and from the chat backend's home.
+  assert.deepEqual(list.map(a => `${a.home}:${a.id}`), ['team:a2', 'chat:a2', 'team:a1', 'chat:a1']);
+  assert.equal(list[2].type, 'pattern_detected');
+  assert.deepEqual(run.calls.slice(0, 2).map(c => c.options.env), [undefined, {OVERKILL_HOME: chatHome}]);
   await calls.alertAck('a1');
   assert.deepEqual(run.calls.at(-1).args, ['alerts', 'ack', 'a1', '--json']);
+  assert.equal(run.calls.at(-1).options.env, undefined);
+  await calls.alertAck({id: 'a1', home: 'chat'});
+  assert.deepEqual(run.calls.at(-1).options.env, {OVERKILL_HOME: chatHome});
   await calls.alerts({all: true});
   assert.deepEqual(run.calls.at(-1).args, ['alerts', 'list', '--all', '--json']);
+});
+
+test('alerts: a failing chat-home listing does not hide the CLI home alerts', async t => {
+  const run = fakeRun((args, options) => (options.env?.OVERKILL_HOME
+    ? {ok: false, code: 1, stdout: '', stderr: 'Error: alerts: read failed\n'}
+    : {ok: true, stdout: JSON.stringify([{id: 'a1', type: 'intent_drift', message: 'drift', timestamp: '2026-11-25T10:00:00Z'}]), stderr: ''}));
+  const {calls} = extras(t, run);
+  assert.deepEqual((await calls.alerts()).map(a => [a.home, a.id]), [['team', 'a1']]);
 });
 
 test('driftCheck: runs overkill drift check on the workspace and keeps only plain fields', async t => {
@@ -100,9 +113,11 @@ test('driftCheck: runs overkill drift check on the workspace and keeps only plai
     commitments: [{kind: 'forbid', source: 'AGENTS.md', line: 3, text: 'No SQLite.', terms: ['sqlite']}],
     divergences: [{rule: 'forbidden_present', term: 'sqlite', new: true, message: 'AGENTS.md:3 says "No SQLite." …', evidence: [{kind: 'dependency', path: 'go.mod', line: 7, detail: 'dependency modernc.org/sqlite (go.mod:7)', extra: {nested: true}}]}]}};
   const run = fakeRun(() => ({ok: true, stdout: ['WRN noise', JSON.stringify(report)].join('\n'), stderr: ''}));
-  const {calls, dir} = extras(t, run);
+  const {calls, dir, chatHome} = extras(t, run);
   const got = await calls.driftCheck();
   assert.deepEqual(run.calls.at(-1).args, ['drift', 'check', '--workspace', dir, '--alert', '--json']);
+  // The chat backend's home: its standing orders, baseline and alerts.
+  assert.deepEqual(run.calls.at(-1).options.env, {OVERKILL_HOME: chatHome});
   assert.equal(got.alerted, 1); assert.equal(got.files, 12); assert.equal(got.git, true);
   assert.deepEqual(got.commitments[0].terms, ['sqlite']);
   assert.deepEqual(got.divergences[0].evidence, [{kind: 'dependency', path: 'go.mod', line: 7, detail: 'dependency modernc.org/sqlite (go.mod:7)'}]);

@@ -151,8 +151,8 @@ function normalizeProcedure(p) {
     waiting: steps.some(s => (s.requires_approval === true || s.requiresApproval === true) && /pending|waiting|awaiting/i.test(String(s.status ?? ''))) || /awaiting|waiting/i.test(String(p.status ?? '')),
     error: String(p.persistence_error ?? p.error ?? '')};
 }
-function normalizeAlert(a) {
-  return {id: String(a.id ?? a.ID ?? ''), type: String(a.type ?? a.Type ?? 'alert'), message: String(a.message ?? a.Message ?? ''), session: String(a.session_id ?? a.sessionId ?? ''), at: String(a.timestamp ?? a.at ?? ''), acknowledged: (a.acknowledged ?? a.Acknowledged) === true, source: String(a.source ?? '')};
+function normalizeAlert(a, home = 'team') {
+  return {id: String(a.id ?? a.ID ?? ''), type: String(a.type ?? a.Type ?? 'alert'), message: String(a.message ?? a.Message ?? ''), session: String(a.session_id ?? a.sessionId ?? ''), at: String(a.timestamp ?? a.at ?? ''), acknowledged: (a.acknowledged ?? a.Acknowledged) === true, source: String(a.source ?? ''), home: home === 'chat' ? 'chat' : 'team'};
 }
 
 // `overkill drift check --json` → plain strings and numbers only.
@@ -307,19 +307,34 @@ function createTeamExtras(deps) {
       try { return normalizeProcedure(lastJSON(r.stdout)); } catch { return {text: r.stdout.trim()}; }
     },
     // ------------------------------------------------------------ alerts --
+    // The daemon writes alerts to the CLI home; the chat backend writes its
+    // own (per-turn plan drift, Check plan drift) to the chat home. Both are
+    // listed, each tagged with its home so Acknowledge reaches the right store.
     alerts: async input => {
       const args = ['alerts', 'list', '--json'];
       if (input?.all === true) args.splice(2, 0, '--all');
-      const r = await cli(args, {timeoutMs: 30000});
-      return listOf(lastJSON(r.stdout), ['alerts', 'items']).map(normalizeAlert).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      const listed = async (home, env) => listOf(lastJSON((await cli(args, {timeoutMs: 30000, ...(env ? {env} : {})})).stdout), ['alerts', 'items']).map(a => normalizeAlert(a, home));
+      const out = await listed('team');
+      if (chatHome && chatHome !== teamHome) {
+        // A chat home without alerts yet, or an unreadable one, adds nothing.
+        try { out.push(...await listed('chat', homeEnv('chat'))); } catch {}
+      }
+      return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     },
-    alertAck: async value => { await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], {timeoutMs: 30000}); return {acknowledged: true}; },
+    alertAck: async value => {
+      const home = value?.home === 'chat' ? 'chat' : 'team';
+      await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], {timeoutMs: 30000, ...(home === 'chat' ? {env: homeEnv('chat')} : {})});
+      return {acknowledged: true};
+    },
     // Plan-versus-codebase drift (`overkill drift check`) for the open
-    // workspace: new divergences become intent_drift alerts.
+    // workspace, in the chat backend's home: the same standing orders, config,
+    // baseline and alerted set as the per-turn check, so a divergence is
+    // alerted once whichever finds it. New divergences become intent_drift
+    // alerts there, which alerts() lists.
     driftCheck: async input => {
       const args = ['drift', 'check', '--workspace', needWorkspace(), '--alert', '--json'];
       if (input?.rebaseline === true) args.push('--rebaseline');
-      const r = await cli(args, {timeoutMs: 180000});
+      const r = await cli(args, {timeoutMs: 180000, env: homeEnv('chat')});
       return normalizeDriftReport(lastJSON(r.stdout));
     },
     // --------------------------------------------------------- worktrees --

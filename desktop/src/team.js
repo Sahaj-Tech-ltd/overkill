@@ -4512,9 +4512,10 @@ ${s.textarea.value}`;
     try {
       const list = await teamApi.alerts();
       const pending = list.filter(a => !a.acknowledged);
-      const fresh = pending.filter(a => !alertsSeen.has(a.id));
+      const key = a => `${a.home || 'team'}:${a.id}`;
+      const fresh = pending.filter(a => !alertsSeen.has(key(a)));
       const first = !alertsSeen.size && !alertsTimer;
-      for (const a of pending) alertsSeen.add(a.id);
+      for (const a of pending) alertsSeen.add(key(a));
       unreadAlerts = pending.length; paintAlertBadge();
       if (quiet && fresh.length && !first && !$('team-alerts').open) toast(`${fresh.length} new alert${fresh.length === 1 ? '' : 's'}: ${fresh[0].message.slice(0, 120)}`, {label: 'Show', run: () => openAlerts()});
       return list;
@@ -4541,7 +4542,7 @@ ${s.textarea.value}`;
     $('team-alerts-list').replaceChildren(...shown.slice(0, 200).map(a => el('li', {'data-ack': String(a.acknowledged), 'data-type': a.type},
       el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: a.message || a.type}),
         el('p', {class: 'mem-meta', text: [ALERT_LABEL[a.type] || a.type.replace(/_/g, ' '), a.at ? new Date(a.at).toLocaleString() : '', a.session ? `session ${a.session}` : '', a.acknowledged ? 'acknowledged' : ''].filter(Boolean).join(' · ')})),
-      a.acknowledged ? '' : el('div', {class: 'mem-actions'}, button('Acknowledge', 'subtle', () => attempt(async () => { await teamApi.alertAck(a.id); await paintAlerts(); }), {'aria-label': `Acknowledge: ${a.message.slice(0, 60)}`})))));
+      a.acknowledged ? '' : el('div', {class: 'mem-actions'}, button('Acknowledge', 'subtle', () => attempt(async () => { await teamApi.alertAck({id: a.id, home: a.home}); await paintAlerts(); }), {'aria-label': `Acknowledge: ${a.message.slice(0, 60)}`})))));
   }
   async function openAlerts() {
     alertsBack = document.activeElement;
@@ -4556,7 +4557,7 @@ ${s.textarea.value}`;
   $('team-alerts-all').addEventListener('change', () => paintAlerts());
   $('team-alerts-ackall').addEventListener('click', () => attempt(async () => {
     const list = (await teamApi.alerts()).filter(a => !a.acknowledged).slice(0, 200);
-    for (const a of list) await teamApi.alertAck(a.id);
+    for (const a of list) await teamApi.alertAck({id: a.id, home: a.home});
     announce(`Acknowledged ${list.length} alert${list.length === 1 ? '' : 's'}.`); await paintAlerts();
   }));
   // Plan drift: `overkill drift check` on the open workspace. New
