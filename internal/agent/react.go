@@ -23,7 +23,9 @@ type StepResult struct {
 	ToolResults         []ToolResult
 	Tokens              providers.Usage
 	VerificationFailure string
-	Done                bool
+	// LoopStop is set when the loop detector ended the turn.
+	LoopStop string
+	Done     bool
 }
 
 type ToolResult struct {
@@ -316,6 +318,14 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 		}
 	}
 
+	// Loop detector: steer with a note, or end the turn when it repeats on.
+	if v := a.handleLoops(result.ToolCalls, result.ToolResults); v != nil && v.Stop {
+		a.appendMessage(providers.Message{Role: "assistant", Content: v.Note})
+		result.Done = true
+		result.Thought = v.Note
+		result.LoopStop = v.Note
+	}
+
 	return result, nil
 }
 
@@ -329,6 +339,10 @@ func (a *Agent) checkToolApproval(toolName, args string) bool {
 	if a.PrivilegeMode() == security.ModeReader {
 		return true
 	}
+	// The deploy-hours wall: report an active decision once per call. A block
+	// is refused by the pre-execution scan (policyBlocks); a confirm goes to
+	// the approval flow below through PolicyRequiresApproval.
+	a.noteDeployHours(toolName, a.deployHoursVerdict(toolName, args))
 	// A call the safety profile refuses outright is not worth a prompt; the
 	// pre-execution scan refuses it with the profile's reason.
 	if blocked, _ := a.policyBlocks(toolName, args); blocked {

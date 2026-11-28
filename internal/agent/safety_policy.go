@@ -118,6 +118,10 @@ func (a *Agent) SafetyPolicy() SafetyPolicy {
 // to approve this call regardless of the autonomy level. Approval funcs that
 // auto-allow at the default level must still ask when this is true.
 func (a *Agent) PolicyRequiresApproval(toolName, args, risk string) bool {
+	// The deploy-hours wall asks at every autonomy level during its windows.
+	if a.deployHoursConfirm(toolName, args) {
+		return true
+	}
 	r := a.safety.Load()
 	if r == nil {
 		return false
@@ -133,6 +137,9 @@ func (a *Agent) PolicyRequiresApproval(toolName, args, risk string) bool {
 
 // policyBlocks reports whether the safety profile refuses this call outright.
 func (a *Agent) policyBlocks(toolName, args string) (bool, string) {
+	if v := a.deployHoursVerdict(toolName, args); v.Active && v.Block {
+		return true, v.Reason()
+	}
 	r := a.safety.Load()
 	if r == nil {
 		return false, ""

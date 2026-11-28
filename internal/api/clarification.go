@@ -40,8 +40,13 @@ func (s *Server) wireApprovalFunc(a *agent.Agent, sessionID string) {
 		if len(detail) > 1500 {
 			detail = detail[:1500] + "…"
 		}
+		prompt := fmt.Sprintf("Allow %s? (%s risk)\n\n%s", toolName, risk, detail)
+		// A safety wall that forces this question says why first.
+		if notice := a.ApprovalNotice(toolName, args); notice != "" {
+			prompt = notice + "\n\n" + prompt
+		}
 		answer := s.askQuestion(ctx, sessionID, agent.Question{
-			Prompt:  fmt.Sprintf("Allow %s? (%s risk)\n\n%s", toolName, risk, detail),
+			Prompt:  prompt,
 			Choices: append([]string(nil), approvalChoices...),
 		})
 		if answer.Cancel {

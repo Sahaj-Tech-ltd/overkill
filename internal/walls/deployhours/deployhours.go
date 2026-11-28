@@ -10,10 +10,13 @@
 package deployhours
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // IANA zones on systems without a zoneinfo database (Windows)
 
@@ -467,3 +470,42 @@ func nonEmpty(s, fallback string) string {
 	}
 	return s
 }
+
+// GitBranchResolver returns a current-branch lookup for the repository at
+// dir (git rev-parse --abbrev-ref HEAD), cached briefly so one tool call's
+// several checks run git once. Any failure yields "" (unknown), which the
+// gate treats as a protected branch.
+func GitBranchResolver(dir string) func() string {
+	var (
+		mu      sync.Mutex
+		branch  string
+		checked time.Time
+	)
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		if !checked.IsZero() && time.Since(checked) < branchCacheTTL {
+			return branch
+		}
+		branch, checked = "", time.Now()
+		if strings.TrimSpace(dir) == "" {
+			return ""
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), branchLookupTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
+		out, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		if b := strings.TrimSpace(string(out)); b != "HEAD" {
+			branch = b
+		}
+		return branch
+	}
+}
+
+const (
+	branchCacheTTL      = 5 * time.Second
+	branchLookupTimeout = 3 * time.Second
+)
