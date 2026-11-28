@@ -74,9 +74,9 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "security.test_walls", Section: sectionSecurity, Name: "Test-quality walls"}, checkTestWalls},
 	{Exclusive{ID: "security.impossible_bench", Section: sectionSecurity, Name: "ImpossibleBench probe", ConfigKey: "features.impossible_probe", How: `features.set {"name":"impossible_probe","enabled":true}`}, checkImpossibleBench},
 
-	{Exclusive{ID: "orchestration.lats", Section: sectionOrchestration, Name: "LATS multi-branch exploration with winner-cancel"}, checkUnwired("internal/lats (Race with winner-cancel) runs only in `overkill run --lats`; desktop turns go through agent.send and /stream, and no agent tool exposes it")},
-	{Exclusive{ID: "orchestration.contracts", Section: sectionOrchestration, Name: "Contract-driven autonomy with acceptance tests", How: "agent tool delegate {contract}"}, checkUnwired("subagent.Contract, EnforcedTool and RunAcceptance exist, but no production code calls subagent.Manager.SetDriverFactory, so delegate with a contract returns \"contract delegation requires a driver factory\"")},
-	{Exclusive{ID: "orchestration.file_state", Section: sectionOrchestration, Name: "FileStateTracker subagent conflict detection"}, checkUnwired("subagent.Manager owns a FileStateTracker, but nothing calls RecordRead or RecordWrite, so conflicts are never detected")},
+	{Exclusive{ID: "orchestration.lats", Section: sectionOrchestration, Name: "LATS multi-branch exploration with winner-cancel", How: "/lats N <task> in the chat (progress per branch in the Agents panel), or agent tool lats_race"}, checkLATS},
+	{Exclusive{ID: "orchestration.contracts", Section: sectionOrchestration, Name: "Contract-driven autonomy with acceptance tests", How: "agent tool delegate_task {contract}, or Run autonomously in the contract editor"}, checkContracts},
+	{Exclusive{ID: "orchestration.file_state", Section: sectionOrchestration, Name: "FileStateTracker subagent conflict detection", How: "conflicts show in the Agents panel and the Alerts list"}, checkFileState},
 	{Exclusive{ID: "orchestration.playbooks", Section: sectionOrchestration, Name: "playbook_* versioned procedure templates", How: "agent tools playbook_create, playbook_rank, playbook_use, playbook_record_outcome, playbook_refine, playbook_list"}, checkTool("playbook_create", "playbook_* tools are registered for session agents (store: <home>/playbooks)")},
 
 	{Exclusive{ID: "memory.seahorse", Section: sectionMemory, Name: "Seahorse hierarchical DAG summarization", ConfigKey: "compaction.strategy"}, checkSeahorse},

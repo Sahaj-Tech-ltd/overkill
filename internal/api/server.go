@@ -491,6 +491,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = s.handleCoordinationCallback(ctx, req.Method, req.Params)
 	case "coordination.review", "coordination.graph", "coordination.register", "coordination.peers", "coordination.messages", "coordination.send", "coordination.cancel", "coordination.events", "coordination.contract", "coordination.escalations", "coordination.usage", "coordination.message":
 		resp.Result, resp.Error = s.handleCoordination(ctx, req.Method, req.Params)
+	case "orchestration.status", "lats.start", "lats.cancel", "contract.run", "contract.cancel":
+		resp.Result, resp.Error = s.handleOrchestration(ctx, req.Method, req.Params)
 	case "agent.send":
 		result, rpcErr := s.handleAgentSend(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
