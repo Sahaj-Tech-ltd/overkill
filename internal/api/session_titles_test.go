@@ -123,7 +123,8 @@ func titleFixture(t *testing.T, sessionCfg config.SessionConfig, prov *titleStub
 	if err := s.saveSessionState(context.Background(), sess.ID, a); err != nil {
 		t.Fatal(err)
 	}
-	s.titles.stop() // waits for the background title call
+	s.titles.wait() // the background title call
+	t.Cleanup(s.titles.stop)
 	return s, store, sess.ID
 }
 

@@ -72,6 +72,9 @@ func (w *titleWorker) claim(id string) (context.Context, bool) {
 	return w.ctx, true
 }
 
+// wait blocks until the title calls already started have finished.
+func (w *titleWorker) wait() { w.wg.Wait() }
+
 func (w *titleWorker) stop() {
 	w.mu.Lock()
 	w.closed = true
