@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/childruntime"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
@@ -31,6 +32,10 @@ func childFactory(cfg *config.Config, workspace string) childruntime.Factory {
 		factory.ReadOnly = cfg.Security.AutonomyLevel == "readonly"
 		factory.Instructions = cfg.Agent.Instructions
 		factory.Personality = personality.Config{Level: personality.ParseLevel(cfg.Personality.Level), Language: cfg.Personality.Language}
+		// Delegated children write files too: the deploy-hours wall, loop
+		// detector and alerts apply to them as to the parent. A child has no
+		// approval client, so a call the wall asks about is refused.
+		factory.Configure = func(child *agent.Agent) { wireSafetyWalls(child, cfg, workspace) }
 	}
 	return factory
 }

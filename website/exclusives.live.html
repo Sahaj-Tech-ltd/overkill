@@ -104,12 +104,12 @@
         <table class="ex-table">
           <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
           <tr><td>1</td><td>DM pairing gate with cryptographic 8-char challenges</td><td>Telegram/WhatsApp/Discord users must be explicitly approved before the agent responds. Cryptographic handshake, not a whitelist</td></tr>
-          <tr><td>2</td><td>Ouroboros wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — blocks production changes during dangerous hours</td></tr>
+          <tr><td>2</td><td>Deploy-hours wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — late at night and on Friday evening (your windows, your time zone) deploy commands, pushes to protected branches and auth or migration edits wait for your explicit OK, or are refused with action = block</td></tr>
           <tr><td>3</td><td>Receipt chain — cryptographic append-only audit</td><td>Every tool dispatch produces a tamper-evident hash-chained receipt. Prove exactly what the agent did, in order</td></tr>
           <tr><td>4</td><td>Injection scanner with encoded-bypass detection</td><td>35+ deny patterns. Catches base64, URL-encoded, and Unicode-homoglyph injection attempts. Decode-and-rescan pipeline</td></tr>
           <tr><td>5</td><td>AES-256-GCM encryption at rest with auto-generated master key</td><td>Secrets, session data, and pairing state encrypted on disk. Key auto-generated on first run, never leaves the machine</td></tr>
           <tr><td>6</td><td>Prompt rewriter — anti-bloat + sycophancy reduction</td><td>Strips verbose system prompts, rewrites sycophantic patterns, removes "as an AI" hedging. Combined approach nobody else ships</td></tr>
-          <tr><td>7</td><td>Architecture Walls — multi-gate quality system</td><td>Ouroboros (infinite loop detection), MCP shield (tool isolation), regression bank, test quality scoring, truth source verification. Not one wall — a fortress</td></tr>
+          <tr><td>7</td><td>Architecture Walls — multi-gate quality system</td><td>Ouroboros (adversarial code review), loop detection (steers, then stops, an agent repeating the same call or failure), MCP shield (tool isolation), regression bank, test quality scoring, truth source verification. Not one wall — a fortress</td></tr>
           <tr><td>8</td><td>ImpossibleBench Probe</td><td>Background ticker periodically injects unsolvable tasks to detect reward-hacking and cheating at runtime. If your agent never says "I can't do that," it's lying</td></tr>
         </table>
       </div>

@@ -22,6 +22,12 @@ func (c *Config) Validate() []error {
 	if err := c.Security.ValidateSupported(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := c.DeployHours.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.LoopDetection.Validate(); err != nil {
+		errs = append(errs, err)
+	}
 
 	if c.Version <= 0 {
 		errs = append(errs, fmt.Errorf("config: version must be >= 1, got %d", c.Version))
@@ -199,10 +205,10 @@ func (c *Config) Warnings() []Warning {
 
 	// Sandbox warnings for high-autonomy modes (these are safety-relevant, keep them)
 	if c.Security.AutonomyLevel == "auto" && !c.Security.SandboxEnabled {
-		warns = append(warns, Warning("auto autonomy executes without human confirmation; execution sandbox unavailable — tools run on the host"))
+		warns = append(warns, Warning("auto autonomy executes without human confirmation; execution sandbox off (security.sandbox_enabled) — tools run on the host"))
 	}
 	if (c.Security.AutonomyLevel == "full" || c.Security.AutonomyLevel == "yolo") && !c.Security.SandboxEnabled {
-		warns = append(warns, Warning(fmt.Sprintf("%s autonomy: execution sandbox unavailable — tools run on the host", c.Security.AutonomyLevel)))
+		warns = append(warns, Warning(fmt.Sprintf("%s autonomy: execution sandbox off (security.sandbox_enabled) — tools run on the host", c.Security.AutonomyLevel)))
 	}
 
 	return warns

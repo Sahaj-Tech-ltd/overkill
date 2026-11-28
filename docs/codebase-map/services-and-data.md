@@ -80,7 +80,7 @@ Overall picture: the agent-facing stores (playbooks, tags, tasks, segments, stan
 | `[[providers]]` | `ProviderConfig` config.go:631 / `ModelConfig` :641 | `name`, `type`, `api_key`, `auth_type`, `base_url`, `headers`, models with `context_window`, `max_output_tokens`, `cost_*` |
 | `tts` | config.go:228 | `provider`, `voice`, keys |
 | `personality` | config.go:653 | `level`, `language` |
-| **`security`** | `SecurityConfig` config.go:658 | **`autonomy_level`** (valid: readonly, supervised, full, safe, yolo, auto; `validate.go:30-39`; default supervised `load.go:58`), `deny_patterns`, `forbidden_paths`, `max_command_len`, `sandbox_enabled` (compat only; true unsupported, :663) |
+| **`security`** | `SecurityConfig` config.go:658 | **`autonomy_level`** (valid: readonly, supervised, full, safe, yolo, auto; `validate.go:30-39`; default supervised `load.go:58`), `deny_patterns`, `forbidden_paths`, `max_command_len`, `sandbox_enabled` (Docker sandbox for shell/pty_shell, `[security.sandbox]`; docs/safety-walls.md) |
 | `session` | config.go:667 | `auto_title`, `max_sessions` (no consumer, see session), `data_dir` |
 | `cost` | config.go:673 | `daily_limit_usd`, `per_task_limit_usd`, `rolling_window_hrs`, `rolling_limit_usd`, `warn_at_percent` |
 | `compaction` | config.go:689 | `strategy`, `soft_trigger_percent`, `hard_trigger_percent`, `preserve_messages`, `max_summary_tokens`, `model`, `use_lcm`, `prompt_compress` |

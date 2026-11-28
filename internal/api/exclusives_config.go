@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours"
 )
 
 // Config keys that switch exclusives (config.get / config.update):
@@ -21,6 +22,10 @@ import (
 //	standing_orders.inject, introspection.inject
 //	                         bool; context engines (docs/context-engines.md);
 //	                         chats created afterwards
+//	deploy_hours.enabled     bool; sessions created afterwards
+//	loop_detection.enabled   bool; sessions created afterwards
+//	security.sandbox_enabled bool; checked against Docker in handleConfigUpdate;
+//	                         sessions created afterwards
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -32,6 +37,8 @@ type exclusivesConfigPatch struct {
 	rewriter  *bool
 	ouroboros *bool
 	strategy  *string
+	deploy    *bool
+	loops     *bool
 	flags     map[string]bool
 	engines   map[string]bool // context-engine switches, "section.key" → value
 }
@@ -87,6 +94,12 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	for key, value := range p.engines {
 		s.setContextEngineSwitch(key, value)
+	}
+	if p.deploy != nil {
+		s.cfg.DeployHours.Enabled = *p.deploy
+	}
+	if p.loops != nil {
+		s.cfg.LoopDetection.Enabled = *p.loops
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {
@@ -219,6 +232,22 @@ func (s *Server) validateExclusivesConfigPatch(patch map[string]interface{}) (ex
 		}
 		out.engines[key] = b
 	}
+	for _, sw := range []struct {
+		section string
+		target  **bool
+	}{{"deploy_hours", &out.deploy}, {"loop_detection", &out.loops}} {
+		m, ok, err := section(sw.section)
+		if err != nil {
+			return exclusivesConfigPatch{}, err
+		}
+		if v, exists := m["enabled"]; ok && exists {
+			b, isBool := v.(bool)
+			if !isBool {
+				return invalid("%s.enabled must be a boolean, got %v", sw.section, v)
+			}
+			*sw.target = &b
+		}
+	}
 
 	if m, ok, err := section("features"); err != nil {
 		return exclusivesConfigPatch{}, err
@@ -275,6 +304,16 @@ func (s *Server) addExclusivesConfig(result *ConfigGetResult) {
 	result.HarnessDigest = map[string]interface{}{"enabled": s.cfg.HarnessDigest.Enabled, "journal_alerts": s.cfg.HarnessDigest.JournalAlerts}
 	result.StandingOrders = map[string]interface{}{"inject": s.cfg.StandingOrders.Inject}
 	result.Introspection = map[string]interface{}{"inject": s.cfg.Introspection.Inject}
+	result.DeployHours = map[string]interface{}{"enabled": s.cfg.DeployHours.Enabled, "action": s.cfg.DeployHours.Action, "timezone": s.cfg.DeployHours.Timezone}
+	// summary is the configured windows and scope in words (the TUI row shows
+	// it), active_window the risky window in force right now, if any.
+	if gate, err := deployhours.New(s.cfg.DeployHours); err == nil {
+		result.DeployHours["summary"] = gate.Describe()
+		if name, ok := gate.ActiveWindow(timeNow()); ok {
+			result.DeployHours["active_window"] = name
+		}
+	}
+	result.LoopDetection = map[string]interface{}{"enabled": s.cfg.LoopDetection.Enabled, "action": s.cfg.LoopDetection.Action}
 	if s.featureMgr != nil {
 		flags := map[string]interface{}{}
 		for _, f := range s.featureMgr.List() {

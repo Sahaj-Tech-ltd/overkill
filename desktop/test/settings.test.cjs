@@ -131,7 +131,15 @@ test('Exclusives switches persist with the settings and land in their config.tom
   assert.match(replaced, /\[rewriter\]\nenabled = false\nstrip_sycophancy = false\nanti_pattern_guard = false\nllm_rewrite = true/);
   // Without behaviour settings the new table is appended on its own.
   assert.match(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'personality.cooking': true}}), home), /\n\[personality\]\ncooking = true\n$/);
-  for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.sandbox_enabled', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
+  for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.autonomy_level', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
+  // The Docker sandbox and the safety walls are Exclusives switches: the sandbox
+  // switch replaces the template's sandbox_enabled = false instead of duplicating it.
+  for (const good of ['security.sandbox_enabled', 'deploy_hours.enabled', 'loop_detection.enabled']) assert.equal(validExclusiveKey(good), true, good);
+  const sandboxed = configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'security.sandbox_enabled': true, 'deploy_hours.enabled': false, 'loop_detection.enabled': true}}), home);
+  assert.equal((sandboxed.match(/^sandbox_enabled = /gm) || []).length, 1);
+  assert.match(sandboxed, /\nsandbox_enabled = true\n/);
+  assert.match(sandboxed, /\n\[deploy_hours\]\nenabled = false\n/);
+  assert.match(sandboxed, /\n\[loop_detection\]\nenabled = true\n/);
   assert.throws(() => validateExclusives({'personality.cooking': 'yes'}), /on or off/);
   assert.throws(() => validateSettings({provider: 'openai', model: 'main', exclusives: {'x"\n[security]': true}}), /switch name/);
   await assert.rejects(store.setExclusive('personality.cooking', 1), /on or off/);
@@ -159,4 +167,30 @@ test('personality and compaction switches map to their settings; feature flags s
   assert.match(toml, /level = "full"/); assert.match(toml, /strategy = "auto"/);
   assert.match(toml, /ouroboros.\nenabled = false\n$/);
   assert.doesNotMatch(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'features.speculation': true}}), home), /features/);
+});
+
+test('safety-wall tables tuned in the previous config.toml survive the desktop rewrite', () => {
+  const home = '/fixture-home';
+  const previous = [
+    'version = 1', '[agent]', 'default_model = "old"', '[security]', 'sandbox_enabled = true',
+    '', '  [security.sandbox]', "  image = 'golang:1.23'", "  network = 'bridge'",
+    '[session]', 'auto_title = true',
+    '[ deploy_hours ]', 'enabled = true', "action = 'block'", "timezone = 'Europe/Berlin'",
+    '[[deploy_hours.windows]]', "name = 'weekend'", "days = ['sat', 'sun']", "start = '00:00'", "end = '24:00'",
+    '[loop_detection]', 'enabled = true', 'repeat_threshold = 5',
+    '[local_database]', 'enabled = false',
+  ].join('\r\n');
+  const text = configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'deploy_hours.enabled': false, 'security.sandbox_enabled': false}}), home, previous);
+  // The desktop's own keys win; only the four safety tables are carried, once each.
+  assert.match(text, /default_model = "main"/);
+  assert.doesNotMatch(text, /default_model = "old"|\[local_database\]|auto_title/);
+  assert.match(text, /\nsandbox_enabled = false\n/);
+  assert.match(text, /\n\[security\.sandbox\]\nimage = 'golang:1\.23'\nnetwork = 'bridge'\n/);
+  assert.match(text, /\n\[deploy_hours\]\nenabled = false\naction = 'block'\ntimezone = 'Europe\/Berlin'\n/);
+  assert.match(text, /\n\[\[deploy_hours\.windows\]\]\nname = 'weekend'\ndays = \['sat', 'sun'\]\n/);
+  assert.match(text, /\n\[loop_detection\]\nenabled = true\nrepeat_threshold = 5\n/);
+  assert.equal((text.match(/^\[deploy_hours\]$/gm) || []).length, 1);
+  assert.equal((text.match(/^sandbox_enabled = /gm) || []).length, 1);
+  // No previous file: nothing carried.
+  assert.doesNotMatch(configTOML(validateSettings({provider: 'openai', model: 'main'}), home, ''), /deploy_hours|loop_detection|security\.sandbox/);
 });

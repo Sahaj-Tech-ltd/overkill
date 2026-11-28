@@ -48,7 +48,7 @@ function nestedPatch(key, value) { return key.split('.').reduceRight((inner, par
 const needsNewerBackend = method => new Error(`This needs a newer backend (${method} is not available yet).`);
 
 // Switches config.update applies to chats created afterwards.
-const NEW_CHAT_SWITCHES = new Set(['rewriter.enabled', 'compaction.prompt_compress', 'reflexion.enabled', 'harness_digest.enabled', 'standing_orders.inject', 'introspection.inject']);
+const NEW_CHAT_SWITCHES = new Set(['rewriter.enabled', 'compaction.prompt_compress', 'reflexion.enabled', 'harness_digest.enabled', 'standing_orders.inject', 'introspection.inject', 'deploy_hours.enabled', 'loop_detection.enabled', 'security.sandbox_enabled']);
 function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, saveExclusive = null, savedExclusives = async () => ({}), validExclusiveKey = () => false, managedExclusive = () => false}) {
   const ready = () => { if (!backend.credentials) throw new Error('The chat backend is not connected.'); };
   const idle = () => { if (backend.streams?.size) throw new Error('Stop the current response first.'); };

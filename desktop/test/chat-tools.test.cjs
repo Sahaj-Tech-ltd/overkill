@@ -43,6 +43,8 @@ test('context, compaction, usage and advisory text', () => {
   assert.deepEqual(tools.advisoryText('status', {phase: 'reflexion', content: 'after bash failed (env)'}), {key: 'reflexion', text: 'Reflection: after bash failed (env)'});
   assert.equal(tools.advisoryText('status', {phase: 'prompt_compressed'}).key, 'prompt_compressed');
   assert.deepEqual(['/orders', '/introspect', '/harness'].filter(c => !tools.SLASH.some(item => item.command === c)), []);
+  assert.deepEqual(tools.advisoryText('status', {phase: 'loop_detected', content: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'}), {key: 'loop_detected', text: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'});
+  assert.equal(tools.advisoryText('status', {phase: 'loop_detected'}).key, 'loop_detected');
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
 });
 

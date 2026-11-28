@@ -71,7 +71,8 @@ func runMatrix(cmd *cobra.Command, args []string) error {
 	// Tool registry.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
+		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -132,6 +133,7 @@ func runMatrix(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 
 	// Wire goal store and cost tracker with a shared database connection.

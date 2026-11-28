@@ -427,7 +427,8 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 	// ── Agent (minimal) ──
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
+		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -484,6 +485,7 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 		TokenLimits:   limits,
 		MaxSteps:      cfg.Agent.MaxTurns,
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	gwWG.Add(1)
 	go func() {
 		defer gwWG.Done()

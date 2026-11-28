@@ -26,7 +26,7 @@ func TestExclusivesStatusCatalogue(t *testing.T) {
 	s := funServer("subtle")
 	got := funRPC(t, s, "exclusives.status", nil)
 	items := got["items"].([]interface{})
-	require.Len(t, items, 39)
+	require.Len(t, items, 42)
 
 	perSection := map[string]int{}
 	seen := map[string]bool{}
@@ -44,10 +44,10 @@ func TestExclusivesStatusCatalogue(t *testing.T) {
 	require.Equal(t, map[string]int{
 		"Personality & Soul":              10,
 		"Situational Awareness":           2,
-		"Security & Trust":                7,
+		"Security & Trust":                9,
 		"Multi-Agent & Orchestration":     4,
 		"Memory & Context":                1,
-		"Execution & Control":             1,
+		"Execution & Control":             2,
 		"Diagnostics & Observability":     3,
 		"Speculative Execution & Tooling": 3,
 		"Agent Architecture":              1,

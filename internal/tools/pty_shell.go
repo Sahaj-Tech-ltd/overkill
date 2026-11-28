@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/pty"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/bash"
 )
@@ -30,6 +31,13 @@ type PTYShellTool struct {
 	// (the validator chain from internal/tools/bash/). When nil,
 	// only the generic CommandScanner runs. Set via WithBashSecurity().
 	bashValidate func(string) bash.Result
+	// sandbox, when set, runs commands in the Docker sandbox with a TTY.
+	sandbox *sandbox.Docker
+}
+
+// WithPTYSandbox runs pty_shell commands inside the Docker sandbox.
+func WithPTYSandbox(sb *sandbox.Docker) func(*PTYShellTool) {
+	return func(t *PTYShellTool) { t.sandbox = sb }
 }
 
 // BashSecurityOption controls whether the bash validator chain runs
@@ -155,9 +163,20 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", in.Command)
-	if cwd != "" {
-		cmd.Dir = cwd
+	var cmd *exec.Cmd
+	containerName := ""
+	if t.sandbox != nil {
+		var err error
+		cmd, containerName, err = t.sandbox.Command(ctx, sandbox.Spec{Script: in.Command, Dir: cwd, TTY: true})
+		if err != nil {
+			return nil, fmt.Errorf("pty_shell: %w", err)
+		}
+		defer t.sandbox.Remove(containerName)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", in.Command)
+		if cwd != "" {
+			cmd.Dir = cwd
+		}
 	}
 
 	sess := pty.New()
@@ -228,4 +247,27 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 		}
 		return json.Marshal(ptyShellOutput{ExitCode: code, Output: out})
 	}
+}
+
+// Sandboxed reports whether this tool runs commands in the Docker sandbox.
+func (t *PTYShellTool) Sandboxed() bool { return t != nil && t.sandbox != nil }
+
+// UnsandboxedShells lists the registry's command tools that would run on the
+// host. A runtime with security.sandbox_enabled refuses to start a session
+// while this is non-empty.
+func UnsandboxedShells(reg *Registry) []string {
+	if reg == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range []string{"shell", "pty_shell"} {
+		tool, err := reg.Get(name)
+		if err != nil || tool == nil {
+			continue
+		}
+		if s, ok := tool.(interface{ Sandboxed() bool }); !ok || !s.Sandboxed() {
+			out = append(out, name)
+		}
+	}
+	return out
 }

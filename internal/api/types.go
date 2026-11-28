@@ -159,6 +159,9 @@ type ConfigGetResult struct {
 	AutoCommit   map[string]interface{} `json:"autocommit,omitempty"`
 	Btw          map[string]interface{} `json:"btw,omitempty"`
 	Stash        map[string]interface{} `json:"stash,omitempty"`
+	// Safety walls (safety_walls.go).
+	DeployHours   map[string]interface{} `json:"deploy_hours,omitempty"`
+	LoopDetection map[string]interface{} `json:"loop_detection,omitempty"`
 }
 
 type ConfigUpdateParams struct {

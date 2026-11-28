@@ -234,6 +234,9 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.CWD = workspace
 	// Introspection notes are per workspace (introspection.WorkspaceDir).
 	deps.IntrospectDir = introspection.WorkspaceDir(r.home, workspace)
+	if deps.Sandbox, err = sessionSandbox(ctx, r.cfg, workspace); err != nil {
+		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: %w", err)
+	}
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas

@@ -186,6 +186,7 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
     'config.update': params => {
       updates.push(params.patch);
       if (params.patch.ouroboros?.enabled === true) throw new Error('ouroboros.enabled needs ouroboros.provider set in config.toml first');
+      if (params.patch.security?.sandbox_enabled === true) throw new Error('security.sandbox_enabled=true needs a running Docker engine: the Docker engine is not running');
       return {};
     },
   });
@@ -213,6 +214,12 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   await assert.rejects(calls.setExclusive({key: 'ouroboros.enabled', value: true}), /needs ouroboros.provider/);
   assert.equal((await calls.setExclusive({key: 'ouroboros.enabled', value: false})).applies, 'reconnect');
   assert.deepEqual(saved, [['personality.level', true], ['compaction.strategy', true], ['rewriter.enabled', true], ['compaction.prompt_compress', true], ['ouroboros.enabled', false]]);
+  // Safety walls: the switches reach new chats; the Docker sandbox is refused (and not saved) without Docker.
+  assert.equal((await calls.setExclusive({key: 'deploy_hours.enabled', value: false})).applies, 'new chats');
+  assert.deepEqual(updates.at(-1), {deploy_hours: {enabled: false}});
+  assert.equal((await calls.setExclusive({key: 'loop_detection.enabled', value: true})).applies, 'new chats');
+  await assert.rejects(calls.setExclusive({key: 'security.sandbox_enabled', value: true}), /needs a running Docker engine/);
+  assert.deepEqual(saved.slice(5), [['deploy_hours.enabled', false], ['loop_detection.enabled', true]]);
   await assert.rejects(calls.setExclusive({key: 'providers.models', value: true}), /no switch/);
   await assert.rejects(calls.setExclusive({key: 'personality.level', value: 'on'}), /on or off/);
   // An older backend: no live state, the saved switches still come back.

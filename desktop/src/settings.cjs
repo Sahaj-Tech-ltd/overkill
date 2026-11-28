@@ -54,7 +54,7 @@ const SWITCH_READ = Object.freeze({personality: value => value !== 'off', compac
 // features.<flag> lives in the backend's features.toml (config.update), not in config.toml.
 const isFeatureKey = key => typeof key === 'string' && key.startsWith('features.');
 function validExclusiveKey(key) {
-  return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && !['security.sandbox_enabled', 'security.autonomy_level'].includes(key);
+  return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && key !== 'security.autonomy_level';
 }
 function validateExclusives(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Exclusive switches must be an object.');
@@ -182,7 +182,27 @@ class SettingsStore {
   async publicSettings() { const doc = await this.document(); return doc && {...validateSettings(doc.settings), hasKey: !!doc.credential}; }
 }
 
-function configTOML(settings, backendHome) {
+// Safety-wall tables the desktop does not generate: windows, time zone,
+// branches, thresholds and the sandbox image are tuned in config.toml (by
+// hand, or saved there by config.update), so a restart keeps them. The
+// Exclusives switches still decide each table's enabled key.
+const CARRIED_TABLES = new Set(['deploy_hours', 'deploy_hours.windows', 'loop_detection', 'security.sandbox']);
+const TABLE_HEADER = /^\s*\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*(?:#.*)?$/;
+function carriedTables(previous) {
+  if (typeof previous !== 'string' || !previous) return '';
+  const out = [];
+  let keep = false;
+  for (const raw of previous.split(/\r?\n/)) {
+    const header = TABLE_HEADER.exec(raw);
+    if (header) keep = CARRIED_TABLES.has(header[1]);
+    // Headers are written canonically, so the Exclusives merge finds them.
+    const line = header ? (/^\s*\[\[/.test(raw) ? `[[${header[1]}]]` : `[${header[1]}]`) : raw.trim();
+    if (keep && line) out.push(line);
+  }
+  return out.length ? out.join('\n') + '\n' : '';
+}
+
+function configTOML(settings, backendHome, previous = '') {
   // JSON strings are a subset of TOML basic strings for these validated values.
   const quote = JSON.stringify;
   const behaviour = settings.behaviour ? validateBehaviour(settings.behaviour) : null;
@@ -197,7 +217,7 @@ function configTOML(settings, backendHome) {
     text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\nprompt_compress = ${behaviour.promptCompress}\n`;
     text += `[reflexion]\nenabled = ${behaviour.reflexion}\n[harness_digest]\nenabled = ${behaviour.harnessDigest}\n[standing_orders]\ninject = ${behaviour.standingOrders}\n[introspection]\ninject = ${behaviour.introspection}\n`;
   }
-  return mergeExclusives(text, settings.exclusives);
+  return mergeExclusives(text + carriedTables(previous), settings.exclusives);
 }
 // Writes each Exclusives switch into its table: after the table's header when
 // configTOML already wrote it (replacing a key it already set, since TOML

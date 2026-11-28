@@ -137,6 +137,8 @@
   const value=data&&typeof data==='object'?data:{};
   const detail=[value.content,value.message,value.reason,value.summary,value.prediction,value.note].find(item=>typeof item==='string'&&item.trim());
   const titles={red_team_recommended:'Red-team review recommended',reflexion:'Reflection',speculation_ready:'Suggested next step',self_evaluation:'Self-evaluation',advisory:'Advisory'};
+  // The loop detector steered or stopped the agent (loop_detection in config.toml).
+  if(type==='status'&&value.phase==='loop_detected'){const note=typeof value.content==='string'&&value.content.trim()?value.content.trim():'Loop detector: the agent is repeating itself.';return {key:'loop_detected',text:note.length>220?note.slice(0,217)+'…':note};}
   if(type==='status'){const phase=String(value.phase||'');const statusTitles={harness_digest:'Harness notes',reflexion:'Reflection',prompt_compressed:'Prompt compressed'};
    if(Object.hasOwn(statusTitles,phase)){const body=typeof value.content==='string'&&value.content.trim()?`${statusTitles[phase]}: ${value.content.trim()}`:statusTitles[phase];return {key:phase,text:body.length>220?body.slice(0,217)+'…':body};}
    if(!phase.startsWith('self_evaluation_'))return null;return {key:'self_evaluation',text:`Self-evaluation: ${phase.slice(16).replace(/_/g,' ')}`};}

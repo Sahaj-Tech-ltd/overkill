@@ -1,6 +1,7 @@
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
 const {atomicWrite, configTOML, userYAML} = require('./settings.cjs');
 
 function validateReady(value) {
@@ -54,15 +55,19 @@ async function* parseSSE(body) {
 // speculation, self-evaluation) pass through if the backend ever streams them.
 const STREAM_EVENTS = ['text', 'tool_call', 'status', 'reasoning', 'error', 'done', 'red_team_recommended', 'reflexion', 'speculation_ready', 'self_evaluation', 'advisory'];
 class Backend {
-  constructor({executable, postgresBin, home, onExit = () => {}, spawnProcess = spawn, writeConfig = atomicWrite}) {
-    Object.assign(this, {executable, postgresBin, home, onExit, spawnProcess, writeConfig});
+  constructor({executable, postgresBin, home, onExit = () => {}, spawnProcess = spawn, writeConfig = atomicWrite, readConfig = file => fs.readFile(file, 'utf8')}) {
+    Object.assign(this, {executable, postgresBin, home, onExit, spawnProcess, writeConfig, readConfig});
     this.epoch = 0;
     this.child = null; this.credentials = null; this.streams = new Map(); this.stopping = false;
   }
   async start(settings) {
     if (this.child) throw new Error('Backend is already running.');
     const epoch = ++this.epoch;
-    await this.writeConfig(path.join(this.home, 'config.toml'), configTOML(settings, this.home));
+    const configPath = path.join(this.home, 'config.toml');
+    // The safety-wall tables tuned in the previous config.toml survive the rewrite.
+    let previous = '';
+    try { previous = await this.readConfig(configPath); } catch {}
+    await this.writeConfig(configPath, configTOML(settings, this.home, previous));
     // The safety profile lives in the backend home's user.yaml (internal/config).
     const profile = userYAML(settings);
     if (profile) await this.writeConfig(path.join(this.home, 'user.yaml'), profile);

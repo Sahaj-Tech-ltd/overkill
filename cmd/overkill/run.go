@@ -318,6 +318,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	// loop has no approval prompt, so calls the profile says must be approved
 	// are refused, as the safe level already does here.
 	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	wireSafetyWalls(a, cfg, cwd)
 
 	// BeatRecorder — relationship arc tracking.
 	a.SetBeatRecorder(&beatRecorderAdapter{tracker: personality.NewRelationshipTracker()})

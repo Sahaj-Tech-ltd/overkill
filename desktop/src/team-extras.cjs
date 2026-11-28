@@ -318,13 +318,27 @@ function createTeamExtras(deps) {
       try { return normalizeProcedure(lastJSON(r.stdout)); } catch { return {text: r.stdout.trim()}; }
     },
     // ------------------------------------------------------------ alerts --
+    // The CLI's default home plus the chat backend's home: the chat agents'
+    // safety walls (loop detector, deploy-hours wall) write their alerts
+    // there. Each alert remembers its home so Acknowledge reaches the right file.
     alerts: async input => {
       const args = ['alerts', 'list', '--json'];
       if (input?.all === true) args.splice(2, 0, '--all');
       const r = await cli(args, {timeoutMs: 30000});
-      return listOf(lastJSON(r.stdout), ['alerts', 'items']).map(normalizeAlert).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      const seen = new Set();
+      const tag = (list, home) => list.map(normalizeAlert).filter(a => !seen.has(a.id) && seen.add(a.id)).map(a => ({...a, home}));
+      const out = tag(listOf(lastJSON(r.stdout), ['alerts', 'items']), '');
+      if (chatHome) {
+        try { out.push(...tag(listOf(lastJSON((await cli(args, {env: homeEnv('chat'), timeoutMs: 30000})).stdout), ['alerts', 'items']), 'chat')); } catch {}
+      }
+      return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     },
-    alertAck: async value => { await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], {timeoutMs: 30000}); return {acknowledged: true}; },
+    alertAck: async value => {
+      const options = {timeoutMs: 30000};
+      if (value?.home === 'chat') options.env = homeEnv('chat');
+      await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], options);
+      return {acknowledged: true};
+    },
     // --------------------------------------------------------- worktrees --
     worktrees: async () => {
       const ws = workspace();

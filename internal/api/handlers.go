@@ -377,13 +377,8 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		Thinking:     thinkingInfo,
 		SystemPrompt: s.cfg.Agent.SystemPrompt,
 	}
-	result.Security = map[string]interface{}{
-		"autonomy_level":    s.cfg.Security.AutonomyLevel,
-		"sandbox_enabled":   s.cfg.Security.SandboxEnabled,
-		"sandbox_available": config.SandboxAvailable,
-		"sandbox_status":    "unavailable",
-		"sandbox_reason":    config.SandboxUnavailableReason,
-	}
+	result.Security = s.sandboxInfo(context.Background())
+	result.Security["autonomy_level"] = s.cfg.Security.AutonomyLevel
 	result.Session = map[string]interface{}{
 		"auto_title": s.cfg.Session.AutoTitle,
 	}
@@ -406,7 +401,8 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 }
 
 // handleConfigGet returns the current configuration.
-func (s *Server) handleConfigGet(_ context.Context, _ []byte) (interface{}, *RPCError) {
+func (s *Server) handleConfigGet(ctx context.Context, _ []byte) (interface{}, *RPCError) {
+	s.warmSandboxProbe(ctx, false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.configSnapshot(), nil
@@ -419,6 +415,11 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		return nil, err
 	}
 
+	// Probe Docker before taking the lock when the patch switches the sandbox
+	// on; the check below then reads the fresh cached result.
+	if sec, ok := p.Patch["security"].(map[string]interface{}); ok && sec["sandbox_enabled"] == true {
+		s.warmSandboxProbe(ctx, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -439,6 +440,13 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	}
 	if err := candidateSecurity.ValidateSupported(); err != nil {
 		return nil, &RPCError{Code: InvalidParams, Message: err.Error()}
+	}
+	// Switching the sandbox on needs Docker now: refuse rather than save a
+	// setting that would stop every new session.
+	if candidateSecurity.SandboxEnabled && !s.cfg.Security.SandboxEnabled {
+		if st := s.sandboxStatus(ctx, candidateSecurity.Sandbox); !st.Available {
+			return nil, &RPCError{Code: InvalidParams, Message: config.ErrSandboxUnsupported.Error() + ": " + st.Reason}
+		}
 	}
 	// Validate the typed keys before mutating anything, so a bad value
 	// leaves the whole patch unapplied.
@@ -1383,6 +1391,12 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		return nil, fmt.Errorf("api: compactor: %w", err)
 	}
 	registry = boundRegistry
+	if err := s.requireSandboxedTools(registry); err != nil {
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		return nil, err
+	}
 	// Per-chat grants: "Allow for the rest of this chat" on a blocked command
 	// lives in this manager, which the command scanner consults.
 	permissions := security.NewPermissionManager()
@@ -1485,6 +1499,15 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// The safety profile adds denied tools and approval requirements on top
 	// of the autonomy level, and may cap monthly spend.
 	a.SetSafetyPolicy(agent.SafetyPolicyFromOverrides(safetyProfile))
+	// Deploy-hours wall, loop detector and their alerts.
+	if err := s.wireSafetyWalls(a, sess.Folder); err != nil {
+		a.Shutdown()
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		delete(s.sessionRuntimes, sessionID)
+		return nil, err
+	}
 	var monthlyCap float64
 	var capProfile string
 	if safetyProfile != nil {

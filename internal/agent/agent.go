@@ -29,6 +29,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/speculative"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours"
 )
 
 // InputKind classifies user input routing (shell vs NL).
@@ -122,6 +123,12 @@ type Agent struct {
 	// safety is the user.yaml safety profile as enforced for this session
 	// (see SetSafetyPolicy). Nil means no profile: built-in behaviour.
 	safety atomic.Pointer[safetyRules]
+	// deployGate is the deploy-hours wall (deploy_hours.go).
+	deployGate atomic.Pointer[deployhours.Gate]
+	// loops watches each turn for repeated calls and failures (loop_detect.go).
+	loops loopDetector
+	// alertSink receives safety-wall alerts (loop detector, deploy hours).
+	alertSink atomic.Pointer[alertSinkBox]
 	// configuredReadonly is the configuration ceiling, independent of an
 	// optional runtime gate. Installing a writer gate cannot bypass it.
 	configuredReadonly atomic.Bool
@@ -1502,6 +1509,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// so the model knows about user preferences before responding.
 	a.injectLearningCorrections(userInput)
 
+	a.resetLoops()
 	result := &RunResult{
 		Model: a.Model(),
 	}
@@ -1557,6 +1565,13 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 		}
 
 		if stepResult.Done {
+			if stepResult.LoopStop != "" {
+				result.Blocked = true
+				result.BlockReason = stepResult.LoopStop
+				result.Response = stepResult.LoopStop
+				a.emitCompletion(ctx, userInput, "failure", runStart, []string{stepResult.LoopStop})
+				return result, nil
+			}
 			if stepResult.VerificationFailure != "" {
 				result.Blocked = true
 				result.BlockReason = stepResult.VerificationFailure
@@ -2763,6 +2778,8 @@ func (a *Agent) approvalCheck(toolName, args, risk string) bool {
 // approvalCheckFor is approvalCheck with the call's context and ID, passed to
 // a call-aware approval callback.
 func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, risk string) bool {
+	// Evaluated before taking a.mu: the wall may run git to find the branch.
+	wallAsks := a.deployHoursConfirm(toolName, args)
 	a.mu.RLock()
 	fn := a.approvalFn
 	if reqFn := a.approvalRequestFn; reqFn != nil {
@@ -2775,8 +2792,9 @@ func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, ri
 	if auto != nil {
 		level = auto.Level
 	}
-	// "Allow for this chat" never covers a dangerous command; those always ask.
-	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) {
+	// "Allow for this chat" never covers a dangerous command or a call the
+	// deploy-hours wall asks about; those always ask.
+	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) && !wallAsks {
 		a.mu.RUnlock()
 		return true
 	}

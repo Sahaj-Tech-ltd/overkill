@@ -91,7 +91,8 @@ func runBridge(cmd *cobra.Command, args []string) error {
 	}
 
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
+		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -152,6 +153,7 @@ func runBridge(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 
 	// Gateway session router.

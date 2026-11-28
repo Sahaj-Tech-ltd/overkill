@@ -89,6 +89,22 @@ interface ConfigResponse {
   security?: {
     autonomy_level?: string;
     sandbox_enabled?: boolean;
+    /** Docker answers and the image is usable (internal/api/safety_walls.go). */
+    sandbox_available?: boolean;
+    sandbox_status?: string;
+    sandbox_reason?: string;
+  };
+  deploy_hours?: {
+    enabled?: boolean;
+    action?: string;
+    /** Configured windows and scope in words (internal/api/exclusives_config.go). */
+    summary?: string;
+    /** The risky window in force right now, when one is. */
+    active_window?: string;
+  };
+  loop_detection?: {
+    enabled?: boolean;
+    action?: string;
   };
   session?: {
     auto_title?: boolean;
@@ -323,6 +339,8 @@ export function ConfigTab({
     const session = config.session ?? {};
     const gitSnapshots = config.git_snapshots ?? {};
     const autocommit = config.autocommit ?? {};
+    const deployHours = config.deploy_hours ?? {};
+    const loopDetection = config.loop_detection ?? {};
     const cost = config.cost ?? {};
     const compaction = config.compaction ?? {};
 
@@ -447,11 +465,48 @@ export function ConfigTab({
           security.autonomy_level ?? "supervised",
         ),
       },
+      // The Docker sandbox can be switched on only where Docker can run it;
+      // otherwise the row says why (config.update refuses it too).
+      security.sandbox_enabled || security.sandbox_available
+        ? {
+            id: "security.sandbox_enabled",
+            label: "Execution sandbox (Docker: shell and pty_shell)",
+            type: "boolean" as const,
+            value: security.sandbox_enabled ?? false,
+            onChange: persistBoolean(
+              ["security", "sandbox_enabled"],
+              "Execution sandbox",
+              security.sandbox_enabled ?? false,
+            ),
+          }
+        : {
+            id: "security.sandbox_enabled",
+            label: "Execution sandbox",
+            type: "text" as const,
+            value:
+              security.sandbox_reason || "Unavailable — tools run on the host",
+          },
       {
-        id: "security.sandbox_enabled",
-        label: "Execution sandbox",
-        type: "text" as const,
-        value: "Unavailable — tools run on the host",
+        id: "deploy_hours.enabled",
+        label: `Deploy-hours wall${deployHours.active_window ? ` — active now: ${deployHours.active_window}` : ""} (${deployHours.summary || `risky calls in the configured windows ${deployHours.action === "block" ? "are blocked" : "need approval"}`})`,
+        type: "boolean" as const,
+        value: deployHours.enabled ?? true,
+        onChange: persistBoolean(
+          ["deploy_hours", "enabled"],
+          "Deploy-hours wall",
+          deployHours.enabled ?? true,
+        ),
+      },
+      {
+        id: "loop_detection.enabled",
+        label: `Loop detection (${loopDetection.action === "stop" ? "stops" : "steers"} an agent that repeats itself)`,
+        type: "boolean" as const,
+        value: loopDetection.enabled ?? true,
+        onChange: persistBoolean(
+          ["loop_detection", "enabled"],
+          "Loop detection",
+          loopDetection.enabled ?? true,
+        ),
       },
       {
         id: "session.auto_title",

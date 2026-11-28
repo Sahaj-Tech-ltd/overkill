@@ -62,7 +62,10 @@ func Default() *Config {
 			AskToOverrideBlocks: true,
 			PrivilegeMode:       "writer",
 			SandboxEnabled:      false,
+			Sandbox:             DefaultSandbox(),
 		},
+		DeployHours:   DefaultDeployHours(),
+		LoopDetection: DefaultLoopDetection(),
 		Session: SessionConfig{
 			AutoTitle:       true,
 			MaxSessions:     0,

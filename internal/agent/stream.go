@@ -275,6 +275,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 		// Emit status: thinking phase
 		sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "thinking"})
 
+		a.resetLoops()
 		runResult := &RunResult{
 			Model: a.Model(),
 		}
@@ -618,7 +619,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 					}
 
 					if !a.checkToolCallApproval(ctx, call.ID, call.Name, call.Arguments) {
-						deniedErr := fmt.Errorf("tool %q denied by user", call.Name)
+						deniedErr := a.denialError(call.Name, call.Arguments)
 						toolResults[idx] = ToolResult{
 							ToolCallID: call.ID,
 							ToolName:   call.Name,
@@ -830,6 +831,21 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 						"session_id": a.SessionID(),
 					})
 					sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "reflexion", Content: reflexionNoticeText(tr.ToolName, refl)})
+				}
+			}
+
+			// Loop detector: a note steers the next call; a stop ends the turn.
+			if v := a.handleLoops(toolCalls, toolResults); v != nil {
+				sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "loop_detected", Content: v.Note})
+				if v.Stop {
+					a.appendMessage(providers.Message{Role: "assistant", Content: v.Note})
+					runResult.Response = v.Note
+					runResult.Blocked = true
+					runResult.BlockReason = v.Note
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "blocked"})
+					finished = true
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventDone, Result: runResult, Model: runResult.Model, Tokens: runResult.TotalTokens})
+					return
 				}
 			}
 		}

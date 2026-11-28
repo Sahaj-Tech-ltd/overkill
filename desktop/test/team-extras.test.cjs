@@ -189,3 +189,23 @@ test('security scan results are remembered for the dialog', async t => {
   const {calls} = extras(t, fakeRun(() => ({ok: true, stdout: '', stderr: ''})), {hub});
   assert.equal(calls.securityLast().findings.length, 1);
 });
+
+// The chat backend's safety walls (loop detector, deploy-hours wall) write
+// to the chat home: those alerts are listed too and acknowledged there.
+test('alerts: the chat home is listed with the CLI home and acknowledged in its own home', async t => {
+  const run = fakeRun((args, options) => {
+    if (args[1] !== 'list') return {ok: true, stdout: '{"acknowledged":true}', stderr: ''};
+    const chat = Boolean(options?.env?.OVERKILL_HOME);
+    return {ok: true, stdout: JSON.stringify(chat
+      ? [{id: 'c1', type: 'loop_detected', message: 'Loop detector: same failure 3 times', timestamp: '2026-11-27T10:00:00Z'}, {id: 'a1', type: 'pattern_detected', message: 'dup', timestamp: '2026-11-25T10:00:00Z'}]
+      : [{id: 'a1', type: 'pattern_detected', message: 'Loops', timestamp: '2026-11-25T10:00:00Z'}]), stderr: ''};
+  });
+  const {calls, chatHome} = extras(t, run);
+  const list = await calls.alerts();
+  assert.deepEqual(list.map(a => [a.id, a.type, a.home]), [['c1', 'loop_detected', 'chat'], ['a1', 'pattern_detected', '']]);
+  await calls.alertAck({id: 'c1', home: 'chat'});
+  assert.deepEqual(run.calls.at(-1).args, ['alerts', 'ack', 'c1', '--json']);
+  assert.equal(run.calls.at(-1).options.env.OVERKILL_HOME, chatHome);
+  await calls.alertAck({id: 'a1', home: ''});
+  assert.equal(run.calls.at(-1).options.env, undefined);
+});

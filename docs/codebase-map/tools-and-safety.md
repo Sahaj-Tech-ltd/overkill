@@ -298,7 +298,7 @@ Every tool is registered by internal/tools/factory.go unless the table says othe
   - `PrivilegeGate` with read, write and admin modes (privilege.go:37-80)
   - `Ledger` permission log (ledger.go:33)
   - `SafePath` (safepath.go:23)
-- **Config:** `[security] autonomy_level, deny_patterns, forbidden_paths, max_command_len, sandbox_enabled` (internal/config/config.go:658-665). Sandbox mode is unsupported.
+- **Config:** `[security] autonomy_level, deny_patterns, forbidden_paths, max_command_len, sandbox_enabled` plus `[security.sandbox]`, `[deploy_hours]` and `[loop_detection]` (internal/config/safety_walls.go). `sandbox_enabled = true` runs shell and pty_shell in Docker; see docs/safety-walls.md.
 - **CLI:** `overkill pairing list|approve|deny` (cmd/overkill/pairing_cmd.go:15-41).
 - **Reached from:**
   - Agent scanners in the API runtime (handlers.go:1207-1214) and the CLI (run.go:227).

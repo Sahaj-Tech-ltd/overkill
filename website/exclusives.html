@@ -101,7 +101,7 @@
         <div class="dc">Our security model assumes the agent WILL be jailbroken and builds defense-in-depth around that premise.</div>
         <table class="ex-table">
           <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
-          <tr><td>1</td><td>Ouroboros wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — blocks production changes during dangerous hours. Hermes's docs say outright it has no time-based restrictions</td></tr>
+          <tr><td>1</td><td>Deploy-hours wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — late at night and on Friday evening (your windows, your time zone) deploy commands, pushes to protected branches and auth or migration edits wait for your explicit OK, or are refused outright with action = block. Hermes's docs say outright it has no time-based restrictions</td></tr>
           <tr><td>2</td><td>Receipt chain — cryptographic append-only audit</td><td>Every tool dispatch produces a tamper-evident hash-chained receipt. Prove exactly what the agent did, in order. ZeroClaw signs single calls; nothing else chains them</td></tr>
           <tr><td>3</td><td>Injection scanner with encoded-bypass detection</td><td>35+ deny patterns. Catches base64, URL-encoded, and Unicode-homoglyph injection attempts. Decode-and-rescan pipeline — others scan, nobody decodes first</td></tr>
           <tr><td>4</td><td>AES-256-GCM encryption at rest — sessions, not just keys</td><td>Secrets, session data, and pairing state encrypted on disk. Key auto-generated on first run, never leaves the machine. Elsewhere only credentials are encrypted</td></tr>

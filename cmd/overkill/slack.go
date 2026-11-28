@@ -106,7 +106,8 @@ func runSlack(cmd *cobra.Command, args []string) error {
 	// ── Tools registry ──────────────────────────────────────────────
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:     cwd,
+		Sandbox: commandSandbox(cfg, cwd),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -172,6 +173,7 @@ func runSlack(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  sysPrompt,
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
 	if home, herr := config.ConfigDir(); herr == nil {
 		wireGatewayContextEngines(ag, prov, cfg, home, cwd)
