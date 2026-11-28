@@ -2032,11 +2032,18 @@
     const st = await deskExtApi.status();
     const pol = await window.overkill.policy().catch(() => null);
     $('team-extensions-policy').hidden = !pol?.active; $('team-extensions-policy').textContent = pol?.active ? `Machine policy: ${pol.restrictions.join(' · ')}` : '';
+    // Node's --permission sandbox only exists where the runtime supports it;
+    // say plainly when main.js runs without it.
+    const sandboxNote = $('team-extensions-sandbox');
+    sandboxNote.dataset.active = String(!!st.sandbox);
+    sandboxNote.textContent = st.sandbox
+      ? `Sandbox active: main.js runs under Node's permission model (${st.sandboxRuntime || 'this runtime'}). It can read only its own folder and cannot start programs, native addons or workers; it can still use the network.`
+      : `Sandbox not active: ${st.sandboxRuntime || 'this runtime'} does not support Node's permission model, so main.js runs with your account's file, program and network access. Only the per-call permission checks apply. Turn on only extensions you trust.`;
     $('team-extensions-trust').textContent = st.workspaceTrusted ? "Stop trusting this workspace's extensions" : "Trust this workspace's extensions";
     $('team-extensions-trust').disabled = !st.workspace;
-    $('team-extensions-list').replaceChildren(...(st.extensions.length ? st.extensions.map(x => pluginRow({name: x.name, version: x.version, marketplace: x.source, scope: x.status, description: [x.description, x.errors.join(' '), x.permissions.length ? `Permissions: ${x.permissions.join(', ')}` : 'No permissions', x.hasMain && !x.sandboxed && x.status === 'running' ? 'not sandboxed' : ''].filter(Boolean).join(' · ')}, [
+    $('team-extensions-list').replaceChildren(...(st.extensions.length ? st.extensions.map(x => pluginRow({name: x.name, version: x.version, marketplace: x.source, scope: x.status, description: [x.description, x.errors.join(' '), x.permissions.length ? `Permissions: ${x.permissions.join(', ')}` : 'No permissions', x.hasMain && (x.status === 'running' ? !x.sandboxed : !st.sandbox) ? 'main.js runs without the permission sandbox' : ''].filter(Boolean).join(' · ')}, [
       x.errors.length ? '' : btn(x.enabled ? 'Turn off' : 'Turn on', () => deskExtAct(async () => {
-        if (!x.enabled && !window.confirm(`Turn on ${x.name}? It asks for: ${x.permissions.join(', ') || 'no permissions'}.`)) return;
+        if (!x.enabled && !window.confirm(`Turn on ${x.name}? It asks for: ${x.permissions.join(', ') || 'no permissions'}.${x.hasMain && !st.sandbox ? ' The permission sandbox is not active here, so its main.js runs with your full file and network access.' : ''}`)) return;
         await (x.enabled ? deskExtApi.disable(x.name) : deskExtApi.enable(x.name));
       })),
     ].filter(Boolean))) : [el('li', {class: 'plugin-empty', text: st.blocked ? 'Extensions are turned off by the machine policy.' : 'No extensions yet. Put one in the extensions folder, then Reload.'})]));

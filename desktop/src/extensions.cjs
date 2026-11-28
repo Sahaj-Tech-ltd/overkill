@@ -177,6 +177,8 @@ function limiter(n, ms, now) {
   return () => { const t = now(); while (hits.length && hits[0] <= t - ms) hits.shift(); if (hits.length >= n) return false; hits.push(t); return true; };
 }
 const sandboxAvailable = () => { try { return process.allowedNodeEnvironmentFlags.has('--permission'); } catch { return false; } };
+// The runtime main.js is forked with, for the "sandbox not active" notice.
+const runtimeLabel = () => (process.versions.electron ? `Electron ${process.versions.electron} (Node ${process.versions.node})` : `Node ${process.versions.node}`);
 
 // -------------------------------------------------------------- host --
 class ExtensionHost extends EventEmitter {
@@ -264,7 +266,7 @@ class ExtensionHost extends EventEmitter {
     };
   }
   list() { return [...this.extensions.values()].map(ext => this.view(ext)); }
-  status() { return {blocked: this.blocked, workspace: this.workspace, workspaceTrusted: this.isTrusted(this.workspace), sandbox: this.sandbox, extensions: this.list()}; }
+  status() { return {blocked: this.blocked, workspace: this.workspace, workspaceTrusted: this.isTrusted(this.workspace), sandbox: this.sandbox, sandboxRuntime: runtimeLabel(), extensions: this.list()}; }
   changed() { if (!this.disposed) this.emit('change', this.list()); }
 
   async enable(name) { return this.setEnabled(name, true); }

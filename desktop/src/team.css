@@ -982,6 +982,7 @@ select.mem-search.auto-short { width: auto; }
 #team-alerts .mem-bar, #team-worktrees .mem-bar { align-items: center; }
 #team-alerts .mem-bar .spacer, #team-worktrees .mem-bar .spacer { flex: 1; }
 .alert-list li[data-ack=true] { opacity: .6; }
+.ext-sandbox[data-active=false] { color: #f0b44c; }
 .gw-list li.phone-qr { display: flex; align-items: center; gap: 12px; }
 .gw-list li.phone-qr .qr-code { width: 184px; height: 184px; flex: none; border-radius: 6px; }
 .drift-result { border: 1px solid #383838; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }

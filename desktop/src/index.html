@@ -459,8 +459,9 @@
   </dialog>
   <dialog id="team-extensions" class="wide-dialog" aria-labelledby="team-extensions-title">
     <h2 id="team-extensions-title">Desktop extensions</h2>
-    <p class="dialog-help">An extension is a folder with extension.json in the app's extensions folder, or in this workspace's .overkill/extensions once you trust the workspace. It can add commands, slash commands and panels. Its code runs in its own sandboxed process with only the permissions it lists.</p>
+    <p class="dialog-help">An extension is a folder with extension.json in the app's extensions folder, or in this workspace's .overkill/extensions once you trust the workspace. It can add commands, slash commands and panels. Its main.js runs in its own process, and every call it makes into Overkill is checked against the permissions it lists. Panels run in a sandboxed frame.</p>
     <p id="team-extensions-policy" class="dialog-help" hidden></p>
+    <p id="team-extensions-sandbox" class="dialog-help ext-sandbox" role="status"></p>
     <div class="dialog-actions"><button id="team-extensions-folder" type="button">Open extensions folder</button><button id="team-extensions-reload" type="button">Reload</button><button id="team-extensions-trust" type="button">Trust this workspace's extensions</button><span class="spacer"></span></div>
     <p id="team-extensions-error" class="dialog-error" role="alert" hidden></p>
     <ul id="team-extensions-list" class="plugin-list"></ul>
