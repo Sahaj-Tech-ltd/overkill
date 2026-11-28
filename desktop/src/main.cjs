@@ -775,6 +775,11 @@ else {
     register('desktop:canvas:state', input => {
       const value=validateCanvas(input); return backend.call('canvas.state',{session_id:value.sessionID});
     });
+    // Clear canvas button: canvas.reset empties the chat's saved surfaces.
+    register('desktop:canvas:reset', input => {
+      requireWorkAdmission();
+      const value=validateCanvas(input); return backend.call('canvas.reset',{session_id:value.sessionID});
+    });
     let exportingCanvas=false;
     register('desktop:canvas:saveSnapshot', async input => {
       requireWorkAdmission();

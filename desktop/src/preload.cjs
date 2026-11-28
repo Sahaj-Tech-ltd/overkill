@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   reconcileUsage: input => ipcRenderer.invoke('desktop:usage:write',input),
   canvasState: input => ipcRenderer.invoke('desktop:canvas:state',input),
   saveCanvasSnapshot: input => ipcRenderer.invoke('desktop:canvas:saveSnapshot',input),
+  resetCanvas: input => ipcRenderer.invoke('desktop:canvas:reset',input),
   state: () => ipcRenderer.invoke('desktop:state'),
   saveSettings: settings => ipcRenderer.invoke('desktop:settings', settings),
   pickWorkspace: () => ipcRenderer.invoke('desktop:workspace'),
