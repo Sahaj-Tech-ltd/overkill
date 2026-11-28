@@ -81,6 +81,43 @@ export function allCommands(ctx: CommandContext): Command[] {
       },
     },
     {
+      id: "deep-plan",
+      title: "Deep Plan (/deepplan)",
+      description: "Map this workspace: write plan.md, an architecture diagram and an HTML plan",
+      argumentHint: "[folder]",
+      isEnabled: () => !!ctx.sendMessage,
+      action: () => ctx.sendMessage?.("/deepplan"),
+    },
+    {
+      id: "variant",
+      title: "Compare Models (/variant)…",
+      description: "Ask several models the same prompt; answers side by side with cost",
+      argumentHint: "<models> -- <prompt>",
+      isEnabled: () => !!ctx.promptSlash,
+      action: () =>
+        ctx.promptSlash?.({
+          title: "Compare Models",
+          command: "/variant",
+          hint: "Models of the current provider, then -- and the prompt. Answers are not added to the chat.",
+          placeholder: "gpt-4o-mini gpt-4o -- explain this error",
+        }),
+    },
+    {
+      id: "diff",
+      title: "Show Diff (/diff)…",
+      description: "Unified diff of uncommitted changes against HEAD",
+      argumentHint: "[path]",
+      isEnabled: () => !!ctx.promptSlash,
+      action: () =>
+        ctx.promptSlash?.({
+          title: "Show Diff",
+          command: "/diff",
+          hint: "Optional path to narrow the diff; Enter alone shows every change.",
+          placeholder: "internal/agent",
+          allowEmpty: true,
+        }),
+    },
+    {
       id: "undo",
       title: "Undo Last Exchange",
       description: "Remove the last agent response and your message",

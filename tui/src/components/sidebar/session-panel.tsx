@@ -9,7 +9,13 @@ interface SessionPanelProps {
   backend: BackendClient;
   currentSessionId?: string;
   onSessionSelect?: (session: SessionInfo) => void;
+  /** Changes when a turn finishes (-1 while one runs); triggers a re-read so
+   * model-written titles (generated after the first exchange) show up. */
+  refreshKey?: number;
 }
+
+/** Re-read delays after a turn: the model title lands a few seconds later. */
+const TITLE_REFRESH_DELAYS_MS = [2500, 6000, 15000];
 
 interface TreeNode {
   session: SessionInfo;
@@ -67,6 +73,7 @@ export function SessionPanel({
   active = true,
   currentSessionId,
   onSessionSelect,
+  refreshKey,
 }: SessionPanelProps): React.JSX.Element {
   const { theme } = useTheme();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -93,6 +100,17 @@ export function SessionPanel({
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  useEffect(() => {
+    if (refreshKey === undefined || refreshKey < 0) return;
+    fetchSessions();
+    const current = sessions.find((s) => s.id === currentSessionId);
+    if (current?.title_source) return;
+    const timers = TITLE_REFRESH_DELAYS_MS.map((ms) => setTimeout(fetchSessions, ms));
+    return () => timers.forEach(clearTimeout);
+    // sessions is read once per finished turn, not tracked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey, fetchSessions, currentSessionId]);
 
   const tree = buildTree(sessions);
   const flatNodes = flattenTree(tree);

@@ -1,4 +1,5 @@
 import type { Command } from "./types.ts";
+import type { SlashPrompt } from "../components/dialogs/slash-input-dialog.tsx";
 
 /** Context passed to command factories so they can close over app state. */
 export interface CommandContext {
@@ -15,6 +16,10 @@ export interface CommandContext {
     call?: (method: string, params?: unknown) => Promise<unknown>;
   };
   sessionId: string;
+  /** Sends a chat message (slash commands go to the agent). */
+  sendMessage?: (text: string) => void;
+  /** Asks for a slash command's arguments, then sends it. */
+  promptSlash?: (prompt: SlashPrompt) => void;
   /** Theme control for /theme command. */
   themeName?: string;
   setTheme?: (name: string) => void | Promise<void>;
