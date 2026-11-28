@@ -457,6 +457,15 @@ func (a *Agent) SetSpeculation(e *speculation.Engine) {
 	a.speculation = e
 }
 
+// Speculation returns the idle-time speculation engine, or nil when none is
+// attached. The engine predicts the next request after a turn ends, so its
+// result is read after the turn stream has closed (RPC speculation.next).
+func (a *Agent) Speculation() *speculation.Engine {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.speculation
+}
+
 // SetCompletionAuditor wires the anti-lazy-LLM completion auditor.
 // Pass nil to disable. The auditor is invoked after Run() completes
 // in auto/build mode to verify the agent actually did what it claimed.

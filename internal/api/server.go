@@ -554,6 +554,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "health.check":
 		resp.Result, resp.Error = s.handleHealthCheck(ctx, req.Params)
+	case "speculation.next":
+		resp.Result, resp.Error = s.handleSpeculationNext(ctx, req.Params)
 	case "status.health":
 		result, rpcErr := s.handleStatusHealth(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
