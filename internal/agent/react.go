@@ -39,6 +39,8 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 		return nil, fmt.Errorf("agent: provider not configured (Config.Provider was nil)")
 	}
 	req := a.buildRequest(ctx)
+	// Notices are for streaming clients; Run callers read events instead.
+	_ = a.takeStreamNotices()
 
 	resp, err := providers.WithRetryCtx(ctx, func() (*providers.Response, error) {
 		if err := checkModelCall(ctx); err != nil {

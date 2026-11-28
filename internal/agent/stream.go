@@ -141,6 +141,16 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 		// §7.5 Slash command fast-path: parse slash commands in the streaming
 		// path so /safe, /auto, /yolo, /plan, /build, /think, and /compact
 		// work from TUI and all 8 gateways (not just non-streaming RPC).
+		if msg, handled := a.handleHostSlash(ctx, userInput); handled {
+			ch := make(chan StreamEvent, 1)
+			ch <- StreamEvent{
+				Type:   EventDone,
+				Result: &RunResult{Response: msg, Model: a.Model()},
+				Model:  a.Model(),
+			}
+			close(ch)
+			return ch, nil
+		}
 		if sc := ParseSlashCommand(userInput); sc != nil {
 			msg, handled := a.handleSlashCommand(sc)
 			if handled && (sc.Command != "build" || !a.hasFreshLoadedPlan()) {
@@ -205,6 +215,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 			a.mu.Unlock()
 		}
 
+		a.beginDigestTurn()
 		a.mu.Lock()
 		a.history = append(a.history, providers.Message{
 			Role:        "user",
@@ -299,6 +310,9 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				return
 			}
 			req := a.buildRequest(ctx)
+			for _, n := range a.takeStreamNotices() {
+				sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: n.Phase, Content: n.Content})
+			}
 
 			if err := checkModelCall(ctx); err != nil {
 				sendStreamEvent(ctx, out, StreamEvent{Type: EventError, Error: err})
@@ -815,6 +829,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 						"confidence": refl.Confidence,
 						"session_id": a.SessionID(),
 					})
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "reflexion", Content: reflexionNoticeText(tr.ToolName, refl)})
 				}
 			}
 		}
