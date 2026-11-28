@@ -3977,6 +3977,12 @@ ${s.textarea.value}`;
     pick.replaceChildren(el('option', {value: '', text: 'Choose an account…'}), ...options);
     pick.value = state.account || '';
     $('team-gw-workspace').value = state.workspace || '';
+    const vision = state.vision || {};
+    $('team-gw-vision-key').value = '';
+    $('team-gw-vision-key').placeholder = vision.configured ? 'Saved — type to replace' : 'sk-ant-… (optional)';
+    $('team-gw-vision-model').value = vision.model || '';
+    $('team-gw-vision-clear').hidden = !vision.configured;
+    $('team-gw-vision-state').textContent = vision.configured ? 'Photos sent to the bots are described to the agent.' : 'No key: the bots tell senders they cannot see photos.';
     $('team-gw-approve-channel').replaceChildren(...gwChannels.map(c => el('option', {value: c.name, text: c.label})));
     $('team-gw-channels').replaceChildren(...gwChannels.map(c => {
       const st = state.channels[c.name], id = f => `gw-${c.name}-${f}`;
@@ -4014,18 +4020,27 @@ ${s.textarea.value}`;
       for (const input of $('team-gw-channels').querySelectorAll(`[data-channel="${c.name}"][data-key]`)) values[input.dataset.key] = input.type === 'checkbox' ? input.checked : input.value;
       channels[c.name] = {enabled: $(`gw-${c.name}-enabled`).checked, values};
     }
-    return {account: $('team-gw-account').value, workspace: $('team-gw-workspace').value, channels};
+    return {account: $('team-gw-account').value, workspace: $('team-gw-workspace').value, channels, vision: {api_key: $('team-gw-vision-key').value, model: $('team-gw-vision-model').value}};
   }
+  // Deny drops the sender's code and blocks them: the bots ignore them until unblocked.
+  const denySender = r => attempt(async () => {
+    if (!(await confirmDialog({title: `Block ${r.id}?`, body: `The ${r.channel} bot will ignore them and send no more pairing codes until you unblock them here.`, ok: 'Block'}))) return;
+    await gateways.deny({channel: r.channel, id: r.id}); announce(`Blocked ${r.id} on ${r.channel}.`); renderPairing();
+  });
   async function renderPairing() {
     try {
       const p = await gateways.pairing();
       const items = [
         ...p.pending.map(r => el('li', {'data-kind': 'pending'}, el('strong', {text: 'Waiting'}), el('span', {class: 'gw-chat', text: `${r.channel} · ${r.id}`}), el('span', {class: 'gw-text', text: `code ${r.code}`}),
-          button('Approve', 'subtle', () => attempt(async () => { await gateways.approve({channel: r.channel, code: r.code}); announce(`Approved ${r.id} on ${r.channel}.`); renderPairing(); }), {'aria-label': `Approve ${r.id} on ${r.channel}`}))),
+          button('Approve', 'subtle', () => attempt(async () => { await gateways.approve({channel: r.channel, code: r.code}); announce(`Approved ${r.id} on ${r.channel}.`); renderPairing(); }), {'aria-label': `Approve ${r.id} on ${r.channel}`}),
+          button('Deny', 'subtle', () => denySender(r), {'aria-label': `Deny ${r.id} on ${r.channel}`}))),
         ...p.known.map(r => el('li', {'data-kind': 'known'}, el('strong', {text: 'Allowed'}), el('span', {class: 'gw-chat', text: `${r.channel} · ${r.id}`}), el('span', {class: 'gw-text', text: r.added_by ? `by ${r.added_by}` : ''}),
-          button('Remove', 'subtle', () => attempt(async () => { if (!(await confirmDialog({title: `Remove ${r.id}?`, body: `They will need a new pairing code to message the ${r.channel} bot.`, ok: 'Remove'}))) return; await gateways.deny({channel: r.channel, id: r.id}); announce('Removed.'); renderPairing(); }), {'aria-label': `Remove ${r.id} from ${r.channel}`}))),
+          button('Remove', 'subtle', () => attempt(async () => { if (!(await confirmDialog({title: `Remove ${r.id}?`, body: `They will need a new pairing code to message the ${r.channel} bot.`, ok: 'Remove'}))) return; await gateways.remove({channel: r.channel, id: r.id}); announce('Removed.'); renderPairing(); }), {'aria-label': `Remove ${r.id} from ${r.channel}`}),
+          button('Block', 'subtle', () => denySender(r), {'aria-label': `Block ${r.id} on ${r.channel}`}))),
+        ...(p.blocked || []).map(r => el('li', {'data-kind': 'blocked'}, el('strong', {text: 'Blocked'}), el('span', {class: 'gw-chat', text: `${r.channel} · ${r.id}`}), el('span', {class: 'gw-text', text: r.added_by ? `by ${r.added_by}` : ''}),
+          button('Unblock', 'subtle', () => attempt(async () => { await gateways.unblock({channel: r.channel, id: r.id}); announce(`Unblocked ${r.id}. They get a new code next time they message.`); renderPairing(); }), {'aria-label': `Unblock ${r.id} on ${r.channel}`}))),
       ];
-      $('team-gw-pairing').replaceChildren(...(items.length ? items : [el('li', {class: 'side-empty', text: 'No pairing requests or approved senders yet.'})]));
+      $('team-gw-pairing').replaceChildren(...(items.length ? items : [el('li', {class: 'side-empty', text: 'No pairing requests, approved or blocked senders yet.'})]));
     } catch (error) { $('team-gw-pairing').replaceChildren(el('li', {class: 'side-empty', text: `Could not read pairing: ${clean(error)}`})); }
   }
   const gwError = message => { $('team-gw-error').textContent = message; $('team-gw-error').hidden = !message; };
@@ -4047,6 +4062,7 @@ ${s.textarea.value}`;
   $('team-gateways').addEventListener('cancel', event => { event.preventDefault(); closeGateways(); });
   $('team-gw-use-folder').addEventListener('click', () => { if (folder) $('team-gw-workspace').value = folder; else gwError('Choose a workspace in the sidebar first.'); });
   $('team-gw-pair-refresh').addEventListener('click', renderPairing);
+  $('team-gw-vision-clear').addEventListener('click', () => attempt(async () => { const state = await gateways.save({vision: {clear: true}}); renderGatewayForm(state); paintGatewayStatus(state); announce('Photo key removed.'); }));
   $('team-gw-form').addEventListener('submit', async event => {
     event.preventDefault();
     try { const state = await gateways.save(gatewayInput()); renderGatewayForm(state); paintGatewayStatus(state); gwError(''); announce(gwState?.running ? 'Saved. Restart the gateways to use the new settings.' : 'Gateway settings saved.'); }

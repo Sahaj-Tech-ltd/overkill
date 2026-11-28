@@ -21,6 +21,7 @@
   {command:'/goal resume',description:'Resume this chat’s goal'},
   {command:'/goal clear',description:'Remove this chat’s goal'},
   {command:'/doom',description:'Play DOOM in its own window'},
+  {command:'/permissions',description:'Recent approvals, refusals and overridden blocks'},
  ]);
  function modeFromReply(text){
   const match=/\*\*(Safe|YOLO|Auto|Plan|Build) mode\*\*/i.exec(typeof text==='string'?text:'');

@@ -164,6 +164,8 @@ async function submitMessage(text, draft = null) {
   const clearDraft = () => { if (draft !== null && $('message').value === draft) $('message').value = ''; };
   // /doom opens DOOM in its own window; it never reaches the agent.
   if (harness.handleCommand(content)) { clearDraft(); return true; }
+  // /permissions opens this chat's permission ledger.
+  if (/^\/permissions\s*$/i.test(content.trim())) { clearDraft(); openPermissions(); return true; }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -523,7 +525,7 @@ function chatControls() {
   $('mode-chip').title = current && chatModes.has(current.id) ? (info(current.id).backendMode ? 'Mode reported by the backend' : 'Mode from this chat’s last mode reply') : 'Settings default';
   $('thinking-level').disabled = !ready || !!running || chatBusy;
   $('chat-model').disabled = !ready || !!running || chatBusy || !chatModels.length;
-  $('compact-now').disabled = !idle; $('checkpoints-open').disabled = !ready || !current;
+  $('compact-now').disabled = !idle; $('checkpoints-open').disabled = !ready || !current; $('permissions-open').disabled = !ready || !current;
   const admitted = !!running && !(pendingSend?.id === running && !pendingSend.accepted);
   $('steer-row').hidden = !admitted || !current;
   $('goal-bar').hidden = !current || !ready;
@@ -746,6 +748,41 @@ $('checkpoints-open').addEventListener('click', openCheckpoints);
 $('checkpoints-refresh').addEventListener('click', () => { void loadCheckpoints(); });
 $('checkpoints-close').addEventListener('click', () => $('checkpoints-dialog').close());
 
+// Permissions: the chat's permission ledger and its read-only (reader) switch.
+const PERMISSION_KIND = {approval: 'You answered', unattended: 'Nobody to ask', blocked_command: 'Blocked command', reader_mode: 'Read-only write'};
+const PERMISSION_DECISION = {allow_once: 'Allowed once', allow_session: 'Allowed for this chat', allow_global: 'Allowed everywhere', deny: 'Denied'};
+async function loadPermissions() {
+  const sessionID = current?.id; if (!sessionID) return;
+  $('permissions-status').textContent = 'Loading…'; $('permissions-list').replaceChildren();
+  try {
+    const result = await api.chat.permissions(sessionID);
+    if (current?.id !== sessionID) return;
+    if (!result.available) { $('permissions-status').textContent = 'This backend does not keep a permission ledger yet.'; $('permissions-reader').disabled = true; return; }
+    $('permissions-reader').checked = result.privilegeMode === 'reader';
+    $('permissions-reader').disabled = !result.live;
+    $('permissions-reader').title = result.live ? '' : 'Send a message in this chat first.';
+    $('permissions-status').textContent = result.entries.length ? '' : 'No permission decisions in this chat yet.';
+    for (const item of result.entries) {
+      const row = document.createElement('li'), text = document.createElement('span');
+      const when = item.at ? new Date(item.at).toLocaleString() : '';
+      text.textContent = `${when} · ${PERMISSION_DECISION[item.decision] || item.decision} · ${item.tool}${item.kind ? ` · ${PERMISSION_KIND[item.kind] || item.kind}` : ''}${item.reason ? ` · ${item.reason}` : ''}`;
+      text.title = item.args;
+      row.dataset.decision = item.decision; row.append(text); $('permissions-list').append(row);
+    }
+  } catch (e) { $('permissions-status').textContent = readableError(e.message); }
+}
+function openPermissions() { if (!current) return; if (!$('permissions-dialog').open) $('permissions-dialog').showModal(); void loadPermissions(); }
+$('permissions-open').addEventListener('click', openPermissions);
+$('permissions-refresh').addEventListener('click', () => { void loadPermissions(); });
+$('permissions-close').addEventListener('click', () => $('permissions-dialog').close());
+$('permissions-reader').addEventListener('change', async event => {
+  const box = event.target, sessionID = current?.id; if (!sessionID) return;
+  box.disabled = true;
+  try { const r = await api.chat.setPrivilege({sessionID, mode: box.checked ? 'reader' : 'writer'}); box.checked = r?.privilege_mode === 'reader'; $('permissions-status').textContent = box.checked ? 'Read-only: the agent asks before changing anything.' : 'Writer mode: tools run as usual.'; }
+  catch (e) { box.checked = !box.checked; $('permissions-status').textContent = readableError(e.message); }
+  finally { box.disabled = false; }
+});
+
 // Settings → Agent behaviour and Usage.
 var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'};
 function fillBehaviour(saved) {
@@ -836,6 +873,7 @@ function paletteActions() {
     {label: 'Compact now', hint: '/compact context', run: () => submitMessage('/compact'), enabled: idle},
     {label: 'Set goal…', hint: '/goal', run: () => $('goal-set').click(), enabled: idle},
     {label: 'Checkpoints…', hint: 'restore files', run: openCheckpoints, enabled: ready && !!current},
+    {label: 'Permissions…', hint: '/permissions approvals ledger read-only', run: openPermissions, enabled: ready && !!current},
     {label: 'Retry last answer', run: () => undoLast(true), enabled: idle},
     {label: 'Undo last exchange', run: () => undoLast(false), enabled: idle},
     {label: 'Fork this chat', hint: 'branch', run: forkChat, enabled: idle},

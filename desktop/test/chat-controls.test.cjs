@@ -216,3 +216,20 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
   assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});
 });
+
+test('permissions reads the ledger and setPrivilege switches reader mode', async () => {
+  const backend = fakeChatBackend({
+    'session.permissions': () => ({session_id: 'chat-1', live: true, privilege_mode: 'writer', entries: [{ts: '2026-11-28T10:00:00Z', tool: 'shell', args: '{"command":"make deploy-prod"}', decision: 'allow_once', risk: 'high', kind: 'blocked_command', reason: 'command blocked'}]}),
+    'session.privilege': params => ({session_id: params.session_id, privilege_mode: params.mode}),
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  const result = await calls.permissions('chat-1');
+  assert.equal(result.available, true);
+  assert.equal(result.live, true);
+  assert.equal(result.privilegeMode, 'writer');
+  assert.deepEqual(result.entries[0], {at: '2026-11-28T10:00:00Z', tool: 'shell', args: '{"command":"make deploy-prod"}', decision: 'allow_once', risk: 'high', kind: 'blocked_command', reason: 'command blocked'});
+  assert.deepEqual(backend.calls.at(-1), ['session.permissions', {session_id: 'chat-1', limit: 200}]);
+  assert.deepEqual(await calls.setPrivilege({sessionID: 'chat-1', mode: 'reader'}), {session_id: 'chat-1', privilege_mode: 'reader'});
+  await assert.rejects(calls.setPrivilege({sessionID: 'chat-1', mode: 'root'}), /reader or writer/);
+  assert.deepEqual(await createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).permissions('chat-1'), {available: false});
+});
