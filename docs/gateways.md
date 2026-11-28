@@ -136,24 +136,73 @@ have the same path. Some API bridge commands, including retry, fork, Git
 snapshots/rollback and history export, explicitly return unsupported; use the
 appropriate API or resend the message.
 
+## DM pairing (unknown senders)
+
+Every chat gateway that can receive direct messages (Telegram, Discord, Slack,
+Signal, Matrix, Mattermost, WhatsApp, email, Teams, Google Chat, LINE, Feishu,
+DingTalk, IRC, iMessage, WeCom, QQ, Twilio) pairs unknown senders by default.
+The first message from a sender who is not approved is not answered and not
+stored; the sender gets a one-time 8-character code instead. Approve it with
+`overkill pairing approve <channel> <code>` or in the desktop app under
+Gateways → Pairing. Only `/help` answers before approval; routing commands
+(`/new`, `/attach`, `/follow`, `/end`) wait, so an unknown member of a group
+chat cannot re-point the owner's session.
+
+| Action | CLI | Desktop (Gateways → Pairing) |
+|---|---|---|
+| list pending, approved and blocked senders | `overkill pairing list [--json]` | the list (Refresh) |
+| approve a code | `overkill pairing approve <channel> <code>` | Approve, or type the code |
+| deny: drop the code, revoke, block | `overkill pairing deny <channel> <sender>` | Deny / Block |
+| revoke an approval (new code next time) | `overkill pairing remove <channel> <sender>` | Remove |
+| lift a block | `overkill pairing unblock <channel> <sender>` | Unblock |
+
+The standalone `overkill slack` command (the older Postgres-backed Slack bot in
+`internal/slack`) does not go through the gateway dispatcher and has no
+pairing; run Slack through `overkill gateway` or the daemon to get it.
+
+Blocked senders are dropped silently (no reply, no new code) even on channels
+where pairing is open. Platform allowlists (`allowed_chats`, `allowed_from`,
+...) still apply first; pairing is an additional per-sender check.
+
+```toml
+[gateways.pairing]
+enabled = true       # default; false answers every sender the adapter admits
+ttl_minutes = 60     # how long a code stays valid
+max_pending = 3      # codes waiting per channel (the oldest is dropped)
+
+[gateways.pairing.channels]
+telegram = "open"    # "pairing" (default for DM gateways) or "open"
+bridge = "pairing"   # the HTTP bridge defaults to open (bearer token, display names)
+```
+
+The desktop Gateways panel writes the per-channel mode from each gateway's
+"Unknown senders must be approved with a pairing code first" checkbox.
+Pairing state lives in `<overkill home>/pairing/`.
+
 ## Vision (image → text)
 
-The gateway dispatcher has an optional image-captioning path. When a vision
-describer is actually wired to that dispatcher, attached images are captioned
-and the caption is prepended to the prompt as
-`[image 1 attached by user — vision model says: <caption>]`.
+Photos people send to a gateway are captioned by a vision model and the
+caption is prepended to the prompt as
+`[image 1 attached by user — vision model says: <caption>]`. Every gateway
+entry point (`overkill gateway`, the daemon, `overkill telegram|discord|
+signal|matrix|mattermost|bridge`, the desktop gateway relay and the API bridge
+of `overkill serve` / the desktop server) wires the same describer.
 
-The standalone Telegram/bridge and API bridge constructors currently do not
-assign this dispatcher dependency. A `[vision]` configuration alone does not
-prove gateway image understanding; an unwired dispatcher adds a placeholder.
-The agent's separate `vision_describe` tool has its own runtime dependency.
+Credentials come from `[vision] api_key`, then `ANTHROPIC_API_KEY`, then an
+`[[providers]]` entry of type `anthropic` with an `api_key` (its `base_url` is
+used too). In the desktop app, Gateways → Photos takes an Anthropic key and an
+optional model. Without credentials the image is not read and the agent is
+told so ("it could not be read: no vision model is configured ..."), so it
+tells the sender it cannot see the image. Only the Anthropic provider is
+supported; another `[vision] provider` value produces the same honest note.
 
 ```toml
 [vision]
-enabled  = true
 provider = "anthropic"
-model    = "claude-sonnet-4-5-20250929"
-# api_key = "sk-ant-..."   # falls back to ANTHROPIC_API_KEY
+model    = "claude-opus-4-5"   # default
+# api_key = "sk-ant-..."       # falls back to ANTHROPIC_API_KEY / an anthropic provider
+timeout_sec = 30               # per caption
+max_concurrent = 4             # simultaneous captions per gateway process
 ```
 
 Bridge sidecars send images as base64:
