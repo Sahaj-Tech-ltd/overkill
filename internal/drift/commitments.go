@@ -89,8 +89,19 @@ var (
 		"when": true, "if": true, "unless": true, "because": true, "for": true, "to": true, "in": true,
 		"on": true, "at": true, "by": true, "after": true, "before": true, "while": true, "so": true,
 		"but": true, "that": true, "which": true, "who": true, "until": true, "since": true, "as": true,
-		"from": true, "into": true, "is": true, "are": true, "was": true, "be": true, "here": true, "there": true,
+		"from": true, "into": true, "is": true, "are": true, "was": true, "were": true, "be": true, "been": true, "has": true, "have": true, "had": true, "here": true, "there": true,
 		"without": true, "instead": true, "except": true, "than": true,
+		// A negation starts the next commitment, never continues this one.
+		"no": true, "not": true, "never": true, "don": true, "do": true, "does": true,
+		"must": true, "should": true, "cannot": true, "can": true, "will": true, "won": true, "avoid": true,
+	}
+	// Words that start a new clause after a comma ("no MySQL, use
+	// Postgres"): verbs of instruction. Grammar, not technology.
+	clauseStart = map[string]bool{
+		"use": true, "using": true, "keep": true, "prefer": true, "run": true, "put": true, "ask": true,
+		"post": true, "make": true, "let": true, "say": true, "check": true, "try": true,
+		"always": true, "only": true, "then": true, "else": true, "otherwise": true, "we": true, "you": true,
+		"it": true, "they": true, "i": true, "this": true, "these": true, "those": true,
 	}
 	// Words that join terms inside one object phrase.
 	phraseJoin = map[string]bool{"and": true, "or": true, "nor": true, "plus": true}
@@ -186,12 +197,20 @@ func clauseCommitments(src Source, cl clause) []Commitment {
 
 	var forbid []string
 	for _, re := range forbidPattern {
-		for _, m := range re.FindAllStringSubmatch(lower, -1) {
-			forbid = append(forbid, phraseTerms(m[1], false)...)
+		// The object group runs to the end of the clause, so a second
+		// trigger inside it ("no Node changes, no SQLite") is found by
+		// matching again from where the first object began.
+		for pos := 0; pos < len(lower); {
+			m := re.FindStringSubmatchIndex(lower[pos:])
+			if m == nil {
+				break
+			}
+			forbid = append(forbid, phraseTerms(lower[pos+m[2]:pos+m[3]], false, true)...)
+			pos += max(m[2], 1)
 		}
 	}
 	if m := forbidSubject.FindStringSubmatch(lower); m != nil {
-		forbid = append(forbid, phraseTerms(lastWords(m[1], 3), false)...)
+		forbid = append(forbid, phraseTerms(lastWords(m[1], 3), false, true)...)
 	}
 	add(CommitForbid, uniqueSorted(forbid))
 
@@ -201,11 +220,11 @@ func clauseCommitments(src Source, cl clause) []Commitment {
 		if locs := exclusiveLink.FindAllStringIndex(subject, -1); len(locs) > 0 {
 			subject = subject[locs[len(locs)-1][1]:]
 		}
-		exclusive = append(exclusive, phraseTerms(lastWords(subject, maxPhraseWords), true)...)
+		exclusive = append(exclusive, phraseTerms(lastWords(subject, maxPhraseWords), true, false)...)
 	}
 	for _, re := range exclusiveHead {
 		if m := re.FindStringSubmatch(lower); m != nil {
-			exclusive = append(exclusive, phraseTerms(m[1], false)...)
+			exclusive = append(exclusive, phraseTerms(m[1], false, false)...)
 		}
 	}
 	add(CommitExclusive, uniqueSorted(exclusive))
@@ -215,24 +234,44 @@ func clauseCommitments(src Source, cl clause) []Commitment {
 // phraseTerms turns an object phrase into terms. It stops at the first word
 // that ends a phrase (unless tail is set: the phrase already ends where the
 // match ended) and drops function words.
-func phraseTerms(phrase string, tail bool) []string {
+//
+// With dropHead, each noun phrase of two or more words loses its last word:
+// in "no PostgreSQL service" or "no GUI windows" the last word is the
+// generic head noun and the words before it say which one, so only those are
+// terms. Noun phrases are separated by "and", "or", "nor", "plus", a comma,
+// "+", "&" or "/" between words; "no MySQL or SQLite" keeps both.
+func phraseTerms(phrase string, tail, dropHead bool) []string {
 	if !tail {
 		phrase = cutAtSentencePunct(phrase)
 	}
-	words := wordPattern.FindAllString(phrase, -1)
-	var terms []string
-	for i, w := range words {
+	locs := wordPattern.FindAllStringIndex(phrase, -1)
+	var terms, segment []string
+	flush := func() {
+		if dropHead && len(segment) > 1 {
+			segment = segment[:len(segment)-1]
+		}
+		terms = append(terms, segment...)
+		segment = nil
+	}
+	for i, loc := range locs {
 		if i >= maxPhraseWords {
 			break
 		}
-		w = strings.TrimRight(w, ".,-")
+		if i > 0 && strings.ContainsAny(phrase[locs[i-1][1]:loc[0]], ",+&/") {
+			flush()
+		}
+		w := strings.TrimRight(phrase[loc[0]:loc[1]], ".,-")
 		if w == "" {
 			continue
 		}
 		if !tail && phraseStop[w] {
 			break
 		}
-		if phraseJoin[w] || stopWords[w] || phraseStop[w] {
+		if phraseJoin[w] {
+			flush()
+			continue
+		}
+		if stopWords[w] || phraseStop[w] {
 			continue
 		}
 		if !strings.ContainsAny(w, "abcdefghijklmnopqrstuvwxyz") {
@@ -240,8 +279,9 @@ func phraseTerms(phrase string, tail bool) []string {
 		}
 		// A hyphenated word ("hard-coded") stays one term, so it only
 		// matches a name spelled the same way.
-		terms = append(terms, w)
+		segment = append(segment, w)
 	}
+	flush()
 	return terms
 }
 
@@ -254,14 +294,17 @@ func cutAtSentencePunct(s string) string {
 		case ';', ':', '!', '?', '(', ')', '[', ']', '"', '\'':
 			return s[:i]
 		case ',':
-			// "MySQL, SQLite or Mongo" lists terms; a comma followed by a
-			// linking word ends the phrase.
+			// "MySQL, SQLite or Mongo" lists terms: the comma continues
+			// the phrase only when a joining word follows later and the
+			// next word does not start a new clause. "No MySQL, use
+			// Postgres" and "no GUI windows, never launch X or Y" end at
+			// the comma.
 			rest := strings.TrimSpace(s[i+1:])
 			first := rest
 			if j := strings.IndexByte(rest, ' '); j >= 0 {
 				first = rest[:j]
 			}
-			if phraseStop[first] || first == "" {
+			if first == "" || phraseStop[first] || clauseStart[first] || !hasJoinWord(rest) {
 				return s[:i]
 			}
 		case '.':
@@ -271,6 +314,16 @@ func cutAtSentencePunct(s string) string {
 		}
 	}
 	return s
+}
+
+// hasJoinWord: the text has "and", "or", "nor" or "plus" as a word.
+func hasJoinWord(s string) bool {
+	for _, w := range strings.Fields(s) {
+		if phraseJoin[strings.Trim(w, ".,;:")] {
+			return true
+		}
+	}
+	return false
 }
 
 func lastWords(s string, n int) string {

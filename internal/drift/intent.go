@@ -126,6 +126,7 @@ func CheckIntent(ctx context.Context, c IntentCheck) (*IntentReport, error) {
 			}
 			snap = newSnapshot(root, inv, now)
 			snap.Alerted = alerted
+			snap.Accepted = c.Rebaseline
 			fresh = true
 			if err := c.Store.save(root, snap); err != nil {
 				return nil, err
@@ -169,9 +170,17 @@ type comparer struct {
 
 func depKey(d Dependency) string { return d.Manifest + ":" + d.Name }
 
+// accepted: the user accepted a baseline (--rebaseline, "Accept current
+// state as baseline"), so it alone decides what is new; uncommitted
+// additions it already holds are no longer reported.
+func (c comparer) accepted() bool { return c.snap != nil && c.snap.Accepted }
+
 // newDep: added since the stored baseline, or not in the HEAD version of
-// its manifest.
+// its manifest (unless an accepted baseline already holds it).
 func (c comparer) newDep(d Dependency) bool {
+	if c.accepted() {
+		return !c.snap.hasDep(depKey(d))
+	}
 	if c.snap != nil && !c.fresh && !c.snap.hasDep(depKey(d)) {
 		return true
 	}
@@ -196,7 +205,10 @@ func (c comparer) forbidden(cm Commitment) []Divergence {
 			}
 		default:
 			for _, d := range c.inv.Deps {
-				if depMatches(term, d.Name) {
+				// An indirect requirement was pulled in by another
+				// dependency, not chosen; the direct one it came with is
+				// what a plan talks about.
+				if !d.Indirect && depMatches(term, d.Name) {
 					ev = append(ev, Evidence{Kind: "dependency", Path: d.Manifest, Line: d.Line, Detail: fmt.Sprintf("dependency %s (%s:%d)", d.Name, d.Manifest, d.Line)})
 				}
 			}
@@ -259,7 +271,7 @@ func (c comparer) outsideStack(commitments []Commitment, words map[string]bool) 
 		}
 		var toks []string
 		for _, t := range depTokens(d.Name) {
-			if len(t) >= minDistinctToken || t == lastElem(d.Name) {
+			if len(t) >= minDistinctToken || t == depIdentity(d.Name) {
 				toks = append(toks, t)
 			}
 		}
@@ -321,6 +333,12 @@ func (c comparer) newExts() []string {
 		}
 	}
 	for ext := range c.inv.Exts {
+		if c.accepted() {
+			if !c.snap.hasExt(ext) {
+				allNew[ext] = true
+			}
+			continue
+		}
 		if c.snap != nil && !c.fresh && !c.snap.hasExt(ext) {
 			allNew[ext] = true
 		}
@@ -414,6 +432,8 @@ type intentSnapshot struct {
 	Deps      []string  `json:"deps"`
 	Exts      []string  `json:"exts"`
 	Alerted   []string  `json:"alerted,omitempty"`
+	// Accepted: taken on request (rebaseline), not by the first check.
+	Accepted bool `json:"accepted,omitempty"`
 }
 
 func newSnapshot(root string, inv *Inventory, now time.Time) *intentSnapshot {

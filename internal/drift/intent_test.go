@@ -313,3 +313,101 @@ func TestManifestParsers(t *testing.T) {
 		t.Fatalf("requirements = %+v", req)
 	}
 }
+
+// Prose found by running the check on real plan documents: each of these
+// produced a false divergence before the grammar and matching fixes.
+func TestExtractCommitmentsRealProse(t *testing.T) {
+	cases := []struct {
+		text string
+		want []string
+	}{
+		// The head noun is generic; the modifier names the thing.
+		{"workflows supply no PostgreSQL service.", []string{"postgresql"}},
+		{"No GUI windows, never launch Electron or a browser.", []string{"gui"}},
+		// A comma followed by an instruction starts a new clause.
+		{"No MySQL, use Postgres.", []string{"mysql"}},
+		// A second trigger inside the first object is its own commitment.
+		{"Studio is Go + Postgres only: no Node Studio server changes, no SQLite.", []string{"node", "server", "sqlite", "studio"}},
+		{"No MySQL, SQLite or Mongo.", []string{"mongo", "mysql", "sqlite"}},
+		{"No live messages were sent during this audit.", []string{"live"}},
+	}
+	for _, c := range cases {
+		var terms []string
+		for _, cm := range commitments(c.text) {
+			if cm.Kind == CommitForbid {
+				terms = append(terms, cm.Terms...)
+			}
+		}
+		if !reflect.DeepEqual(uniqueSorted(terms), c.want) {
+			t.Errorf("%q: forbid terms = %v, want %v", c.text, terms, c.want)
+		}
+	}
+}
+
+func TestDepMatchingSubPackagesAndEnglishWords(t *testing.T) {
+	no := [][2]string{
+		{"config", "github.com/aws/aws-sdk-go-v2/config"},
+		{"acceptance", "github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding"},
+		{"rpc", "google.golang.org/genproto/googleapis/rpc"},
+		{"checkout", "gopkg.in/check.v1"},
+		{"configured", "config"},
+	}
+	for _, c := range no {
+		if depMatches(c[0], c[1]) {
+			t.Errorf("%q should not match %q (tokens %v)", c[0], c[1], depTokens(c[1]))
+		}
+	}
+	yes := [][2]string{{"aws", "github.com/aws/aws-sdk-go-v2/config"}, {"text", "golang.org/x/text"}, {"yaml", "gopkg.in/yaml.v3"}, {"mongo", "mongodb"}, {"node", "@types/node"}}
+	for _, c := range yes {
+		if !depMatches(c[0], c[1]) {
+			t.Errorf("%q should match %q (tokens %v)", c[0], c[1], depTokens(c[1]))
+		}
+	}
+}
+
+func TestForbiddenIgnoresIndirectDependency(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", goMod) // golang.org/x/sys is // indirect
+	r, err := CheckIntent(context.Background(), IntentCheck{Workspace: root, Sources: []Source{{Name: "plan", Text: "No sys."}}, Inventory: InventoryOptions{Git: noGit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Divergences) != 0 {
+		t.Fatalf("indirect dependency reported: %+v", r.Divergences)
+	}
+}
+
+// An accepted baseline silences uncommitted additions it already holds;
+// the automatic first baseline does not.
+func TestAcceptedBaselineSilencesUncommittedAdditions(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	write(t, root, "go.mod", goMod)
+	write(t, root, "main.go", "package main\n")
+	headMod := "module example.com/app\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n"
+	git := fakeGit([]string{"go.mod", "main.go"}, " M go.mod\x00", map[string]string{"go.mod": headMod})
+	store := NewIntentStore(filepath.Join(home, "drift", "intent"))
+	check := IntentCheck{Workspace: root, Store: store, Sources: []Source{{Name: "goal", Text: "Go + Postgres (pgx) only."}}, Inventory: InventoryOptions{Git: git}}
+	for i := 0; i < 2; i++ {
+		r, err := CheckIntent(context.Background(), check)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Divergences) != 1 || r.Divergences[0].Term != "modernc.org/sqlite" {
+			t.Fatalf("check %d: divergences = %+v", i+1, r.Divergences)
+		}
+	}
+	check.Rebaseline = true
+	if r, _ := CheckIntent(context.Background(), check); len(r.Divergences) != 0 {
+		t.Fatalf("rebaseline check: %+v", r.Divergences)
+	}
+	check.Rebaseline = false
+	if r, _ := CheckIntent(context.Background(), check); len(r.Divergences) != 0 {
+		t.Fatalf("after accepting the baseline: %+v", r.Divergences)
+	}
+	// A dependency added after the accepted baseline is reported again.
+	write(t, root, "go.mod", strings.Replace(goMod, "modernc.org/sqlite v1.29.0", "modernc.org/sqlite v1.29.0\n\tgithub.com/redis/go-redis/v9 v9.0.0", 1))
+	r, _ := CheckIntent(context.Background(), check)
+	if len(r.Divergences) != 1 || r.Divergences[0].Term != "github.com/redis/go-redis/v9" {
+		t.Fatalf("after a new dependency: %+v", r.Divergences)
+	}
+}

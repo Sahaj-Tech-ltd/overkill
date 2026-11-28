@@ -350,38 +350,51 @@ func lineOf(lines []string, needle string) int {
 
 var versionElem = regexp.MustCompile(`^v\d+$`)
 
-// depTokens are the words a dependency name answers to. For a module path
-// the host and version elements are dropped and the last element is split
-// on - _ . ; an npm scope counts as a word too. Every token also appears
-// without trailing version digits (sqlite3 -> sqlite).
+// depTokens are the words a dependency name answers to: its identity
+// element (depIdentity) split on - _ . , and an npm scope. Every token also
+// appears without trailing version digits (sqlite3 -> sqlite).
 func depTokens(name string) []string {
-	n := strings.ToLower(name)
-	elems := strings.Split(n, "/")
-	var kept []string
-	for i, e := range elems {
-		if e == "" || versionElem.MatchString(e) {
-			continue
-		}
-		if i == 0 && len(elems) > 1 && strings.Contains(e, ".") {
-			continue // host: github.com, modernc.org
-		}
-		kept = append(kept, e)
-	}
-	if len(kept) == 0 {
+	id := depIdentity(name)
+	if id == "" {
 		return nil
 	}
-	var out []string
-	last := kept[len(kept)-1]
-	out = append(out, last)
-	out = append(out, splitName(last)...)
-	if strings.HasPrefix(kept[0], "@") {
-		out = append(out, strings.TrimPrefix(kept[0], "@"))
+	out := append([]string{id}, splitName(id)...)
+	if first := strings.SplitN(strings.ToLower(name), "/", 2)[0]; strings.HasPrefix(first, "@") && strings.Contains(name, "/") {
+		out = append(out, strings.TrimPrefix(first, "@"))
 	}
 	var all []string
 	for _, t := range out {
 		all = append(all, t, stripDigits(t))
 	}
 	return uniqueSorted(nonEmpty(all))
+}
+
+// depIdentity is the element of a dependency name that says what it is.
+//
+// For a module path that starts with a host (github.com/owner/repo/...,
+// golang.org/x/text, modernc.org/sqlite) it is the repository element: the
+// third element when there are three or more, otherwise the second. Deeper
+// elements are packages inside that repository, so
+// github.com/aws/aws-sdk-go-v2/config answers to aws-sdk-go-v2, not to the
+// English word "config". Version elements (v5) are dropped first. For any
+// other name (npm, crates, PyPI, @scope/pkg) it is the last element.
+func depIdentity(name string) string {
+	var kept []string
+	for _, e := range strings.Split(strings.ToLower(name), "/") {
+		if e != "" && !versionElem.MatchString(e) {
+			kept = append(kept, e)
+		}
+	}
+	switch {
+	case len(kept) == 0:
+		return ""
+	case len(kept) > 1 && strings.Contains(kept[0], ".") && !strings.HasPrefix(kept[0], "@"):
+		if len(kept) >= 3 {
+			return kept[2]
+		}
+		return kept[1]
+	}
+	return kept[len(kept)-1]
 }
 
 // splitName splits a name into its - _ . pieces.
@@ -404,9 +417,15 @@ func nonEmpty(in []string) []string {
 }
 
 // minPrefixMatch is the shortest word that may match a longer one by prefix
-// (sqlite / sqlite3, postgres / postgresql). Shorter words must be equal,
+// (postgres / postgresql, mongo / mongodb). Shorter words must be equal,
 // so "go" never matches "gorm" and "test" never matches "tests".
 const minPrefixMatch = 5
+
+// maxPrefixExtra is how many letters the longer word may add. A name's
+// suffix is short ("ql", "db", "js"); a longer one makes another English
+// word ("accept" / "acceptance", "config" / "configured", "proto" /
+// "protocol"), which is not the same thing.
+const maxPrefixExtra = 2
 
 // minDistinctToken is the shortest dependency token that counts on its
 // own; shorter pieces ("go" in go-sqlite3) only count as the whole name.
@@ -426,7 +445,7 @@ func matchWord(term, word string) bool {
 	if len(short) > len(long) {
 		short, long = long, short
 	}
-	return len(short) >= minPrefixMatch && strings.HasPrefix(long, short)
+	return len(short) >= minPrefixMatch && len(long)-len(short) <= maxPrefixExtra && strings.HasPrefix(long, short)
 }
 
 // depMatches reports whether term names the dependency.
@@ -435,7 +454,7 @@ func depMatches(term string, dep string) bool {
 	if len(toks) == 0 {
 		return false
 	}
-	whole := lastElem(dep)
+	whole := depIdentity(dep)
 	for _, t := range toks {
 		if len(t) < minDistinctToken && t != whole {
 			continue
@@ -445,16 +464,6 @@ func depMatches(term string, dep string) bool {
 		}
 	}
 	return false
-}
-
-func lastElem(dep string) string {
-	toks := strings.Split(strings.ToLower(dep), "/")
-	for i := len(toks) - 1; i >= 0; i-- {
-		if toks[i] != "" && !versionElem.MatchString(toks[i]) {
-			return toks[i]
-		}
-	}
-	return ""
 }
 
 // fileWords are the words a file answers to: its extension and the pieces
