@@ -3,6 +3,10 @@ package automation
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,5 +100,50 @@ func TestAutoCommitterStagesFromConfigMapAndTimeout(t *testing.T) {
 	}
 	if ok, _ := c.Commit(context.Background(), StageBuildGreen, "x"); ok {
 		t.Fatal("disabled stage committed")
+	}
+}
+
+// The default runner makes a real commit on the current branch for an
+// enabled stage, and reports (false, nil) when there is nothing to commit.
+func TestDefaultCommitRunnerCommitsWithRealGit(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("config", "user.email", "t@example.com")
+	git("config", "user.name", "T")
+	git("config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := NewAutoCommitter(dir, nil, map[string]bool{StageBuildGreen: true})
+	committed, err := c.Commit(context.Background(), StageBuildGreen, "build ok")
+	if err != nil || !committed {
+		t.Fatalf("enabled stage: committed=%v err=%v", committed, err)
+	}
+	if subject := git("log", "-1", "--format=%s"); subject != "autocommit(build-green): build ok" {
+		t.Fatalf("commit subject = %q", subject)
+	}
+	committed, err = c.Commit(context.Background(), StageBuildGreen, "again")
+	if err != nil || committed {
+		t.Fatalf("nothing to commit: committed=%v err=%v", committed, err)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "1" {
+		t.Fatalf("commits = %s, want 1", n)
+	}
+	// A disabled stage never commits.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if committed, err := c.Commit(context.Background(), StageTestPass, "x"); err != nil || committed {
+		t.Fatalf("disabled stage: committed=%v err=%v", committed, err)
 	}
 }

@@ -11,6 +11,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -39,12 +40,21 @@ func DefaultCommitRunner(ctx context.Context, dir, msg string) (bool, error) {
 	if out, err := add.CombinedOutput(); err != nil {
 		return false, fmt.Errorf("git add: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	commit := exec.CommandContext(ctx, "git", "commit", "-m", msg, "--allow-empty=false")
+	// Nothing staged means nothing to commit: success without a commit. This
+	// does not depend on git's (localised) "nothing to commit" message.
+	staged := exec.CommandContext(ctx, "git", "diff", "--cached", "--quiet")
+	staged.Dir = dir
+	if err := staged.Run(); err == nil {
+		return false, nil
+	} else if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return false, fmt.Errorf("git diff --cached: %w", err)
+	}
+	// git commit refuses empty commits by default. (It has no
+	// --allow-empty=false form: that is a usage error, exit 129.)
+	commit := exec.CommandContext(ctx, "git", "commit", "-m", msg)
 	commit.Dir = dir
 	out, err := commit.CombinedOutput()
 	if err != nil {
-		// git commit returns 1 with "nothing to commit" — distinguish that
-		// from a real failure.
 		if strings.Contains(string(out), "nothing to commit") {
 			return false, nil
 		}
