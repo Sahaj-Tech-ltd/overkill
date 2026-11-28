@@ -292,6 +292,10 @@ func (g *Gate) pushVerdict(args []string) Verdict {
 			return Verdict{Risky: true, Category: "push", Detail: "git push --delete"}
 		case arg == "-o" || arg == "--push-option" || arg == "--repo" || arg == "--receive-pack" || arg == "--exec":
 			i++ // the next token is this flag's value, not a refspec
+		case len(arg) > 2 && arg[0] == '-' && arg[1] != '-' && strings.ContainsRune(arg[1:], 'f'):
+			return Verdict{Risky: true, Category: "force push", Detail: "git push " + arg + " (force)"}
+		case len(arg) > 2 && arg[0] == '-' && arg[1] != '-' && strings.ContainsRune(arg[1:], 'd'):
+			return Verdict{Risky: true, Category: "push", Detail: "git push " + arg + " (delete)"}
 		case strings.HasPrefix(arg, "-"):
 		default:
 			refs = append(refs, arg)
@@ -299,6 +303,9 @@ func (g *Gate) pushVerdict(args []string) Verdict {
 	}
 	if len(refs) > 1 {
 		for _, ref := range refs[1:] {
+			if strings.HasPrefix(ref, ":") && len(ref) > 1 {
+				return Verdict{Risky: true, Category: "push", Detail: fmt.Sprintf("git push %s (deletes a remote branch)", ref)}
+			}
 			if strings.HasPrefix(ref, "+") {
 				return Verdict{Risky: true, Category: "force push", Detail: fmt.Sprintf("git push %s (forced refspec)", ref)}
 			}
@@ -424,7 +431,8 @@ func splitCommands(cmd string) []string {
 func gitPushArgs(seg string) ([]string, bool) {
 	fields := strings.Fields(seg)
 	for i, f := range fields {
-		base := strings.ToLower(path.Base(strings.ReplaceAll(f, "\\", "/")))
+		// Quotes stay on the token in sh -c "git push ..." wrappers.
+		base := strings.ToLower(path.Base(strings.ReplaceAll(strings.Trim(f, `"'`), "\\", "/")))
 		if base != "git" && base != "git.exe" {
 			continue
 		}
@@ -438,7 +446,7 @@ func gitPushArgs(seg string) ([]string, bool) {
 			if strings.HasPrefix(fields[j], "-") {
 				continue
 			}
-			if fields[j] == "push" {
+			if strings.Trim(fields[j], `"'`) == "push" {
 				return unquote(fields[j+1:]), true
 			}
 			return nil, false
