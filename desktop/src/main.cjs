@@ -444,6 +444,8 @@ else {
     const sendRemote = () => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'remote', state: remote.state()}); };
     remote.on('paired', sendRemote);
     remote.on('push-error', error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Push notification failed: ${error?.message || error}`}); });
+    // remote.json (pairing token, devices, push settings) failed to save.
+    remote.on('error-log', error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Phone remote settings were not saved: ${error?.message || error}`}); });
     const remoteCalls = {
       state: () => remote.state(),
       start: input => remote.start({host: input?.lan ? '0.0.0.0' : '127.0.0.1'}).then(r => { sendRemote(); return r; }),
