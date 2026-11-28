@@ -365,7 +365,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 			if loadErr != nil || baseline == nil {
 				return ctx, nil
 			}
-			findings := baseline.Compare(sample, drift.CompareOptions{Threshold: 2.0})
+			findings := baseline.Compare(sample, driftCompareOptions())
 			if len(findings) > 0 {
 				log.Printf("drift: %s", drift.FormatFindings(findings))
 			}
@@ -888,7 +888,7 @@ func finalizeSession(a *agent.Agent, providerName, modelName string) {
 		store := drift.NewStore(filepath.Join(homeDir, "drift", "baseline.json"))
 		baseline, _ := store.Load()
 		if baseline != nil {
-			findings := baseline.Compare(sample, drift.CompareOptions{Threshold: 2.0})
+			findings := baseline.Compare(sample, driftCompareOptions())
 			if len(findings) > 0 {
 				log.Printf("drift: %s", drift.FormatFindings(findings))
 			}
@@ -896,6 +896,15 @@ func finalizeSession(a *agent.Agent, providerName, modelName string) {
 			_ = store.Save(baseline)
 		}
 	}()
+}
+
+// driftCompareOptions are the behaviour-drift thresholds from [drift].
+func driftCompareOptions() drift.CompareOptions {
+	dc := config.DefaultDriftConfig()
+	if cfg != nil {
+		dc = cfg.Drift
+	}
+	return drift.CompareOptions{Threshold: dc.Threshold(), MinSessions: dc.MinSessions()}
 }
 
 // runShellCommand executes a shell command directly and prints output.

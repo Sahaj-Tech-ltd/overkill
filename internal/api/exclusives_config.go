@@ -26,6 +26,7 @@ import (
 //	loop_detection.enabled   bool; sessions created afterwards
 //	security.sandbox_enabled bool; checked against Docker in handleConfigUpdate;
 //	                         sessions created afterwards
+//	drift.intent_enabled     bool; live, running sessions included
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -39,6 +40,7 @@ type exclusivesConfigPatch struct {
 	strategy  *string
 	deploy    *bool
 	loops     *bool
+	intent    *bool
 	flags     map[string]bool
 	engines   map[string]bool // context-engine switches, "section.key" → value
 }
@@ -100,6 +102,10 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	if p.loops != nil {
 		s.cfg.LoopDetection.Enabled = *p.loops
+	}
+	if p.intent != nil {
+		s.cfg.Drift.IntentEnabled = *p.intent
+		s.funRT().intent.setEnabled(*p.intent)
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {
@@ -246,6 +252,17 @@ func (s *Server) validateExclusivesConfigPatch(patch map[string]interface{}) (ex
 				return invalid("%s.enabled must be a boolean, got %v", sw.section, v)
 			}
 			*sw.target = &b
+		}
+	}
+	if m, ok, err := section("drift"); err != nil {
+		return exclusivesConfigPatch{}, err
+	} else if ok {
+		if v, exists := m["intent_enabled"]; exists {
+			b, isBool := v.(bool)
+			if !isBool {
+				return invalid("drift.intent_enabled must be a boolean, got %v", v)
+			}
+			out.intent = &b
 		}
 	}
 

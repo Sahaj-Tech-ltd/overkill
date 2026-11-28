@@ -1,4 +1,12 @@
-// Package drift — behavioral drift detection (§8.3 Wave 4).
+// Package drift has two detectors.
+//
+// Intent drift (commitments.go, inventory.go, intent.go) compares what the
+// plan says with what the repository contains: "plan says Postgres,
+// someone dropped a SQLite file". It is what the exclusives page calls the
+// DriftDetector.
+//
+// Behavioural drift (this file, §8.3 Wave 4) watches how the agent works,
+// not what it builds:
 //
 // Track per-session metrics, maintain a running per-user baseline
 // (mean + variance via Welford's online algorithm), and flag when
@@ -154,11 +162,12 @@ type Finding struct {
 // CompareOptions tunes Compare.
 type CompareOptions struct {
 	// Threshold is the |z-score| above which we flag drift.
-	// Default 2.0 — caught at the ~5% tail.
+	// Default 2.0 — caught at the ~5% tail. Callers pass
+	// [drift] behaviour_threshold.
 	Threshold float64
 	// MinSessions is the minimum baseline session count before we
 	// trust the variance estimate. Below this we skip flagging.
-	// Default 5.
+	// Default 5. Callers pass [drift] behaviour_min_sessions.
 	MinSessions int64
 }
 

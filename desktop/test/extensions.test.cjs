@@ -53,6 +53,9 @@ test('loads the example extension: commands, slash command, panel, sandboxed pro
   assert.equal(ext.source, 'user');
   assert.deepEqual(ext.permissions, ['sessions.read', 'notify', 'storage']);
   assert.equal(ext.sandboxed, process.allowedNodeEnvironmentFlags.has('--permission'));
+  const st = host.status();
+  assert.equal(st.sandbox, process.allowedNodeEnvironmentFlags.has('--permission'));
+  assert.match(st.sandboxRuntime, /^(Electron \S+ \()?Node \d+/, 'status names the runtime for the sandbox notice');
   await waitFor(() => view(host, 'standup').commands.find(c => c.id === 'standup.turns').kind === 'handler', 60000, 'handler registration');
   assert.deepEqual(host.slashCommands(), [{name: 'standup', description: 'Standup summary of this session, optionally focused on a topic', extension: 'standup'}]);
   assert.deepEqual(host.panels(), [{extension: 'standup', id: 'sessions', title: 'Sessions', url: 'overkill-ext://standup/panel/index.html'}]);
@@ -387,4 +390,13 @@ test('dispose stops every extension process', async t => {
   await exited;
   assert.equal(host.extensions.get('standup').child, null);
   await assert.rejects(host.load(), /disposed/);
+});
+
+test('a runtime without the permission model reports the sandbox as not active', async t => {
+  const {make} = setup(t, {example: false});
+  const host = make({sandbox: false});
+  await host.load();
+  const st = host.status();
+  assert.equal(st.sandbox, false);
+  assert.ok(st.sandboxRuntime.includes(process.versions.node));
 });

@@ -129,7 +129,8 @@ func (o *OrdersFile) All() []StandingOrder {
 	return out
 }
 
-// Active returns enabled orders. Used by the agent's prompt builder.
+// Active returns enabled orders. Read by the standing_order_list tool; no
+// prompt builder calls it (see PromptSnippet).
 func (o *OrdersFile) Active() []StandingOrder {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -211,7 +212,8 @@ func (o *OrdersFile) SetEnabled(id string, enabled bool) error {
 }
 
 // PromptSnippet returns a system-prompt fragment containing all active orders.
-// Empty when nothing is active.
+// Empty when nothing is active. It has no caller yet, so orders are not
+// injected into the agent's prompt.
 func (o *OrdersFile) PromptSnippet() string {
 	active := o.Active()
 	if len(active) == 0 {

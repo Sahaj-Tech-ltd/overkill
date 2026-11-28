@@ -351,7 +351,7 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
         const stored = await saveExclusive(key, value);
         try { await backend.call('config.update', {patch: nestedPatch(key, stored?.value ?? value)}); applied = true; } catch {}
       }
-      const applies = applied && key === 'personality.level' ? 'now' : applied && NEW_CHAT_SWITCHES.has(key) ? 'new chats' : 'reconnect';
+      const applies = applied && (key === 'personality.level' || key === 'drift.intent_enabled') ? 'now' : applied && NEW_CHAT_SWITCHES.has(key) ? 'new chats' : 'reconnect';
       return {saved: true, live: applies === 'now', applies, key, value};
     },
   };

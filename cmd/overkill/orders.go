@@ -2,6 +2,8 @@
 // orders (master plan §7.1). Stored at <home>/standing-orders.jsonl; every
 // runtime injects the enabled ones into the system prompt
 // (standing_orders.inject, context_engines.go).
+// The intent-drift check (`overkill drift check`) reads the enabled ones as
+// plan commitments.
 package main
 
 import (

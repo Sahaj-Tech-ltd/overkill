@@ -152,8 +152,23 @@ function normalizeProcedure(p) {
     waiting: steps.some(s => (s.requires_approval === true || s.requiresApproval === true) && /pending|waiting|awaiting/i.test(String(s.status ?? ''))) || /awaiting|waiting/i.test(String(p.status ?? '')),
     error: String(p.persistence_error ?? p.error ?? '')};
 }
-function normalizeAlert(a) {
-  return {id: String(a.id ?? a.ID ?? ''), type: String(a.type ?? a.Type ?? 'alert'), message: String(a.message ?? a.Message ?? ''), session: String(a.session_id ?? a.sessionId ?? ''), at: String(a.timestamp ?? a.at ?? ''), acknowledged: (a.acknowledged ?? a.Acknowledged) === true, source: String(a.source ?? '')};
+function normalizeAlert(a, home = 'team') {
+  return {id: String(a.id ?? a.ID ?? ''), type: String(a.type ?? a.Type ?? 'alert'), message: String(a.message ?? a.Message ?? ''), session: String(a.session_id ?? a.sessionId ?? ''), at: String(a.timestamp ?? a.at ?? ''), acknowledged: (a.acknowledged ?? a.Acknowledged) === true, source: String(a.source ?? ''), home: home === 'chat' ? 'chat' : 'team'};
+}
+
+// `overkill drift check --json` → plain strings and numbers only.
+function normalizeDriftReport(raw) {
+  const r = raw?.report && typeof raw.report === 'object' ? raw.report : {};
+  const str = v => String(v ?? '');
+  const list = v => (Array.isArray(v) ? v : []);
+  return {
+    workspace: str(r.workspace), note: str(r.note), baselineAt: str(r.baseline_at), files: Number(r.files) || 0, deps: Number(r.deps) || 0, git: r.git === true, truncated: r.truncated === true,
+    alerted: Number(raw?.alerted) || 0,
+    sources: list(r.sources).map(s => ({name: str(s?.name), path: str(s?.path)})),
+    commitments: list(r.commitments).map(c => ({kind: str(c?.kind), source: str(c?.source), line: Number(c?.line) || 0, text: str(c?.text), terms: list(c?.terms).map(str)})),
+    divergences: list(r.divergences).map(d => ({rule: str(d?.rule), term: str(d?.term), message: str(d?.message), fresh: d?.new === true,
+      evidence: list(d?.evidence).map(e => ({kind: str(e?.kind), path: str(e?.path), line: Number(e?.line) || 0, detail: str(e?.detail)}))})),
+  };
 }
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -319,26 +334,37 @@ function createTeamExtras(deps) {
       try { return normalizeProcedure(lastJSON(r.stdout)); } catch { return {text: r.stdout.trim()}; }
     },
     // ------------------------------------------------------------ alerts --
-    // The CLI's default home plus the chat backend's home: the chat agents'
-    // safety walls (loop detector, deploy-hours wall) write their alerts
-    // there. Each alert remembers its home so Acknowledge reaches the right file.
+    // The daemon writes alerts to the CLI home; the chat backend writes its
+    // own (per-turn plan drift, Check plan drift) to the chat home. Both are
+    // listed, each tagged with its home so Acknowledge reaches the right store.
     alerts: async input => {
       const args = ['alerts', 'list', '--json'];
       if (input?.all === true) args.splice(2, 0, '--all');
-      const r = await cli(args, {timeoutMs: 30000});
+      // An alert both homes report (same id) is listed once, from the CLI home.
       const seen = new Set();
-      const tag = (list, home) => list.map(normalizeAlert).filter(a => !seen.has(a.id) && seen.add(a.id)).map(a => ({...a, home}));
-      const out = tag(listOf(lastJSON(r.stdout), ['alerts', 'items']), '');
-      if (chatHome) {
-        try { out.push(...tag(listOf(lastJSON((await cli(args, {env: homeEnv('chat'), timeoutMs: 30000})).stdout), ['alerts', 'items']), 'chat')); } catch {}
+      const listed = async (home, env) => listOf(lastJSON((await cli(args, {timeoutMs: 30000, ...(env ? {env} : {})})).stdout), ['alerts', 'items']).map(a => normalizeAlert(a, home)).filter(a => !seen.has(a.id) && seen.add(a.id));
+      const out = await listed('team');
+      if (chatHome && chatHome !== teamHome) {
+        // A chat home without alerts yet, or an unreadable one, adds nothing.
+        try { out.push(...await listed('chat', homeEnv('chat'))); } catch {}
       }
       return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     },
     alertAck: async value => {
-      const options = {timeoutMs: 30000};
-      if (value?.home === 'chat') options.env = homeEnv('chat');
-      await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], options);
+      const home = value?.home === 'chat' ? 'chat' : 'team';
+      await cli(['alerts', 'ack', id(value?.id ?? value, 'alert'), '--json'], {timeoutMs: 30000, ...(home === 'chat' ? {env: homeEnv('chat')} : {})});
       return {acknowledged: true};
+    },
+    // Plan-versus-codebase drift (`overkill drift check`) for the open
+    // workspace, in the chat backend's home: the same standing orders, config,
+    // baseline and alerted set as the per-turn check, so a divergence is
+    // alerted once whichever finds it. New divergences become intent_drift
+    // alerts there, which alerts() lists.
+    driftCheck: async input => {
+      const args = ['drift', 'check', '--workspace', needWorkspace(), '--alert', '--json'];
+      if (input?.rebaseline === true) args.push('--rebaseline');
+      const r = await cli(args, {timeoutMs: 180000, env: homeEnv('chat')});
+      return normalizeDriftReport(lastJSON(r.stdout));
     },
     // --------------------------------------------------------- worktrees --
     worktrees: async () => {
@@ -413,4 +439,4 @@ function createTeamExtras(deps) {
   return {calls, acp};
 }
 
-module.exports = {createTeamExtras, runCli, failure, readFeatures, writeFeature, readAutoMemory, memoryHash, workspaceVariants, parseRoutineText, parseWorktreeText, normalizeRoutine, normalizeWorktree, normalizeProcedure, normalizeAlert, AcpServer};
+module.exports = {createTeamExtras, runCli, failure, readFeatures, writeFeature, readAutoMemory, memoryHash, workspaceVariants, parseRoutineText, parseWorktreeText, normalizeRoutine, normalizeWorktree, normalizeProcedure, normalizeAlert, normalizeDriftReport, AcpServer};

@@ -22,6 +22,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const {EventEmitter} = require('node:events');
+const {rows: qrRows} = require('./qr.cjs');
 
 const MAX_BODY = 12 * 1024 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
@@ -280,6 +281,9 @@ class RemoteControl extends EventEmitter {
   }
   revokeDevice(id) { const n = this.devices.length; this.devices = this.devices.filter(d => d.id !== id); this.persist(); return {revoked: n !== this.devices.length}; }
   pairingUrls() { return this.addressList().map(a => ({...a, url: `http://${a.address}:${this.port}/#t=${this.token}`})); }
+  // The pairing links with a QR code of each (rows of "1" dark / "0" light,
+  // null when a link is too long for one), for the Phone & push panel.
+  pairingLinks() { return this.pairingUrls().map(l => ({...l, qr: qrRows(l.url)})); }
   addressList() { return this.server ? addresses(this.host) : []; }
   publicUrl() { const a = this.addressList()[0]; return a ? `http://${a.address}:${this.port}/` : ''; }
   limited(ip) {

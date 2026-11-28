@@ -1,6 +1,8 @@
 # Plugins
 
-Plugins extend Overkill with custom tools, slash commands, and lifecycle hooks. They run as subprocesses communicating over JSON-RPC 2.0 on stdio.
+Plugins are meant to extend Overkill with custom tools, slash commands, and lifecycle hooks. They run as subprocesses communicating over JSON-RPC 2.0 on stdio.
+
+> **Status.** `overkill plugin install`, `list`, `remove` and `doctor` work (`doctor` starts the plugin and checks its handshake). Plugins are **not yet loaded into agent sessions**: no session builds the plugin manager (`internal/plugin/manager.go`), so a plugin's tools, slash commands and hooks do not reach the agent. The desktop extensions inventory lists discovered plugins.
 
 ## Quick example
 

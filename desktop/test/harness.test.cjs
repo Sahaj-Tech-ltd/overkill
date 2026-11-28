@@ -51,8 +51,9 @@ test('Memo asks for a phrase at turn start, on each new tool and on rotation, an
   memo.stop();
 });
 
-test('exclusives grouping, switches and the 32-row fallback catalog', () => {
-  assert.equal(core.EXCLUSIVES_CATALOG.length, 35);
+test('exclusives grouping, switches and the 36-row fallback catalog', () => {
+  assert.equal(core.EXCLUSIVES_CATALOG.length, 36);
+  assert.ok(core.EXCLUSIVES_CATALOG.some(item => item.name === 'DriftDetector: plan vs codebase'));
   assert.equal(new Set(core.EXCLUSIVES_CATALOG.map(item => item.section)).size, 9);
   const items = [
     {id: 'a', section: 'Soul', name: 'Memo', state: 'on'},
@@ -191,10 +192,10 @@ test('Exclusives page: live rows with switches, saved notes, and a fallback on a
   const filters = document.byId.get('exclusives-filters').children;
   filters.find(button => button.textContent.startsWith('Not wired')).click();
   assert.deepEqual(list.all(node => node.className === 'ex-name').map(node => node.textContent), ['Emergency stop']);
-  // An older backend: the 35 catalogue rows, state unknown, no switches.
+  // An older backend: the 36 catalogue rows, state unknown, no switches.
   available = false;
   await harness.refreshExclusives();
-  assert.equal(document.byId.get('exclusives-heading').textContent, '35 things nobody else has.');
+  assert.equal(document.byId.get('exclusives-heading').textContent, '36 things nobody else has.');
   assert.match(document.byId.get('exclusives-status').textContent, /needs a newer backend/i);
   assert.equal(list.all(node => node.tagName === 'input').length, 0);
   harness.show('chat');

@@ -55,8 +55,10 @@ type exclusiveDef struct {
 	check exclusiveCheck
 }
 
-// exclusiveCatalogue lists the rows of the exclusives page in page order,
-// then the Session Tools switches.
+// exclusiveCatalogue lists the rows of the exclusives page in page order
+// (the drift row split into the plan-versus-codebase detector the page
+// describes and the behaviour baseline that also exists), then the Session
+// Tools switches.
 var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "personality.memo", Section: sectionPersonality, Name: "Memo thinking indicator", How: "memo.phrase {action} or {input} returns {phrase, category}"}, checkMemo},
 	{Exclusive{ID: "personality.cooking", Section: sectionPersonality, Name: "Cooking mode", ConfigKey: "personality.level", How: `say "let him cook" or "yes chef" in chat`}, checkPersonalityGated("the next reply opens with a kitchen-brigade line when the user says \"let him cook\", \"yes chef\", \"cook it\" and similar; counts toward personality.status cooking")},
@@ -94,7 +96,8 @@ var exclusiveCatalogue = []exclusiveDef{
 
 	{Exclusive{ID: "diagnostics.escalator", Section: sectionDiagnostics, Name: "Diagnostic escalator: 10-tier error ladder", How: "diagnostic_suggestion events; agent tools diagnose_next_tier and failhypo_search"}, checkEscalator},
 	{Exclusive{ID: "diagnostics.credit", Section: sectionDiagnostics, Name: "Credit/correlation analysis"}, checkCredit},
-	{Exclusive{ID: "diagnostics.drift", Section: sectionDiagnostics, Name: "DriftDetector"}, checkDrift},
+	{Exclusive{ID: "diagnostics.drift", Section: sectionDiagnostics, Name: "DriftDetector: plan vs codebase", ConfigKey: "drift.intent_enabled", How: "after each turn, or `overkill drift check`; divergences go to Alerts"}, checkIntentDrift},
+	{Exclusive{ID: "diagnostics.behaviour_drift", Section: sectionDiagnostics, Name: "Behaviour drift baseline (tool calls, errors, session length)", How: "[drift] behaviour_threshold, behaviour_min_sessions"}, checkBehaviourDrift},
 
 	{Exclusive{ID: "speculative.engine", Section: sectionSpeculative, Name: "Speculative execution engine", ConfigKey: "features.speculation", How: `features.set {"name":"speculation","enabled":true}`}, checkSpeculation},
 	{Exclusive{ID: "speculative.segments", Section: sectionSpeculative, Name: "segment_* codebase segmentation tools", How: "agent tools segment_create, segment_list, segment_rank, segment_load, segment_delete"}, checkTool("segment_create", "segment_* tools are registered for each session (store: <home>/segments/<session>)")},
@@ -464,9 +467,7 @@ func checkCredit(s *Server, e *Exclusive) {
 	setState(e, exclusiveOn, "each completed turn folds its actions (tool calls, errors, recoveries) and outcome into the in-memory credit analyzer. It is not persisted and no RPC exposes the lift report yet")
 }
 
-const driftMismatch = "It measures behavioural drift (tool calls per turn, error rate, session length against a z-score baseline), not plan-versus-codebase drift as the page describes"
-
-func checkDrift(s *Server, e *Exclusive) {
+func checkBehaviourDrift(s *Server, e *Exclusive) {
 	rt := s.funRTIfReady()
 	home, checks, last := "", 0, ""
 	if rt != nil {
@@ -475,14 +476,61 @@ func checkDrift(s *Server, e *Exclusive) {
 		rt.mu.Unlock()
 	}
 	if home == "" {
-		setState(e, exclusiveUnwired, "the per-turn drift check needs the Overkill home, which the host did not report. "+driftMismatch)
+		setState(e, exclusiveUnwired, "the per-turn behaviour check needs the Overkill home, which the host did not report")
 		return
 	}
-	reason := fmt.Sprintf("after each turn the session's metrics are compared with drift/baseline.json and folded in (%d checks so far)", checks)
+	dc := config.DefaultDriftConfig()
+	if s.cfg != nil {
+		dc = s.cfg.Drift
+	}
+	reason := fmt.Sprintf("after each turn the session's tool calls per turn, error count and length are compared with drift/baseline.json (flagged at |z| >= %.1f once %d sessions are in) and folded in; %d checks so far. It watches how the agent behaves, not what it builds", dc.Threshold(), dc.MinSessions(), checks)
 	if last != "" {
 		reason += "; last finding: " + last
 	}
-	setState(e, exclusiveOn, reason+". "+driftMismatch)
+	setState(e, exclusiveOn, reason)
+}
+
+func checkIntentDrift(s *Server, e *Exclusive) {
+	rt := s.funRTIfReady()
+	home := ""
+	if rt != nil {
+		rt.mu.Lock()
+		home = rt.home
+		rt.mu.Unlock()
+	}
+	if s.cfg != nil && !s.cfg.Drift.IntentEnabled {
+		setState(e, exclusiveOff, "drift.intent_enabled is off, so no check runs after turns; `overkill drift check` still runs one on demand")
+		return
+	}
+	reason := "after each turn the session's goal, plan, enabled standing orders and the workspace's AGENTS.md / CLAUDE.md are read for technology and structure commitments (\"no SQLite\", \"Go + Postgres only\", \"don't edit website/\") and compared with the repository's manifests, file types and new or changed files"
+	if home == "" {
+		reason += ". Without the Overkill home there is no baseline and divergences are not written to Alerts"
+	} else {
+		reason += "; new divergences are written to Alerts with their evidence"
+	}
+	if rt == nil {
+		setState(e, exclusiveOn, reason+". No session has finished a turn yet")
+		return
+	}
+	checks, last, lastErr, alerted := rt.intent.snapshot()
+	reason += fmt.Sprintf(". %d checks so far, %d alerts", checks, alerted)
+	switch {
+	case lastErr != "":
+		reason += "; the last check failed: " + lastErr
+	case last != nil:
+		reason += fmt.Sprintf("; last check of %s: %d commitments, %d divergences", last.Workspace, len(last.Commitments), len(last.Divergences))
+		if last.Note != "" {
+			reason += " (" + last.Note + ")"
+		}
+		for i, d := range last.Divergences {
+			if i == 3 {
+				reason += fmt.Sprintf("; and %d more", len(last.Divergences)-3)
+				break
+			}
+			reason += "; " + d.Message
+		}
+	}
+	setState(e, exclusiveOn, reason)
 }
 
 func checkFeatureFlags(s *Server, e *Exclusive) {

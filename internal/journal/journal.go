@@ -57,6 +57,10 @@ const (
 	// AlertDeployHours fires when the deploy-hours wall asks about or
 	// blocks a risky action during a risky window (deploy_hours).
 	AlertDeployHours AlertType = "deploy_hours"
+	// AlertIntentDrift fires when the intent-drift check (internal/drift)
+	// finds the repository diverging from the plan, goal, standing orders
+	// or AGENTS.md commitments. The message carries the evidence.
+	AlertIntentDrift AlertType = "intent_drift"
 )
 
 type Alert struct {

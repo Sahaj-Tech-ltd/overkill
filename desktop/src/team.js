@@ -2043,11 +2043,18 @@
     const st = await deskExtApi.status();
     const pol = await window.overkill.policy().catch(() => null);
     $('team-extensions-policy').hidden = !pol?.active; $('team-extensions-policy').textContent = pol?.active ? `Machine policy: ${pol.restrictions.join(' · ')}` : '';
+    // Node's --permission sandbox only exists where the runtime supports it;
+    // say plainly when main.js runs without it.
+    const sandboxNote = $('team-extensions-sandbox');
+    sandboxNote.dataset.active = String(!!st.sandbox);
+    sandboxNote.textContent = st.sandbox
+      ? `Sandbox active: main.js runs under Node's permission model (${st.sandboxRuntime || 'this runtime'}). It can read only its own folder and cannot start programs, native addons or workers; it can still use the network.`
+      : `Sandbox not active: ${st.sandboxRuntime || 'this runtime'} does not support Node's permission model, so main.js runs with your account's file, program and network access. Only the per-call permission checks apply. Turn on only extensions you trust.`;
     $('team-extensions-trust').textContent = st.workspaceTrusted ? "Stop trusting this workspace's extensions" : "Trust this workspace's extensions";
     $('team-extensions-trust').disabled = !st.workspace;
-    $('team-extensions-list').replaceChildren(...(st.extensions.length ? st.extensions.map(x => pluginRow({name: x.name, version: x.version, marketplace: x.source, scope: x.status, description: [x.description, x.errors.join(' '), x.permissions.length ? `Permissions: ${x.permissions.join(', ')}` : 'No permissions', x.hasMain && !x.sandboxed && x.status === 'running' ? 'not sandboxed' : ''].filter(Boolean).join(' · ')}, [
+    $('team-extensions-list').replaceChildren(...(st.extensions.length ? st.extensions.map(x => pluginRow({name: x.name, version: x.version, marketplace: x.source, scope: x.status, description: [x.description, x.errors.join(' '), x.permissions.length ? `Permissions: ${x.permissions.join(', ')}` : 'No permissions', x.hasMain && (x.status === 'running' ? !x.sandboxed : !st.sandbox) ? 'main.js runs without the permission sandbox' : ''].filter(Boolean).join(' · ')}, [
       x.errors.length ? '' : btn(x.enabled ? 'Turn off' : 'Turn on', () => deskExtAct(async () => {
-        if (!x.enabled && !window.confirm(`Turn on ${x.name}? It asks for: ${x.permissions.join(', ') || 'no permissions'}.`)) return;
+        if (!x.enabled && !window.confirm(`Turn on ${x.name}? It asks for: ${x.permissions.join(', ') || 'no permissions'}.${x.hasMain && !st.sandbox ? ' The permission sandbox is not active here, so its main.js runs with your full file and network access.' : ''}`)) return;
         await (x.enabled ? deskExtApi.disable(x.name) : deskExtApi.enable(x.name));
       })),
     ].filter(Boolean))) : [el('li', {class: 'plugin-empty', text: st.blocked ? 'Extensions are turned off by the machine policy.' : 'No extensions yet. Put one in the extensions folder, then Reload.'})]));
@@ -3722,6 +3729,22 @@ ${s.textarea.value}`;
   const remoteApi = window.overkill.remote;
   let phoneBack = null, phoneState = null;
   const phoneError = m => { $('team-phone-error').textContent = m ? clean(m) : ''; $('team-phone-error').hidden = !m; };
+  // A QR code from rows of "1" (dark) / "0" (light), drawn as one SVG path
+  // with the standard four-module quiet zone, dark on white.
+  function qrSvg(rows, label) {
+    const ns = 'http://www.w3.org/2000/svg', size = rows.length + 8;
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
+    svg.setAttribute('shape-rendering', 'crispEdges'); svg.classList.add('qr-code');
+    const bg = document.createElementNS(ns, 'rect');
+    bg.setAttribute('width', String(size)); bg.setAttribute('height', String(size)); bg.setAttribute('fill', '#fff');
+    let d = '';
+    rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '1') d += `M${x + 4} ${y + 4}h1v1h-1z`; });
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', '#000');
+    svg.append(bg, path);
+    return svg;
+  }
   async function paintPhone(state) {
     phoneState = state || await remoteApi.state();
     $('team-phone-dot').hidden = !phoneState.running;
@@ -3732,8 +3755,13 @@ ${s.textarea.value}`;
     $('team-phone-toggle').classList.toggle('accent', !phoneState.running);
     const links = phoneState.running ? await remoteApi.links() : [];
     const list = (Array.isArray(links) ? links : []).map(l => typeof l === 'string' ? {url: l} : l);
-    $('team-phone-links').replaceChildren(...(list.length ? list.map(l => el('li', {'data-kind': 'link'}, el('strong', {text: l.kind === 'tailscale' ? 'Tailscale' : l.kind === 'lan' ? 'Wi-Fi' : 'Link'}), el('span', {class: 'gw-text', text: l.url}), el('span'),
-      button('Copy link', 'subtle', () => copyText(l.url)))) : [el('li', {class: 'side-empty', text: phoneState.running ? 'No network address found. Connect to Wi-Fi or Tailscale.' : 'Turn it on to get a link for your phone.'})]));
+    $('team-phone-links').replaceChildren(...(list.length ? list.flatMap(l => {
+      const label = l.kind === 'tailscale' ? 'Tailscale' : l.kind === 'lan' ? 'Wi-Fi' : 'Link';
+      return [el('li', {'data-kind': 'link'}, el('strong', {text: label}), el('span', {class: 'gw-text', text: l.url}), el('span'),
+        button('Copy link', 'subtle', () => copyText(l.url))),
+      el('li', {'data-kind': 'qr', class: 'phone-qr'}, Array.isArray(l.qr) && l.qr.length ? qrSvg(l.qr, `QR code for the ${label} pairing link`) : el('span', {class: 'gw-text', text: 'This link is too long for a QR code. Copy it instead.'}),
+        el('span', {class: 'dialog-help', text: Array.isArray(l.qr) && l.qr.length ? 'Scan with the phone’s camera to open and pair.' : ''}))];
+    }) : [el('li', {class: 'side-empty', text: phoneState.running ? 'No network address found. Connect to Wi-Fi or Tailscale.' : 'Turn it on to get a link for your phone.'})]));
     const devices = phoneState.pairedDevices || [];
     $('team-phone-devices').replaceChildren(...(Array.isArray(devices) && devices.length ? devices.map(d => el('li', {'data-kind': 'device'}, el('strong', {text: 'Phone'}), el('span', {class: 'gw-chat', text: d.name || d.agent || d.id}), el('span', {class: 'gw-text', text: d.lastSeen ? `last seen ${new Date(d.lastSeen).toLocaleString()}` : d.created ? `paired ${new Date(d.created).toLocaleString()}` : ''}),
       button('Unpair', 'subtle', () => attempt(async () => paintPhone(await remoteApi.revoke(d.id)))))) : [el('li', {class: 'side-empty', text: typeof devices === 'number' ? `${devices} paired` : 'No phones paired yet.'})]));
@@ -4561,7 +4589,7 @@ ${s.textarea.value}`;
   // runs; a backend without the command shows why instead of an empty list.
   const teamApi = window.overkillTeam;
   let unreadAlerts = 0, alertsBack = null, alertsMissing = '', alertsSeen = new Set(), alertsTimer = 0;
-  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem', loop_detected: 'Loop detector', deploy_hours: 'Deploy-hours wall'};
+  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem', loop_detected: 'Loop detector', deploy_hours: 'Deploy-hours wall', intent_drift: 'Plan drift'};
   const alertsError = m => { $('team-alerts-error').textContent = m ? clean(m) : ''; $('team-alerts-error').hidden = !m; };
   function paintAlertBadge() {
     $('team-alerts-count').hidden = !unreadAlerts; $('team-alerts-count').textContent = unreadAlerts > 99 ? '99+' : String(unreadAlerts);
@@ -4572,9 +4600,10 @@ ${s.textarea.value}`;
     try {
       const list = await teamApi.alerts();
       const pending = list.filter(a => !a.acknowledged);
-      const fresh = pending.filter(a => !alertsSeen.has(a.id));
+      const key = a => `${a.home || 'team'}:${a.id}`;
+      const fresh = pending.filter(a => !alertsSeen.has(key(a)));
       const first = !alertsSeen.size && !alertsTimer;
-      for (const a of pending) alertsSeen.add(a.id);
+      for (const a of pending) alertsSeen.add(key(a));
       unreadAlerts = pending.length; paintAlertBadge();
       if (quiet && fresh.length && !first && !$('team-alerts').open) toast(`${fresh.length} new alert${fresh.length === 1 ? '' : 's'}: ${fresh[0].message.slice(0, 120)}`, {label: 'Show', run: () => openAlerts()});
       return list;
@@ -4619,6 +4648,36 @@ ${s.textarea.value}`;
     for (const a of list) await teamApi.alertAck({id: a.id, home: a.home});
     announce(`Acknowledged ${list.length} alert${list.length === 1 ? '' : 's'}.`); await paintAlerts();
   }));
+  // Plan drift: `overkill drift check` on the open workspace. New
+  // divergences become alerts; the result lists every divergence with its
+  // evidence and the commitments that were found.
+  function paintDrift(report) {
+    const box = $('team-alerts-drift-result');
+    const divs = report.divergences;
+    const head = `${report.commitments.length} commitment${report.commitments.length === 1 ? '' : 's'} from ${report.sources.length} source${report.sources.length === 1 ? '' : 's'} (${report.sources.map(s => s.name).join(', ') || 'none'}), checked against ${report.files} files and ${report.deps} dependencies${report.git ? '' : ' (not a git repository, so new and changed files are unknown)'}${report.truncated ? ', listing cut short by drift.intent_max_files' : ''}.`;
+    const items = divs.map(d => el('li', {'data-rule': d.rule},
+      el('p', {class: 'mem-title', text: d.message}),
+      el('ul', {class: 'drift-evidence'}, ...d.evidence.map(e => el('li', {text: e.detail})))));
+    box.replaceChildren(
+      el('h3', {text: divs.length ? `Plan drift: ${divs.length} divergence${divs.length === 1 ? '' : 's'}${report.alerted ? `, ${report.alerted} new alert${report.alerted === 1 ? '' : 's'}` : ''}` : 'No plan drift found'}),
+      el('p', {class: 'dialog-help', text: [head, report.note].filter(Boolean).join(' ')}),
+      divs.length ? el('ul', {class: 'mem-list'}, ...items) : '',
+      report.commitments.length ? el('details', {}, el('summary', {text: 'Commitments found'}), el('ul', {}, ...report.commitments.map(c => el('li', {text: `${c.source}${c.line ? `:${c.line}` : ''} (${c.kind === 'exclusive' ? 'only' : 'rules out'} ${c.terms.join(', ')}): ${c.text}`})))) : '',
+      el('div', {class: 'mem-actions'}, button('Accept current state as baseline', 'subtle', () => runDrift({rebaseline: true}), {title: 'New dependencies and file types are measured from now on'})));
+    box.hidden = false;
+  }
+  async function runDrift(input = {}) {
+    const go = $('team-alerts-drift');
+    go.disabled = true; $('team-alerts-status').textContent = 'Checking plan drift…';
+    let report = null, failure = null;
+    try { report = await teamApi.driftCheck(input); } catch (error) { failure = error; }
+    try {
+      await paintAlerts();
+      if (report) { paintDrift(report); announce(report.divergences.length ? `Plan drift: ${report.divergences.length} found.` : 'No plan drift found.'); }
+      if (failure) alertsError(failure);
+    } finally { go.disabled = false; }
+  }
+  $('team-alerts-drift').addEventListener('click', () => runDrift());
   pollAlerts().finally(() => { alertsTimer = setInterval(() => { if (!document.hidden) pollAlerts(); }, 120000); });
 
   // ------------------------------------------------------------ worktrees --

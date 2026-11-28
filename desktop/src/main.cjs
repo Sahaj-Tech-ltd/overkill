@@ -456,7 +456,7 @@ else {
       state: () => remote.state(),
       start: input => remote.start({host: input?.lan ? '0.0.0.0' : '127.0.0.1'}).then(r => { sendRemote(); return r; }),
       stop: () => Promise.resolve(remote.stop()).then(() => { sendRemote(); return remote.state(); }),
-      links: () => remote.pairingUrls(),
+      links: () => remote.pairingLinks(),
       rotate: () => Promise.resolve(remote.rotateToken()).then(() => remote.state()),
       revoke: id => Promise.resolve(remote.revokeDevice(String(id || ''))).then(() => remote.state()),
       push: () => remote.pushSettings(),

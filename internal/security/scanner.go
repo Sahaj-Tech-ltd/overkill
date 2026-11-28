@@ -98,8 +98,9 @@ func WithMaxCommandLen(n int) CommandScannerOption {
 	}
 }
 
-// WithSandbox injects additional deny patterns that restrict what the agent
-// can do on the host. When enabled:
+// WithSandbox injects additional deny patterns (regular expressions over the
+// command text, not an execution sandbox). Nothing passes it today, and
+// security.sandbox_enabled=true is refused at load. When enabled:
 //   - No privilege escalation (sudo, su, pkexec)
 //   - No network exfiltration tools (nc, socat beyond localhost)
 //   - No writes outside the project directory

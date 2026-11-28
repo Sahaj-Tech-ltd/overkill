@@ -982,6 +982,13 @@ select.mem-search.auto-short { width: auto; }
 #team-alerts .mem-bar, #team-worktrees .mem-bar { align-items: center; }
 #team-alerts .mem-bar .spacer, #team-worktrees .mem-bar .spacer { flex: 1; }
 .alert-list li[data-ack=true] { opacity: .6; }
+.ext-sandbox[data-active=false] { color: #f0b44c; }
+.gw-list li.phone-qr { display: flex; align-items: center; gap: 12px; }
+.gw-list li.phone-qr .qr-code { width: 184px; height: 184px; flex: none; border-radius: 6px; }
+.drift-result { border: 1px solid #383838; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.drift-result h3 { margin: 0 0 6px; font-size: 1em; }
+.drift-result .drift-evidence { margin: 4px 0 0; padding-left: 18px; font-size: .9em; opacity: .85; overflow-wrap: anywhere; }
+.drift-result details { margin: 6px 0; font-size: .9em; }
 #team-alerts button.subtle, #team-worktrees button.subtle, #team-export button.subtle { background: transparent; border: 1px solid #383838; color: #d0d0d0; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
 .cli-only { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #a8a8a8; }
 .cli-only code { font: 12px ui-monospace, Consolas, monospace; background: #262626; border-radius: 5px; padding: 1px 5px; color: #e4e4e4; }

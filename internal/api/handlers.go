@@ -1733,7 +1733,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		a.SetRewriter(rw)
 	}
 
-	s.attachExclusives(a, sessionID, hookRegistry)
+	s.attachExclusives(a, sessionID, sess.Folder, hookRegistry)
 	if runtime != nil && runtime.ConfigureAgent != nil {
 		runtime.ConfigureAgent(a, prov)
 	}

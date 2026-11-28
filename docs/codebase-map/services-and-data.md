@@ -53,7 +53,7 @@ Overall picture: the agent-facing stores (playbooks, tags, tasks, segments, stan
 | hotreload | Watch `user.yaml`/skills/plugins, apply model live | root, api agents, `run` | Internal |
 | diagnostic | 10-tier verification ladder | agent escalation, `diagnose_next_tier` tool | Internal |
 | doctor | `overkill doctor` checks, backup/restore | CLI, desktop Extensions → Health | Wired (checks); backup/restore CLI-only |
-| drift | Behavioural drift baseline | `overkill run` only (logs) | Internal |
+| drift | Intent drift (plan vs codebase) and behavioural drift baseline | api per-turn hook, `overkill drift check`, `overkill run` (behaviour only) | Wired-in-desktop-UI (Alerts → Check plan drift, Exclusives) |
 | introspection | CODEBASE.md/PRP generator, project scanner | `overkill introspect`, walls, `overkill_introspect` tool | CLI-only (tool allowlisted in desktop but no UI) |
 | atomicfile | Temp-then-rename writes | ~19 packages | Internal |
 | api | JSON-RPC/SSE server for desktop & TUI, secure key store | desktop-server, `tui`, `serve`, `acp serve`, daemon | Wired (it is the desktop backend) |
@@ -389,9 +389,9 @@ Status: **partly Wired-in-desktop-UI** through a free-text `config set` box. The
 
 ## internal/drift
 
-- **Purpose.** Keeps a per-user behavioural baseline (tool calls per turn, error rate, session length) and flags z-score drift (`drift.go:109-296`).
-- **Reached from:** `overkill run` only (`run.go:314-334`). Findings go to `log.Printf`.
-- **Status: Internal.** Not in the api or desktop path and not shown anywhere.
+- **Purpose.** Two detectors. Intent drift (`commitments.go`, `inventory.go`, `intent.go`) extracts technology and structure commitments from the session goal, plan, standing orders and AGENTS.md/CLAUDE.md and compares them with manifest dependencies, file types and git new/changed files; divergences become `intent_drift` alerts once (`alerts.go`). Behavioural drift (`drift.go`) keeps a per-user baseline (tool calls per turn, error rate, session length) and flags z-score drift.
+- **Reached from:** the api server's per-turn hook (`internal/api/fun_rpc.go` attachExclusives, `intent_drift.go`), `overkill drift check`, and `overkill run` for the behaviour baseline. Tunables in `[drift]`.
+- **Status: Wired-in-desktop-UI.** Alerts → Check plan drift runs the CLI on the open workspace; Exclusives shows both rows with live counts.
 
 ## internal/introspection
 

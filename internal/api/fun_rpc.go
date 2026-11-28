@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/drift"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
@@ -121,6 +122,9 @@ type funRuntime struct {
 	turns       map[string]*funTurn
 	lastDrift   string
 	driftChecks int
+
+	// intent is the plan-versus-codebase drift check (intent_drift.go).
+	intent intentState
 }
 
 // funTurn is the per-session directive set for the turn in progress.
@@ -342,8 +346,8 @@ func countPromptFlags(fm *features.Manager) int {
 }
 
 // checkDrift folds the session's metrics into the behavioural baseline and
-// logs findings, as `overkill run` does.
-func (rt *funRuntime) checkDrift(a *agent.Agent) {
+// logs findings, as `overkill run` does. Thresholds come from [drift].
+func (rt *funRuntime) checkDrift(a *agent.Agent, dc config.DriftConfig) {
 	rt.mu.Lock()
 	home := rt.home
 	rt.mu.Unlock()
@@ -364,7 +368,7 @@ func (rt *funRuntime) checkDrift(a *agent.Agent) {
 	if err != nil || baseline == nil {
 		return
 	}
-	findings := baseline.Compare(sample, drift.CompareOptions{Threshold: 2.0})
+	findings := baseline.Compare(sample, drift.CompareOptions{Threshold: dc.Threshold(), MinSessions: dc.MinSessions()})
 	summary := ""
 	if len(findings) > 0 {
 		summary = drift.FormatFindings(findings)
@@ -384,14 +388,21 @@ func (rt *funRuntime) checkDrift(a *agent.Agent) {
 
 // attachExclusives wires the personality runtime into a session agent:
 // BeatRecorder, the per-turn personality block (cooking, frustration
-// mirroring, style, blind spots, cold start, prompt-flag sections) and the
-// drift check. Called from createAgent with s.mu held.
-func (s *Server) attachExclusives(a *agent.Agent, sessionID string, hookRegistry *hooks.Registry) {
+// mirroring, style, blind spots, cold start, prompt-flag sections), the
+// behaviour drift check and the intent (plan-versus-codebase) drift check
+// for the session's workspace folder. Called from createAgent with s.mu
+// held.
+func (s *Server) attachExclusives(a *agent.Agent, sessionID, workspace string, hookRegistry *hooks.Registry) {
 	if a == nil {
 		return
 	}
 	rt := s.funRT()
 	fm := s.featureMgr
+	dc := config.DefaultDriftConfig()
+	if s.cfg != nil {
+		dc = s.cfg.Drift
+	}
+	goalReader, planReader := s.dashboardGoalReader, s.dashboardPlanReader
 	a.SetBeatRecorder(funBeatRecorder{rt: rt})
 	a.SetPersonalityProvider(func() string { return rt.directives(sessionID, fm) })
 	if hookRegistry != nil {
@@ -399,7 +410,11 @@ func (s *Server) attachExclusives(a *agent.Agent, sessionID string, hookRegistry
 			Name:  "drift.per-turn-check",
 			Point: hooks.AfterTurn,
 			Fn: func(ctx context.Context, _ hooks.Event) (context.Context, error) {
-				rt.checkDrift(a)
+				rt.checkDrift(a, dc)
+				rt.mu.Lock()
+				home := rt.home
+				rt.mu.Unlock()
+				rt.intent.checkIntentAsync(intentInputs{sessionID: sessionID, workspace: workspace, home: home, cfg: dc, goal: goalReader, plan: planReader})
 				return ctx, nil
 			},
 		})
