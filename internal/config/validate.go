@@ -39,6 +39,13 @@ func (c *Config) Validate() []error {
 		errs = append(errs, fmt.Errorf("config: security.autonomy_level must be one of [readonly, supervised, full, safe, yolo, auto], got %q", c.Security.AutonomyLevel))
 	}
 
+	if mc := c.TestQuality.MinCoverage; mc < 0 || mc > 1 || mc != mc {
+		errs = append(errs, fmt.Errorf("config: test_quality.min_coverage must be between 0 and 1, got %v", mc))
+	}
+	if c.Session.MaxSessions < 0 {
+		errs = append(errs, fmt.Errorf("config: session.max_sessions must be 0 (keep all) or more, got %d", c.Session.MaxSessions))
+	}
+
 	validPersonality := map[string]bool{
 		"subtle": true,
 		"witty":  true,

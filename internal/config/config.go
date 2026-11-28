@@ -106,6 +106,7 @@ type Config struct {
 	Browser        BrowserConfig     `toml:"browser"`
 	Rewriter       RewriterConfig    `toml:"rewriter"`
 	Ouroboros      OuroborosConfig   `toml:"ouroboros"`
+	TestQuality    TestQualityConfig `toml:"test_quality"`
 	RedTeam        RedTeamConfig     `toml:"red_team"`
 	ImageGen       ImageGenConfig    `toml:"image_gen"`
 	MediaGen       MediaGenConfig    `toml:"media_gen"`
@@ -152,6 +153,27 @@ type OuroborosConfig struct {
 	// When empty, the built-in prompt is used.
 	SystemPrompt string `toml:"system_prompt"`
 }
+
+// TestQualityConfig governs the test-quality wall, which runs after the
+// agent writes a Go *_test.go file and reports weak tests back to it (no test
+// functions, no edge or error cases). It reads source only; it does not run
+// tests or measure coverage.
+type TestQualityConfig struct {
+	// Enabled turns the wall on (default true; set false to skip it).
+	Enabled *bool `toml:"enabled,omitempty"`
+	// MinCoverage (0-1) asks for measured statement coverage. The post-write
+	// check has no coverage profile, so a non-zero value only adds a note
+	// that coverage could not be measured. Default 0.
+	MinCoverage float64 `toml:"min_coverage,omitempty"`
+	// RequireTests treats an empty test file as a failure instead of a
+	// warning. Default false.
+	RequireTests bool `toml:"require_tests,omitempty"`
+	// StrictMode reports every finding as a failure. Default false.
+	StrictMode bool `toml:"strict_mode,omitempty"`
+}
+
+// IsEnabled reports test_quality.enabled (default true).
+func (c TestQualityConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // RedTeamConfig governs the red-team adversarial test generator
 // (master plan §6.5, Wall 1 extension). Unlike Ouroboros (which

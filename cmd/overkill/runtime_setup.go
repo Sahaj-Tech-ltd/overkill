@@ -229,7 +229,11 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: user hooks: %w", err)
 	}
 	verifierCtx, stopVerifier := context.WithCancel(context.Background())
-	verifier, err := newVerifierAdapter(verifierCtx, workspace)
+	var verifierOpts []verifierOption
+	if tq := r.cfg.TestQuality; tq.IsEnabled() {
+		verifierOpts = append(verifierOpts, withTestQuality(walls.NewTestQualityWall(walls.TestQualityConfig{Enabled: true, MinCoverage: tq.MinCoverage, RequireTests: tq.RequireTests, StrictMode: tq.StrictMode})))
+	}
+	verifier, err := newVerifierAdapter(verifierCtx, workspace, verifierOpts...)
 	if err != nil {
 		stopVerifier()
 		return tools.FactoryDeps{}, nil, err

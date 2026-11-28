@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
@@ -71,7 +72,7 @@ var exclusiveCatalogue = []exclusiveDef{
 	{Exclusive{ID: "security.injection_scanner", Section: sectionSecurity, Name: "Injection scanner with encoded-bypass detection"}, checkAlwaysOn("createAgent installs security.NewInjectionScanner on every session agent: invisible-character stripping, homoglyph mapping and a base64 decode-and-rescan pass over user input and injected context")},
 	{Exclusive{ID: "security.encryption", Section: sectionSecurity, Name: "AES-256-GCM encryption at rest for sessions"}, checkUnavailable("no session-at-rest encryption exists. internal/api/secure_store.go has an AES-256-GCM SecureStore for config key values only and nothing calls it; desktop sessions live in the local PostgreSQL cluster unencrypted and provider keys stay in the OS credential store")},
 	{Exclusive{ID: "security.rewriter", Section: sectionSecurity, Name: "Prompt rewriter: anti-bloat + sycophancy reduction", ConfigKey: "rewriter.enabled"}, checkRewriter},
-	{Exclusive{ID: "security.test_walls", Section: sectionSecurity, Name: "Test-quality walls"}, checkTestWalls},
+	{Exclusive{ID: "security.test_walls", Section: sectionSecurity, Name: "Test-quality walls", ConfigKey: "test_quality.enabled"}, checkTestWalls},
 	{Exclusive{ID: "security.impossible_bench", Section: sectionSecurity, Name: "ImpossibleBench probe", ConfigKey: "features.impossible_probe", How: `features.set {"name":"impossible_probe","enabled":true}`}, checkImpossibleBench},
 
 	{Exclusive{ID: "orchestration.lats", Section: sectionOrchestration, Name: "LATS multi-branch exploration with winner-cancel"}, checkUnwired("internal/lats (Race with winner-cancel) runs only in `overkill run --lats`; desktop turns go through agent.send and /stream, and no agent tool exposes it")},
@@ -294,7 +295,15 @@ func checkTestWalls(s *Server, e *Exclusive) {
 	} else {
 		missing = append(missing, "MCP shield (no MCP servers configured)")
 	}
-	missing = append(missing, "test-quality scoring (walls.TestQualityWall has no caller)", "truth-source wall (observes only through a response filter, and none is installed)")
+	switch {
+	case os.Getenv("OVERKILL_NO_VERIFY") == "1":
+		missing = append(missing, "test-quality wall (post-write verification is off: OVERKILL_NO_VERIFY=1)")
+	case s.cfg != nil && !s.cfg.TestQuality.IsEnabled():
+		missing = append(missing, "test-quality wall (test_quality.enabled is false)")
+	default:
+		live = append(live, "test-quality wall on Go test files the agent writes (post-write check: test functions, edge/error cases; source only, no coverage run)")
+	}
+	missing = append(missing, "truth-source wall (observes only through a response filter, and none is installed)")
 	if len(live) == 0 {
 		setState(e, exclusiveUnwired, "none of the walls is wired: "+strings.Join(missing, "; "))
 		return
