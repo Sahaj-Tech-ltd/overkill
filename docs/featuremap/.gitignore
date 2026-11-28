@@ -1,0 +1,8 @@
+# Regenerable and large (> 25 MB): rebuild with `make featuremap` (node tools/featuremap/run.mjs).
+graph.json
+raw/go.json
+raw/desktop.json
+raw/tui.json
+raw/website.json
+raw/frontend-stats.json
+raw/_*
