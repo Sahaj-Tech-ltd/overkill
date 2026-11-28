@@ -25,8 +25,19 @@ type intentState struct {
 	last    *drift.IntentReport
 	lastErr string
 	alerted int
+	// enabled, once set by config.update (drift.intent_enabled), overrides
+	// the [drift] section each session captured when it was created, so
+	// the switch applies to running sessions too.
+	enabled *bool
 	// done, when set, is called after each background check (tests).
 	done func()
+}
+
+// setEnabled records a live drift.intent_enabled change.
+func (st *intentState) setEnabled(on bool) {
+	st.mu.Lock()
+	st.enabled = &on
+	st.mu.Unlock()
 }
 
 // intentInputs are what one session's check reads besides the repository.
@@ -42,10 +53,18 @@ type intentInputs struct {
 // checkIntentAsync runs the intent check for one session in the background
 // after a turn; a check already running for the session is not doubled.
 func (st *intentState) checkIntentAsync(in intentInputs) {
-	if in.workspace == "" || !in.cfg.IntentEnabled {
+	if in.workspace == "" {
 		return
 	}
 	st.mu.Lock()
+	on := in.cfg.IntentEnabled
+	if st.enabled != nil {
+		on = *st.enabled
+	}
+	if !on {
+		st.mu.Unlock()
+		return
+	}
 	if st.running == nil {
 		st.running = map[string]bool{}
 	}

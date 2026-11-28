@@ -17,7 +17,7 @@ import (
 //	rewriter.enabled         bool; sessions created afterwards
 //	ouroboros.enabled        bool; needs ouroboros.provider and a key; next start
 //	compaction.strategy      auto|seahorse|lcm|legacy; next start
-//	drift.intent_enabled     bool; sessions created afterwards
+//	drift.intent_enabled     bool; live, running sessions included
 //	features.<flag>          bool; any registered feature flag; live,
 //	                         persisted to features.toml like features.set
 
@@ -59,6 +59,7 @@ func (s *Server) applyExclusivesConfigPatch(patch map[string]interface{}) *RPCEr
 	}
 	if p.intent != nil {
 		s.cfg.Drift.IntentEnabled = *p.intent
+		s.funRT().intent.setEnabled(*p.intent)
 	}
 	if len(p.flags) > 0 {
 		for name, enabled := range p.flags {

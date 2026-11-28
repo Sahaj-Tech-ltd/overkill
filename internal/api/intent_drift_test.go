@@ -75,3 +75,35 @@ func TestIntentDriftCheckAlertsAndReports(t *testing.T) {
 	checks, _, _, _ = rt.intent.snapshot()
 	require.Equal(t, 2, checks)
 }
+
+// config.update drift.intent_enabled reaches sessions that captured the
+// [drift] section before the change, both ways.
+func TestIntentDriftSwitchAppliesToRunningSessions(t *testing.T) {
+	home, ws := t.TempDir(), t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(ws, "go.mod"), []byte("module x\n"), 0o644))
+	s := funServer("subtle")
+	s.ConfigureExclusives(ExclusivesHost{Home: home})
+	s.mu.RLock()
+	rt := s.funRT()
+	s.mu.RUnlock()
+	done := make(chan struct{}, 4)
+	rt.intent.mu.Lock()
+	rt.intent.done = func() { done <- struct{}{} }
+	rt.intent.mu.Unlock()
+	in := intentInputs{sessionID: "s1", workspace: ws, home: home, cfg: config.DefaultDriftConfig()}
+
+	_, rpcErr := s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"drift":{"intent_enabled":false}}}`))
+	require.Nil(t, rpcErr)
+	rt.intent.checkIntentAsync(in) // captured IntentEnabled=true, switched off live
+	checks, _, _, _ := rt.intent.snapshot()
+	require.Equal(t, 0, checks)
+
+	_, rpcErr = s.handleConfigUpdate(t.Context(), []byte(`{"patch":{"drift":{"intent_enabled":true}}}`))
+	require.Nil(t, rpcErr)
+	off := in
+	off.cfg.IntentEnabled = false // captured off, switched on live
+	rt.intent.checkIntentAsync(off)
+	<-done
+	checks, _, _, _ = rt.intent.snapshot()
+	require.Equal(t, 1, checks)
+}
