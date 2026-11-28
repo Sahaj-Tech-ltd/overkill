@@ -158,6 +158,10 @@ func (a *Agent) SideQuestion(ctx context.Context, question string) (*BtwExchange
 			switch {
 			case !btwOffersTool(call.Name) || security.IsWriteLikeTool(call.Name, input):
 				content = "error: /btw side questions are read-only; " + call.Name + " was refused. Answer from what you can read."
+			case !a.checkToolApproval(call.Name, string(input)):
+				// The chat's permission mode still applies: Safe mode asks
+				// before every tool, reads included, and a refusal stands.
+				content = "error: the user did not allow " + call.Name + ". Answer from the conversation so far."
 			default:
 				out, execErr := a.executeTool(ctx, call.Name, input)
 				if execErr != nil {

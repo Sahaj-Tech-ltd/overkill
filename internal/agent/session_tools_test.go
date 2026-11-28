@@ -287,3 +287,38 @@ func TestBtwToolRoundCap(t *testing.T) {
 		t.Fatalf("answer = %q", ex.Answer)
 	}
 }
+
+// /btw does not bypass the chat's permission mode: in Safe mode every tool,
+// reads included, needs the user's approval, and a refusal stands.
+func TestBtwRespectsSafeModeApproval(t *testing.T) {
+	reg := tools.NewRegistry()
+	var read bool
+	_ = reg.Register(&mockTool{name: "grep", execute: func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		read = true
+		return json.RawMessage(`{}`), nil
+	}})
+	p := &recordingProvider{mockProvider: mockProvider{responses: []providers.Response{
+		{ToolCalls: []providers.ToolCall{{ID: "1", Name: "grep", Arguments: `{"pattern":"x"}`}}},
+		{Content: "answered without reading"},
+	}}}
+	a := New(Config{Provider: p, Tools: reg, Model: "m", MaxTokens: 1000, MaxSteps: 5, SessionID: "s"})
+	a.handleSlashCommand(ParseSlashCommand("/safe"))
+	var asked []string
+	a.SetApprovalFunc(func(tool, _, _ string) Approval { asked = append(asked, tool); return Approval{} })
+	ex, err := a.SideQuestion(context.Background(), "where is x?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read {
+		t.Fatal("grep ran although the user refused it in Safe mode")
+	}
+	if len(asked) != 1 || asked[0] != "grep" {
+		t.Fatalf("approval asked for %v, want [grep]", asked)
+	}
+	if len(p.requests) != 2 || !strings.Contains(p.requests[1].Messages[len(p.requests[1].Messages)-1].Content, "did not allow") {
+		t.Fatalf("refusal not returned to the model: %+v", p.requests[len(p.requests)-1].Messages)
+	}
+	if ex.Answer != "answered without reading" || len(ex.Tools) != 0 {
+		t.Fatalf("exchange = %+v", ex)
+	}
+}
