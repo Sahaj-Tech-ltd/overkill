@@ -38,5 +38,7 @@ test('context, compaction, usage and advisory text', () => {
   assert.deepEqual(tools.advisoryText('red_team_recommended', {reason: 'touches auth'}), {key: 'red_team_recommended', text: 'Red-team review recommended: touches auth'});
   assert.deepEqual(tools.advisoryText('status', {phase: 'self_evaluation_revising'}), {key: 'self_evaluation', text: 'Self-evaluation: revising'});
   assert.equal(tools.advisoryText('status', {phase: 'thinking'}), null);
+  assert.deepEqual(tools.advisoryText('status', {phase: 'loop_detected', content: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'}), {key: 'loop_detected', text: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'});
+  assert.equal(tools.advisoryText('status', {phase: 'loop_detected'}).key, 'loop_detected');
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
 });

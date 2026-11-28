@@ -77,6 +77,8 @@
   const value=data&&typeof data==='object'?data:{};
   const detail=[value.content,value.message,value.reason,value.summary,value.prediction,value.note].find(item=>typeof item==='string'&&item.trim());
   const titles={red_team_recommended:'Red-team review recommended',reflexion:'Reflection',speculation_ready:'Suggested next step',self_evaluation:'Self-evaluation',advisory:'Advisory'};
+  // The loop detector steered or stopped the agent (loop_detection in config.toml).
+  if(type==='status'&&value.phase==='loop_detected'){const note=typeof value.content==='string'&&value.content.trim()?value.content.trim():'Loop detector: the agent is repeating itself.';return {key:'loop_detected',text:note.length>220?note.slice(0,217)+'…':note};}
   if(type==='status'){const phase=String(value.phase||'');if(!phase.startsWith('self_evaluation_'))return null;return {key:'self_evaluation',text:`Self-evaluation: ${phase.slice(16).replace(/_/g,' ')}`};}
   if(!Object.hasOwn(titles,type))return null;
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];

@@ -50,7 +50,7 @@ const SWITCH_READ = Object.freeze({personality: value => value !== 'off', compac
 // features.<flag> lives in the backend's features.toml (config.update), not in config.toml.
 const isFeatureKey = key => typeof key === 'string' && key.startsWith('features.');
 function validExclusiveKey(key) {
-  return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && !['security.sandbox_enabled', 'security.autonomy_level'].includes(key);
+  return typeof key === 'string' && EXCLUSIVE_KEY.test(key) && !EXCLUSIVE_FORBIDDEN.has(key.split('.')[0]) && key !== 'security.autonomy_level';
 }
 function validateExclusives(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Exclusive switches must be an object.');

@@ -126,7 +126,15 @@ test('Exclusives switches persist with the settings and land in their config.tom
   assert.match(replaced, /\[rewriter\]\nenabled = false\nstrip_sycophancy = false\nanti_pattern_guard = false\nllm_rewrite = true/);
   // Without behaviour settings the new table is appended on its own.
   assert.match(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'personality.cooking': true}}), home), /\n\[personality\]\ncooking = true\n$/);
-  for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.sandbox_enabled', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
+  for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.autonomy_level', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
+  // The Docker sandbox and the safety walls are Exclusives switches: the sandbox
+  // switch replaces the template's sandbox_enabled = false instead of duplicating it.
+  for (const good of ['security.sandbox_enabled', 'deploy_hours.enabled', 'loop_detection.enabled']) assert.equal(validExclusiveKey(good), true, good);
+  const sandboxed = configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'security.sandbox_enabled': true, 'deploy_hours.enabled': false, 'loop_detection.enabled': true}}), home);
+  assert.equal((sandboxed.match(/^sandbox_enabled = /gm) || []).length, 1);
+  assert.match(sandboxed, /\nsandbox_enabled = true\n/);
+  assert.match(sandboxed, /\n\[deploy_hours\]\nenabled = false\n/);
+  assert.match(sandboxed, /\n\[loop_detection\]\nenabled = true\n/);
   assert.throws(() => validateExclusives({'personality.cooking': 'yes'}), /on or off/);
   assert.throws(() => validateSettings({provider: 'openai', model: 'main', exclusives: {'x"\n[security]': true}}), /switch name/);
   await assert.rejects(store.setExclusive('personality.cooking', 1), /on or off/);

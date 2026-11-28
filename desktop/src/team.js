@@ -2759,7 +2759,7 @@ ${s.textarea.value}`;
     add('Panels', 'Claude Code plugins: marketplaces and plugins per account', () => openPlugins());
     add('Panels', 'Group chat: bots and accounts in one room', () => openRoom());
     add('App', 'Keyboard shortcuts', () => openKeys(), 'Ctrl+/');
-    add('Panels', 'Alerts: behaviour monitor, probes, drift, finished tasks, safety verdicts', () => openAlerts(), unreadAlerts ? `${unreadAlerts} new` : '');
+    add('Panels', 'Alerts: behaviour monitor, probes, drift, finished tasks, safety verdicts, loop detector, deploy-hours wall', () => openAlerts(), unreadAlerts ? `${unreadAlerts} new` : '');
     add('Panels', 'Worktrees: sub-agent and session worktrees, prune', () => openWorktrees());
     add('Panels', 'Routines: run a command when an agent event fires', () => openAuto('routines'));
     add('Panels', 'Procedures (SOPs): create, approve, pause, resume', () => openAuto('sops'));
@@ -4473,7 +4473,7 @@ ${s.textarea.value}`;
   // runs; a backend without the command shows why instead of an empty list.
   const teamApi = window.overkillTeam;
   let unreadAlerts = 0, alertsBack = null, alertsMissing = '', alertsSeen = new Set(), alertsTimer = 0;
-  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem'};
+  const ALERT_LABEL = {pattern_detected: 'Behaviour monitor', frustration_signal: 'Behaviour monitor', task_completed: 'Task finished', task_deferred: 'Task deferred', delegation_failure: 'Delegation failed', compaction_skip: 'Compaction skipped', memory_corruption: 'Memory problem', loop_detected: 'Loop detector', deploy_hours: 'Deploy-hours wall'};
   const alertsError = m => { $('team-alerts-error').textContent = m ? clean(m) : ''; $('team-alerts-error').hidden = !m; };
   function paintAlertBadge() {
     $('team-alerts-count').hidden = !unreadAlerts; $('team-alerts-count').textContent = unreadAlerts > 99 ? '99+' : String(unreadAlerts);
@@ -4513,7 +4513,7 @@ ${s.textarea.value}`;
     $('team-alerts-list').replaceChildren(...shown.slice(0, 200).map(a => el('li', {'data-ack': String(a.acknowledged), 'data-type': a.type},
       el('div', {class: 'mem-main'}, el('p', {class: 'mem-title', text: a.message || a.type}),
         el('p', {class: 'mem-meta', text: [ALERT_LABEL[a.type] || a.type.replace(/_/g, ' '), a.at ? new Date(a.at).toLocaleString() : '', a.session ? `session ${a.session}` : '', a.acknowledged ? 'acknowledged' : ''].filter(Boolean).join(' · ')})),
-      a.acknowledged ? '' : el('div', {class: 'mem-actions'}, button('Acknowledge', 'subtle', () => attempt(async () => { await teamApi.alertAck(a.id); await paintAlerts(); }), {'aria-label': `Acknowledge: ${a.message.slice(0, 60)}`})))));
+      a.acknowledged ? '' : el('div', {class: 'mem-actions'}, button('Acknowledge', 'subtle', () => attempt(async () => { await teamApi.alertAck({id: a.id, home: a.home}); await paintAlerts(); }), {'aria-label': `Acknowledge: ${a.message.slice(0, 60)}`})))));
   }
   async function openAlerts() {
     alertsBack = document.activeElement;
@@ -4528,7 +4528,7 @@ ${s.textarea.value}`;
   $('team-alerts-all').addEventListener('change', () => paintAlerts());
   $('team-alerts-ackall').addEventListener('click', () => attempt(async () => {
     const list = (await teamApi.alerts()).filter(a => !a.acknowledged).slice(0, 200);
-    for (const a of list) await teamApi.alertAck(a.id);
+    for (const a of list) await teamApi.alertAck({id: a.id, home: a.home});
     announce(`Acknowledged ${list.length} alert${list.length === 1 ? '' : 's'}.`); await paintAlerts();
   }));
   pollAlerts().finally(() => { alertsTimer = setInterval(() => { if (!document.hidden) pollAlerts(); }, 120000); });
