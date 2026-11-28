@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/orchestration"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 )
@@ -45,5 +49,38 @@ func TestLATSWinnerText(t *testing.T) {
 	line := latsBranchLine(orchestration.BranchState{ID: "b1", Approach: "direct", Status: "running", ToolCalls: 2})
 	if !strings.Contains(line, "b1") || !strings.Contains(line, "2 tool calls") {
 		t.Fatalf("branch line = %q", line)
+	}
+}
+
+func TestConflictAlertSinkKeepsConcurrentAlerts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OVERKILL_HOME", home)
+	sink := conflictAlertSink("s1")
+	if sink == nil {
+		t.Fatal("sink should be available with OVERKILL_HOME set")
+	}
+	const n = 8
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sink(fmt.Sprintf("File conflict %d", i))
+		}(i)
+	}
+	wg.Wait()
+	store := journal.NewAlertStore(filepath.Join(home, "alerts"))
+	defer store.Close()
+	if err := store.Load(); err != nil {
+		t.Fatal(err)
+	}
+	pending := store.Pending()
+	if len(pending) != n {
+		t.Fatalf("expected %d alerts, got %d", n, len(pending))
+	}
+	for _, a := range pending {
+		if a.Type != journal.AlertFileConflict || a.SessionID != "s1" {
+			t.Fatalf("alert = %+v", a)
+		}
 	}
 }

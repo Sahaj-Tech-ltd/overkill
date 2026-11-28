@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/childruntime"
@@ -75,6 +76,11 @@ func newOrchestration(cfg *config.Config, sessionID, workspace string, manager *
 	return orchestration.New(opts)
 }
 
+// conflictAlertMu serialises conflict alert writes in this process. Each
+// write is load + append + rewrite of alerts.json, so two conflicts detected
+// at once (each delivered on its own goroutine) would otherwise drop one.
+var conflictAlertMu sync.Mutex
+
 // conflictAlertSink writes file conflicts to the alert store the desktop's
 // Alerts list reads (<home>/alerts). The store is opened per alert so this
 // process never overwrites alerts other processes appended meanwhile.
@@ -85,6 +91,8 @@ func conflictAlertSink(sessionID string) func(string) {
 	}
 	dir := filepath.Join(home, "alerts")
 	return func(message string) {
+		conflictAlertMu.Lock()
+		defer conflictAlertMu.Unlock()
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return
 		}
