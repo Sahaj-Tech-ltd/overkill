@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -149,26 +150,43 @@ func (cm *CheckpointManager) RollbackTo(ctx context.Context, target string) (str
 	return cm.refRollback(ctx, *chosen)
 }
 
-// refPaths resolves the work tree root, git dir and private index path.
-func (cm *CheckpointManager) refPaths(ctx context.Context) (top, gitDir, index string, err error) {
-	out, err := cm.gitIn(ctx, cm.workDir, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir")
+// refPaths resolves the work tree root, git dir, private index path and the
+// chat folder's path inside the repository (prefix: "" at the top level,
+// otherwise ending in "/"). Snapshots re-read and rollbacks restore the chat
+// folder only, so a chat opened on a subdirectory never touches the rest of
+// the repository.
+func (cm *CheckpointManager) refPaths(ctx context.Context) (top, gitDir, index, prefix string, err error) {
+	out, err := cm.gitIn(ctx, cm.workDir, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix")
 	if err != nil {
-		return "", "", "", fmt.Errorf("%w (or git is not installed): %s", ErrNotGitRepository, cm.workDir)
+		return "", "", "", "", fmt.Errorf("%w (or git is not installed): %s", ErrNotGitRepository, cm.workDir)
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
 	if len(lines) < 2 || strings.TrimSpace(lines[0]) == "" {
-		return "", "", "", fmt.Errorf("%w: %s (bare repository or no work tree)", ErrNotGitRepository, cm.workDir)
+		return "", "", "", "", fmt.Errorf("%w: %s (bare repository or no work tree)", ErrNotGitRepository, cm.workDir)
 	}
 	top, gitDir = filepath.FromSlash(strings.TrimSpace(lines[0])), filepath.FromSlash(strings.TrimSpace(lines[1]))
+	if len(lines) > 2 {
+		prefix = strings.TrimSpace(lines[2])
+	}
 	name := strings.TrimSuffix(strings.TrimPrefix(cm.refPrefix, sessionSnapshotRefRoot), "/")
 	index = filepath.Join(gitDir, "overkill", "snapshot-"+name+".index")
-	return top, gitDir, index, nil
+	return top, gitDir, index, prefix, nil
+}
+
+// subtree returns the tree id of prefix inside commit, or "" when the commit
+// has no such directory. With an empty prefix it is the commit's root tree.
+func (cm *CheckpointManager) subtree(ctx context.Context, top, commit, prefix string) string {
+	out, err := cm.gitIn(ctx, top, nil, "rev-parse", "--verify", "-q", commit+":"+strings.TrimSuffix(prefix, "/"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // refSnapshot builds the working tree into the private index and records a
 // commit under the session ref namespace. Caller holds cm.mu.
 func (cm *CheckpointManager) refSnapshot(ctx context.Context, name string, force bool) (Snapshot, bool, error) {
-	top, gitDir, index, err := cm.refPaths(ctx)
+	top, gitDir, index, _, err := cm.refPaths(ctx)
 	if err != nil {
 		return Snapshot{}, false, err
 	}
@@ -181,7 +199,9 @@ func (cm *CheckpointManager) refSnapshot(ctx context.Context, name string, force
 		_ = copyFileIfExists(filepath.Join(gitDir, "index"), index)
 	}
 	env := []string{"GIT_INDEX_FILE=" + index}
-	if _, err := cm.gitIn(ctx, top, env, "add", "-A", "--ignore-errors", "--", "."); err != nil {
+	// Run from the chat folder, so "." re-reads that folder only; the rest
+	// of the tree keeps the entries the private index was seeded with.
+	if _, err := cm.gitIn(ctx, cm.workDir, env, "add", "-A", "--ignore-errors", "--", "."); err != nil {
 		// A file locked or vanishing mid-scan must not lose the snapshot.
 		if !strings.Contains(err.Error(), "unable to") && !strings.Contains(err.Error(), "could not") && !strings.Contains(err.Error(), "failed to") {
 			return Snapshot{}, false, fmt.Errorf("snapshot: %w", err)
@@ -259,7 +279,7 @@ func (cm *CheckpointManager) refRollback(ctx context.Context, target Snapshot) (
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	top, gitDir, _, err := cm.refPaths(ctx)
+	top, gitDir, _, prefix, err := cm.refPaths(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -268,7 +288,7 @@ func (cm *CheckpointManager) refRollback(ctx context.Context, target Snapshot) (
 	if err != nil {
 		return "", fmt.Errorf("could not save the current state before rolling back, nothing was changed: %w", err)
 	}
-	if recovery.Tree == target.Tree {
+	if recovery.Tree == target.Tree || (prefix != "" && cm.subtree(ctx, top, recovery.Hash, prefix) == cm.subtree(ctx, top, target.Hash, prefix)) {
 		return fmt.Sprintf("The working tree already matches snapshot %s (%s); nothing to restore.", short, strings.TrimPrefix(target.Message, "checkpoint: ")), nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -286,10 +306,31 @@ func (cm *CheckpointManager) refRollback(ctx context.Context, target Snapshot) (
 	if _, err := cm.gitIn(context.Background(), top, env, "read-tree", target.Hash); err != nil {
 		return "", fmt.Errorf("rollback: %w", err)
 	}
-	if _, err := cm.gitIn(context.Background(), top, env, "checkout-index", "-a", "-f"); err != nil {
-		return "", fmt.Errorf("rollback stopped part way; the previous state is snapshot %s (/rollback %s restores it): %w", shortHash(recovery.Hash), shortHash(recovery.Hash), err)
+	partial := func(err error) error {
+		return fmt.Errorf("rollback stopped part way; the previous state is snapshot %s (/rollback %s restores it): %w", shortHash(recovery.Hash), shortHash(recovery.Hash), err)
 	}
-	added, err := cm.gitIn(context.Background(), top, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", "--diff-filter=A", target.Hash, recovery.Hash)
+	if prefix == "" {
+		if _, err := cm.gitIn(context.Background(), top, env, "checkout-index", "-a", "-f"); err != nil {
+			return "", partial(err)
+		}
+	} else {
+		// Only the chat folder: list the snapshot's files under it (paths
+		// relative to the folder) and check out just those.
+		files, err := cm.gitIn(context.Background(), cm.workDir, env, "ls-files", "-z", "--", ".")
+		if err != nil {
+			return "", fmt.Errorf("rollback: %w", err)
+		}
+		if len(files) > 0 {
+			if _, err := cm.gitInput(context.Background(), cm.workDir, env, files, "checkout-index", "-f", "-z", "--stdin"); err != nil {
+				return "", partial(err)
+			}
+		}
+	}
+	diffArgs := []string{"diff-tree", "-r", "-z", "--no-renames", "--name-only", "--diff-filter=A", target.Hash, recovery.Hash}
+	if prefix != "" {
+		diffArgs = append(diffArgs, "--", prefix)
+	}
+	added, err := cm.gitIn(context.Background(), top, nil, diffArgs...)
 	if err != nil {
 		return "", fmt.Errorf("rollback restored the snapshot's files but could not list newer files to remove (snapshot %s holds the previous state): %w", shortHash(recovery.Hash), err)
 	}
@@ -311,14 +352,25 @@ func (cm *CheckpointManager) refRollback(ctx context.Context, target Snapshot) (
 		msg += fmt.Sprintf(", %d could not be removed", kept)
 	}
 	msg += fmt.Sprintf(". The state before this rollback is snapshot %s; /rollback %s undoes it. HEAD, the branch and the git index were not changed; ignored files were left alone.", shortHash(recovery.Hash), shortHash(recovery.Hash))
+	if prefix != "" {
+		msg += " Only this chat's folder (" + strings.TrimSuffix(prefix, "/") + ") was restored; the rest of the repository was not touched."
+	}
 	return msg, nil
 }
 
 func (cm *CheckpointManager) gitIn(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
+	return cm.gitInput(ctx, dir, env, nil, args...)
+}
+
+// gitInput is gitIn with stdin (nil for none).
+func (cm *CheckpointManager) gitInput(ctx context.Context, dir string, env []string, stdin []byte, args ...string) ([]byte, error) {
 	full := append([]string{"-c", "core.quotepath=false", "-c", "core.hooksPath=", "-c", "core.fsmonitor=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"), env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		var stderr string

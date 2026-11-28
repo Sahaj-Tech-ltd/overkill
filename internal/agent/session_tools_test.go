@@ -322,3 +322,52 @@ func TestBtwRespectsSafeModeApproval(t *testing.T) {
 		t.Fatalf("exchange = %+v", ex)
 	}
 }
+
+// A chat whose folder is a subdirectory of a repository snapshots and rolls
+// back that folder only: files elsewhere in the repository are never
+// overwritten or deleted by a rollback.
+func TestSessionSnapshotRollbackStaysInsideWorkspace(t *testing.T) {
+	repo, cleanup := initTestRepo(t)
+	defer cleanup()
+	for _, d := range []string{"app", "other"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, repo, filepath.Join("app", "main.txt"), "v1")
+	writeFile(t, repo, filepath.Join("other", "notes.txt"), "mine v1")
+	workspace := filepath.Join(repo, "app")
+	cm := NewSessionCheckpointManager(workspace, "sub", 50, true)
+	snap, err := cm.SnapshotContext(context.Background(), "start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, repo, filepath.Join("app", "main.txt"), "v2")
+	writeFile(t, repo, filepath.Join("app", "new.txt"), "agent file")
+	writeFile(t, repo, filepath.Join("other", "notes.txt"), "mine v2")
+	writeFile(t, repo, filepath.Join("other", "fresh.txt"), "user file")
+
+	msg, err := cm.RollbackTo(context.Background(), snap.Hash[:8])
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if got := readFile(t, filepath.Join(workspace, "main.txt")); got != "v1" {
+		t.Fatalf("app/main.txt = %q, want v1", got)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "new.txt")); !os.IsNotExist(err) {
+		t.Fatalf("app/new.txt should be removed: %v (%s)", err, msg)
+	}
+	if got := readFile(t, filepath.Join(repo, "other", "notes.txt")); got != "mine v2" {
+		t.Fatalf("rollback changed a file outside the chat folder: other/notes.txt = %q", got)
+	}
+	if got := readFile(t, filepath.Join(repo, "other", "fresh.txt")); got != "user file" {
+		t.Fatalf("rollback deleted or changed a file outside the chat folder: %q", got)
+	}
+	// Undo restores the chat folder's later state.
+	if _, err := cm.RollbackTo(context.Background(), "0"); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := readFile(t, filepath.Join(workspace, "new.txt")); got != "agent file" {
+		t.Fatalf("undo did not bring back app/new.txt: %q", got)
+	}
+}

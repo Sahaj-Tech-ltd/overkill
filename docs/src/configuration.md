@@ -94,7 +94,9 @@ branch. Ignored files are neither captured nor changed. `/snapshot [name]`,
 `/snapshots` and `/rollback N|hash` work in any chat whose folder is a git
 repository; `enabled` only controls the automatic snapshots. Every rollback
 first snapshots the current state, so it can be undone with another
-`/rollback`. Outside a git repository no snapshots are taken (the file
+`/rollback`. When the chat's folder is a subdirectory of a repository, only
+that folder is captured and restored; a rollback never changes files elsewhere
+in the repository. Outside a git repository no snapshots are taken (the file
 checkpoints still are). The desktop Checkpoints dialog lists and restores
 them.
 
