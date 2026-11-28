@@ -749,7 +749,7 @@ async function loadCheckpoints() {
     }
   } catch (e) { $('checkpoints-status').textContent = readableError(e.message); }
 }
-function openCheckpoints() { if (!current) return; if (!$('checkpoints-dialog').open) $('checkpoints-dialog').showModal(); void loadCheckpoints(); }
+function openCheckpoints() { if (!current) return; if (!$('checkpoints-dialog').open) $('checkpoints-dialog').showModal(); void loadCheckpoints(); void loadSnapshots(); }
 $('checkpoints-open').addEventListener('click', openCheckpoints);
 $('checkpoints-refresh').addEventListener('click', () => { void loadCheckpoints(); });
 $('checkpoints-close').addEventListener('click', () => $('checkpoints-dialog').close());
@@ -785,7 +785,6 @@ $('snapshots-take').addEventListener('click', async () => {
   try { const snap = await api.chat.createSnapshot({sessionID}); await loadSnapshots(); $('snapshots-status').textContent = `Snapshot ${snap.hash.slice(0, 10)} saved.`; }
   catch (e) { $('snapshots-status').textContent = readableError(e.message); $('snapshots-take').disabled = false; }
 });
-$('checkpoints-open').addEventListener('click', () => { void loadSnapshots(); });
 $('checkpoints-refresh').addEventListener('click', () => { void loadSnapshots(); });
 
 // Draft stash (stash.*): Stash button, Ctrl+S, /stash, and the Drafts dialog.
