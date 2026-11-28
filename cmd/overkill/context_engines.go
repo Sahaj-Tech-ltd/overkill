@@ -163,12 +163,15 @@ func wireHarnessDigest(a *agent.Agent, cfg *config.Config, home string) {
 	} else {
 		a.SetHarnessDigest(nil)
 	}
+	// The reply describes this agent as it was wired; a later config.update
+	// applies to new chats only.
+	journalAlerts := h.JournalAlerts && home != ""
 	a.RegisterSlashCommand(agent.SlashInfo{Name: "harness", Usage: "/harness", Description: "Show the harness notes the agent will see next turn"}, func(context.Context, string) string {
-		return harnessSlashReply(a, cfg)
+		return harnessSlashReply(a, journalAlerts)
 	})
 }
 
-func harnessSlashReply(a *agent.Agent, cfg *config.Config) string {
+func harnessSlashReply(a *agent.Agent, journalAlerts bool) string {
 	d := a.HarnessDigest()
 	if d == nil {
 		return "Harness notes are off (harness_digest.enabled = false). Turn them on in Settings → Agent behaviour."
@@ -176,7 +179,7 @@ func harnessSlashReply(a *agent.Agent, cfg *config.Config) string {
 	pending := d.Pending()
 	var b strings.Builder
 	b.WriteString("**Harness notes** are on: red-team recommendations, compaction, truth-source flags, diagnostic suggestions, recovery analyses, failed verifications")
-	if cfg.HarnessDigest.JournalAlerts {
+	if journalAlerts {
 		b.WriteString(" and journal alerts")
 	}
 	b.WriteString(" reach the model at its next request.\n")
@@ -257,7 +260,8 @@ func wireStandingOrders(a *agent.Agent, cfg *config.Config, orders *automation.O
 		a.RemovePromptSection("standing_orders")
 		return
 	}
-	if cfg.StandingOrders.Inject {
+	inject := cfg.StandingOrders.Inject
+	if inject {
 		max := cfg.StandingOrders.MaxChars
 		if max <= 0 {
 			max = defaultOrdersMaxChars
@@ -274,7 +278,7 @@ func wireStandingOrders(a *agent.Agent, cfg *config.Config, orders *automation.O
 		a.RemovePromptSection("standing_orders")
 	}
 	a.RegisterSlashCommand(agent.SlashInfo{Name: "orders", Usage: "/orders [add <text> | on <n> | off <n> | rm <n>]", Description: "List or change the standing orders every prompt carries"}, func(_ context.Context, args string) string {
-		return ordersSlashReply(orders, cfg.StandingOrders.Inject, args)
+		return ordersSlashReply(orders, inject, args)
 	})
 }
 
@@ -384,7 +388,13 @@ func wireIntrospection(a *agent.Agent, prov providers.Provider, cfg *config.Conf
 		return
 	}
 	dir := introspection.WorkspaceDir(home, workspace)
-	if cfg.Introspection.Inject {
+	// The prompt section and /introspect point the model at
+	// overkill_introspect; gateway registries do not include it, so make sure
+	// this agent has it, reading the same per-workspace folder.
+	a.EnsureTool(tools.NewIntrospectTool(dir))
+	inject := cfg.Introspection.Inject
+	icfg := cfg.Introspection
+	if inject {
 		max := cfg.Introspection.PromptMaxChars
 		if max <= 0 {
 			max = defaultIntrospectionPromptChars
@@ -403,14 +413,14 @@ func wireIntrospection(a *agent.Agent, prov providers.Provider, cfg *config.Conf
 		verb, rest := splitVerb(args)
 		switch verb {
 		case "", "status":
-			return introspectionStatusReply(dir, workspace, cfg.Introspection.Inject)
+			return introspectionStatusReply(dir, workspace, inject)
 		case "regenerate", "regen", "generate", "refresh":
 			types, err := introspectionTypes(rest)
 			if err != nil {
 				return err.Error()
 			}
 			msg, _ := startIntrospection(introspectionRequest{
-				dir: dir, workspace: workspace, provider: prov, model: a.Model(), cfg: cfg.Introspection, types: types,
+				dir: dir, workspace: workspace, provider: prov, model: a.Model(), cfg: icfg, types: types,
 				done: func(summary string) { a.AddHarnessNote("introspection", summary) },
 			})
 			return msg

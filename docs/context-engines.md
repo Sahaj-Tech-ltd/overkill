@@ -58,7 +58,9 @@ harness notes added to context: …"). `/harness` shows what is waiting.
 Default event kinds: `red_team_recommended`, `auto_compacted`, `compact`,
 `pre_compact_done`, `auto_compact_failed`, `pre_compact_failed`,
 `behavioral_flag` (truth-source check), `diagnostic_suggestion`, `recovery`,
-`verification` (failed post-write checks only). Pending journal alerts
+`verification` (failed post-write checks only). Events that describe one
+action (`compact` followed by `auto_compacted` or `pre_compact_done`) yield a
+single note. Pending journal alerts
 (task completions, pattern and frustration signals, delegation failures)
 raised during the session are added too, as is the completion of a
 `/introspect regenerate` run.
@@ -108,7 +110,8 @@ Per-workspace notes in `<home>/introspection/<workspace>-<hash>/`:
 - `MODEL_CARD.md`: the provider's listed models (context window, output
   limit, prices, capabilities), rendered from real metadata with no model call.
 
-The agent reads them with the `overkill_introspect` tool, and a short prompt
+The agent reads them with the `overkill_introspect` tool (added to every
+agent, gateways included, pointed at the same per-workspace folder), and a short prompt
 section lists which notes exist (with the head of `CODEBASE.md`). Regenerate
 with `/introspect regenerate [codebase|architecture|issues|model|all]` (runs
 in the background; the agent gets a harness note when done), the TUI palette

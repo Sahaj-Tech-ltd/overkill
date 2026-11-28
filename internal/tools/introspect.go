@@ -49,7 +49,7 @@ func (t *IntrospectTool) Name() string { return "overkill_introspect" }
 var introspectToolSchema = json.RawMessage(`{"type":"object","properties":{"topic":{"type":"string","enum":["codebase","model","issues","architecture"],"description":"Introspection file to read; omit to list available topics and whether each file exists."}}}`)
 
 func (t *IntrospectTool) Description() string {
-	return "Read Overkill's auto-generated self-introspection notes (codebase, model card, known issues, architecture). Call with no topic to list what is available; output is truncated at 30KB."
+	return "Read the knowledge notes generated from this workspace's repository (codebase map, architecture, known issues from TODO/FIXME markers, model card). Call with no topic to list what is available; output is truncated at 30KB. Notes can be stale: the code wins."
 }
 
 func (t *IntrospectTool) Schema() json.RawMessage { return introspectToolSchema }
@@ -88,7 +88,7 @@ func (t *IntrospectTool) Execute(ctx context.Context, raw json.RawMessage) (json
 	if err != nil {
 		if os.IsNotExist(err) {
 			result := ToolResult{
-				Output:  fmt.Sprintf("no introspection data available for %q — file not yet generated at %s", topic, path),
+				Output:  fmt.Sprintf("no introspection data available for %q — file not yet generated at %s. The user can generate it with /introspect regenerate in chat or `overkill introspect` in the workspace.", topic, path),
 				Success: true,
 			}
 			return json.Marshal(result)

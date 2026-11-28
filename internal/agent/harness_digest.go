@@ -170,8 +170,14 @@ func (d *HarnessDigest) addLocked(it DigestItem) {
 		return
 	}
 	d.lastSeen[it.Key] = it.At
+	fam := digestFamily(it.Kind)
 	for _, p := range d.pending {
 		if p.Key == it.Key {
+			return
+		}
+		// One compaction is reported by several events (compact, then
+		// auto_compacted or pre_compact_done); keep the first while pending.
+		if fam != "" && digestFamily(p.Kind) == fam {
 			return
 		}
 	}
@@ -304,6 +310,18 @@ func digestKindLabel(kind string) string {
 	}
 }
 
+// digestFamily groups event kinds that describe the same harness action,
+// so one action yields one note ("" = no family).
+func digestFamily(kind string) string {
+	switch kind {
+	case "auto_compacted", "compact", "pre_compact_done":
+		return "compaction_done"
+	case "auto_compact_failed", "pre_compact_failed":
+		return "compaction_failed"
+	}
+	return ""
+}
+
 func payloadString(p map[string]any, key string) string {
 	if p == nil {
 		return ""
@@ -311,6 +329,14 @@ func payloadString(p map[string]any, key string) string {
 	switch v := p[key].(type) {
 	case string:
 		return strings.TrimSpace(v)
+	case []string:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if item = strings.TrimSpace(item); item != "" {
+				parts = append(parts, item)
+			}
+		}
+		return strings.Join(parts, "; ")
 	case fmt.Stringer:
 		return strings.TrimSpace(v.String())
 	case nil:

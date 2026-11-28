@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 )
 
 // PromptSection is one host-supplied block rendered into every request's
@@ -195,6 +197,25 @@ func truncateRunes(s string, max int) string {
 		keep = 0
 	}
 	return string(runes[:keep]) + marker
+}
+
+// EnsureTool registers t in the agent's tool registry unless a tool with
+// the same name is already there. Hosts use it when a context engine points
+// the model at a tool (overkill_introspect) that a runtime's own registry
+// may not include. Reports whether t was added.
+func (a *Agent) EnsureTool(t tools.Tool) bool {
+	if a == nil || t == nil || a.toolRegistry == nil {
+		return false
+	}
+	if a.toolRegistry.Has(t.Name()) {
+		return false
+	}
+	return a.toolRegistry.Register(t) == nil
+}
+
+// HasTool reports whether the agent's registry holds a tool named name.
+func (a *Agent) HasTool(name string) bool {
+	return a != nil && a.toolRegistry != nil && a.toolRegistry.Has(name)
 }
 
 // RegisterSlashCommand adds a host slash command (/name ...). Built-in
