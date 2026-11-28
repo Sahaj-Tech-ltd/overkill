@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
@@ -66,7 +67,20 @@ func (a *Agent) preToolCheckpoint(toolName, args string) (string, error) {
 	// Auto-snapshot via the git-based checkpoint manager when the tool
 	// is risky. This legacy manager is explicitly installed by callers only;
 	// shared production assembly uses the filesystem snapshotter instead.
-	if cm != nil && IsRisky(toolName) {
+	if cm.SessionMode() {
+		// Session git snapshots (hidden refs) are recorded before any tool that
+		// can change files. They never block the tool: the file checkpoints
+		// below remain the required recovery path; a failed git snapshot is
+		// reported as an event.
+		if IsRisky(toolName) || destructivePaths(toolName, args) != nil {
+			reason := "before " + toolName
+			if s, created, err := cm.AutoSnapshot(context.Background(), reason); err != nil {
+				a.emit("git_snapshot_failed", map[string]any{"tool": toolName, "error": err.Error(), "session_id": sid})
+			} else if created {
+				a.emit("git_snapshot_created", map[string]any{"tool": toolName, "hash": s.Hash, "ref": s.Ref, "message": s.Message, "session_id": sid})
+			}
+		}
+	} else if cm != nil && IsRisky(toolName) {
 		// Synchronous snapshot: the checkpoint must capture state BEFORE
 		// the tool modifies files. The prior async goroutine raced with
 		// tool execution and could snapshot after changes landed.
