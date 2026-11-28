@@ -719,7 +719,7 @@ test('runtimes run the CLI over SSH or in Docker, without local-only tools', asy
   await hub.saveRuntime({name: 'box', type: 'ssh', host: 'me@box', path: '/srv/app'});
   await hub.saveRuntime({name: 'dev', type: 'docker-exec', container: 'devbox'});
   assert.deepEqual((await hub.runtimes()).map(r => [r.name, r.type]), [['box', 'ssh'], ['dev', 'docker-exec']]);
-  assert.deepEqual(await hub.testRuntime({runtime: 'box', account: 'lead'}), {ok: true, detail: '2.1.0 (Claude Code)'});
+  assert.deepEqual(await hub.testRuntime({runtime: 'box', account: 'lead'}), {ok: true, detail: '2.1.319 (Claude Code)'});
   await assert.rejects(hub.startSession({name: 'lead', workspace, runtime: 'box', worktree: true}), /Worktrees/);
   for (const name of ['box', 'dev']) {
     const info = await hub.startSession({name: 'lead', workspace, runtime: name});

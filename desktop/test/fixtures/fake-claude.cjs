@@ -6,7 +6,7 @@ let fakeCost = 0, loopCount = 0;
 const dir = process.env.CLAUDE_CONFIG_DIR || '';
 const out = obj => process.stdout.write(JSON.stringify(obj) + '\n');
 if (process.env.ANTHROPIC_API_KEY) { console.error('leaked api key'); process.exit(9); }
-if (args[0] === '--version') { console.log('2.1.0 (Claude Code)'); process.exit(0); }
+if (args[0] === '--version') { const f = path.join(dir, 'fake-version'); console.log(fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '2.1.319 (Claude Code)'); process.exit(0); }
 if (args[0] === 'auth' && args[1] === 'status') {
   const signedIn = fs.existsSync(path.join(dir, 'signed-in'));
   out({loggedIn: signedIn, email: signedIn ? `${path.basename(dir)}@example.test` : undefined, subscriptionType: signedIn ? 'max' : undefined});

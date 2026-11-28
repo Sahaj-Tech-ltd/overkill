@@ -10,6 +10,7 @@ if (args[0] === 'login' && args[1] === 'status') {
   console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in');
   process.exit(ok ? 0 : 1);
 }
+if (args[0] === '--version') { const f = path.join(home, 'fake-version'); console.log(fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : 'codex-cli 0.171.0-alpha.13'); process.exit(0); }
 if (args[0] !== 'app-server') process.exit(2);
 const limited = fs.existsSync(path.join(home, 'limited'));
 let buf = '', turn = 0, pendingApproval = null, pendingInput = null;

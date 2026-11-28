@@ -1,0 +1,25 @@
+{"on":"initialize","result":{"userAgent":"codex-replay/0.171.0","codexHome":"/replay"}}
+{"on":"thread/start","result":{"thread":{"id":"thr-replay-1","preview":"","turns":[]},"model":"gpt-replay","reasoningEffort":"medium"}}
+{"on":"thread/resume","result":{"thread":{"id":"$thread","turns":[{"id":"turn-0","status":"interrupted","items":[{"type":"userMessage","id":"i1","content":[{"type":"text","text":"work slowly"}]}]}]},"model":"gpt-replay","reasoningEffort":"medium"}}
+{"on":"model/list","result":{"data":[{"id":"gpt-replay","model":"gpt-replay","displayName":"GPT Replay","description":"","hidden":false,"isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium","description":""}]}],"nextCursor":null}}
+{"on":"account/rateLimits/read","result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":"$now+3600"},"secondary":{"usedPercent":10,"windowDurationMins":10080,"resetsAt":"$now+86400"},"planType":"plus"}}}
+{"on":"mcpServerStatus/list","result":{"data":[]}}
+{"on":"turn/start","result":{"turn":{"id":"turn-1","status":"inProgress","items":[]}}}
+{"on":"turn/interrupt","result":{}}
+{"on":"turn/start:hello","notify":"turn/started","params":{"threadId":"$thread","turn":{"id":"turn-1","status":"inProgress"}}}
+{"on":"turn/start:hello","notify":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"turn-1","itemId":"m1","delta":"Hi "}}
+{"on":"turn/start:hello","raw":"not json at all"}
+{"on":"turn/start:hello","notify":"item/completed","params":{"threadId":"$thread","turnId":"turn-1","item":"broken"}}
+{"on":"turn/start:hello","raw":"{\"jsonrpc\":\"2.0\",\"id\":7}"}
+{"on":"turn/start:hello","notify":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":64,"windowDurationMins":300,"resetsAt":"$now+3600"}}}}
+{"on":"turn/start:hello","notify":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex_other_model","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":"$now+3600"}}}}
+{"on":"turn/start:hello","notify":"item/completed","params":{"threadId":"$thread","turnId":"turn-1","item":{"type":"agentMessage","id":"m1","text":"Hi there"}}}
+{"on":"turn/start:hello","notify":"thread/tokenUsage/updated","params":{"threadId":"$thread","turnId":"turn-1","tokenUsage":{"last":{"inputTokens":100,"cachedInputTokens":0,"outputTokens":10},"total":{"inputTokens":100,"cachedInputTokens":0,"outputTokens":10},"modelContextWindow":272000}}}
+{"on":"turn/start:hello","notify":"turn/completed","params":{"threadId":"$thread","turn":{"id":"turn-1","status":"completed"}}}
+{"on":"turn/start:work slowly","notify":"item/started","params":{"threadId":"$thread","turnId":"turn-1","item":{"type":"commandExecution","id":"c1","command":["npm","run","build"],"status":"inProgress"}}}
+{"on":"turn/start:work slowly","hang":true}
+{"on":"turn/start:Continue where you left off","notify":"item/completed","params":{"threadId":"$thread","turnId":"turn-1","item":{"type":"agentMessage","id":"m2","text":"continued after the restart"}}}
+{"on":"turn/start:Continue where you left off","notify":"turn/completed","params":{"threadId":"$thread","turn":{"id":"turn-1","status":"completed"}}}
+{"on":"turn/start:limit please","notify":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":"$now+3600"},"rateLimitReachedType":"primary"}}}
+{"on":"turn/start:limit please","notify":"error","params":{"error":{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"willRetry":false}}
+{"on":"turn/start:limit please","notify":"turn/completed","params":{"threadId":"$thread","turn":{"id":"turn-1","status":"failed","error":{"message":"You have hit your usage limit."}}}}
