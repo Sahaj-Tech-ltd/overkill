@@ -6,6 +6,12 @@
 //
 // Subcommands:
 //   /plan view — lists rendered plan HTML under <overkill home>/plans.
+//   /plan deep — same as /deepplan.
+//
+// Inline commands (slash_inline.go) do work instead of switching modes:
+//   /deepplan [folder]              — write plan.md, architecture.mmd and HTML
+//   /variant <models…> -- <prompt>  — compare one prompt across models with cost
+//   /diff [path]                    — unified diff of the working tree vs HEAD
 //
 // Mode reference:
 //   /safe  — safe mode: every tool call requires human approval
@@ -41,6 +47,10 @@ var knownCommands = map[string]string{
 	"build":   "auto",  // build mode = auto mode + plan execution
 	"think":   "think", // think mode = sequential multi-item processing
 	"compact": "safe",  // compact = trigger context compaction
+	// Inline commands (slash_inline.go); they never change the mode.
+	"deepplan": "",
+	"variant":  "",
+	"diff":     "",
 }
 
 // ParseSlashCommand checks if a message is a slash command and returns it.

@@ -2,12 +2,13 @@
 //
 // DeepPlanner runs a silent subagent that reads the codebase for 5-15 minutes,
 // builds a mental model, and produces three artifacts:
-//   - plan.md        — phased implementation plan for the build agent
-//   - architecture.mmd — Mermaid architecture diagram
-//   - plan.html       — DeepWiki-style rendered plan for human review
+//   - <project>-deep-plan.md     — phased implementation plan, loadable by /build
+//   - <project>-architecture.mmd — Mermaid architecture diagram
+//   - <project>-deep-plan.html   — DeepWiki-style rendered plan for human review
 //
-// Inspired by Amp Code's Oracle + Deep mode pattern: the planner "goes dark"
-// while reading/analysing, then surfaces everything at once.
+// All three land in <overkill home>/plans. The analysis is static (file
+// tree, dependency manifest, interfaces); it makes no model calls. Users
+// reach it through /deepplan (or /plan deep) in chat and the plan.deep RPC.
 package agent
 
 import (
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/pipeline"
 )
 
@@ -30,7 +32,7 @@ type DeepPlanner struct {
 	agent *Agent
 	// ProjectRoot is the directory to analyse.
 	ProjectRoot string
-	// Timeout bounds the entire planning run (default 15 min).
+	// Timeout bounds the entire planning run (commands.deep_plan_timeout_sec).
 	Timeout time.Duration
 	// ModelOverride pins a specific model for planning (empty = SmartRouter).
 	ModelOverride string
@@ -38,12 +40,14 @@ type DeepPlanner struct {
 
 // PlanOutput holds the artifacts produced by the planner.
 type PlanOutput struct {
-	PlanPath    string // ~/.overkill/plans/<name>.md
-	HTMLPath    string // ~/.overkill/plans/<name>.html
-	DiagramPath string // ~/.overkill/plans/<name>.mmd
-	DiagramSVG  string // inline SVG or HTML wrapper
+	PlanPath    string // <overkill home>/plans/<name>-deep-plan.md
+	HTMLPath    string // <overkill home>/plans/<name>-deep-plan.html ("" when rendering failed)
+	DiagramPath string // <overkill home>/plans/<name>-architecture.mmd
+	DiagramSVG  string // Mermaid source of the diagram
 	Phases      []PlanPhase
 	Title       string
+	Root        string // analysed directory
+	Elapsed     time.Duration
 }
 
 // NewDeepPlanner creates a planner bound to an agent.
@@ -51,7 +55,7 @@ func NewDeepPlanner(a *Agent, projectRoot string) *DeepPlanner {
 	return &DeepPlanner{
 		agent:       a,
 		ProjectRoot: projectRoot,
-		Timeout:     15 * time.Minute,
+		Timeout:     time.Duration(config.DefaultDeepPlanTimeoutSec) * time.Second,
 	}
 }
 
@@ -65,12 +69,20 @@ func (dp *DeepPlanner) Run(ctx context.Context) (*PlanOutput, error) {
 	}
 
 	start := time.Now()
+	root, err := resolvePlanRoot(dp.ProjectRoot)
+	if err != nil {
+		return nil, err
+	}
+	dp.ProjectRoot = root
 	log.Printf("deepplan: starting analysis of %s (timeout=%v)", dp.ProjectRoot, dp.Timeout)
 
 	// Phase 1: Codebase reconnaissance — build a project map.
-	projectMap, err := dp.buildProjectMap()
+	projectMap, err := dp.buildProjectMap(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("deepplan: project map: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("deepplan: %w", err)
 	}
 
 	// Phase 2: Generate the architecture diagram.
@@ -93,8 +105,10 @@ func (dp *DeepPlanner) Run(ctx context.Context) (*PlanOutput, error) {
 	}
 	output.Phases = phases
 	output.Title = projectMap.Name
+	output.Root = dp.ProjectRoot
 
 	elapsed := time.Since(start)
+	output.Elapsed = elapsed
 	log.Printf("deepplan: complete in %v — plan=%s, html=%s, diagram=%s",
 		elapsed.Round(time.Second), output.PlanPath, output.HTMLPath, output.DiagramPath)
 
@@ -113,7 +127,41 @@ type ProjectMap struct {
 	FileTree    string   // tree output
 }
 
-func (dp *DeepPlanner) buildProjectMap() (*ProjectMap, error) {
+// resolvePlanRoot makes root absolute and resolves symlinks once, so the
+// walk's "stays inside the root" checks compare like with like (on Windows
+// EvalSymlinks also normalises short names).
+func resolvePlanRoot(root string) (string, error) {
+	if strings.TrimSpace(root) == "" {
+		return "", fmt.Errorf("deepplan: no project folder")
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("deepplan: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("deepplan: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("deepplan: %s is not a folder", abs)
+	}
+	return abs, nil
+}
+
+// insideRoot reports whether path (already symlink-resolved) is root or
+// below it.
+func insideRoot(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func (dp *DeepPlanner) buildProjectMap(ctx context.Context) (*ProjectMap, error) {
 	root := dp.ProjectRoot
 	pm := &ProjectMap{
 		Name: filepath.Base(root),
@@ -141,40 +189,46 @@ func (dp *DeepPlanner) buildProjectMap() (*ProjectMap, error) {
 	}
 
 	// Walk the directory (depth-limited, no symlink following).
-	pm.Directories, pm.Entrypoints, pm.FileTree = walkProject(root, pm.Language, 4)
+	pm.Directories, pm.Entrypoints, pm.FileTree = walkProject(ctx, root, pm.Language, 4)
 
 	// Build dep graph description (with size limit).
 	pm.DepGraph = describeDependencies(root, pm.Language)
 
 	// Find key interfaces (depth-limited, no symlink following).
-	pm.Interfaces = findInterfaces(root, pm.Language, 3)
+	pm.Interfaces = findInterfaces(ctx, root, pm.Language, 3)
 
 	return pm, nil
 }
 
-func walkProject(root string, lang string, maxDepth int) (dirs []string, entrypoints []string, tree string) {
+// walkProject lists directories and files up to maxDepth. Paths it returns
+// use forward slashes on every platform.
+func walkProject(ctx context.Context, root string, lang string, maxDepth int) (dirs []string, entrypoints []string, tree string) {
 	var treeBuilder strings.Builder
-	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
 
 		// Resolve symlinks to prevent traversal outside project root.
 		resolved, evalErr := filepath.EvalSymlinks(path)
-		if evalErr == nil && !strings.HasPrefix(resolved, root) {
+		if evalErr == nil && !insideRoot(root, resolved) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
-		rel, _ := filepath.Rel(root, path)
-		if rel == "." {
+		relNative, _ := filepath.Rel(root, path)
+		if relNative == "." {
 			return nil
 		}
+		rel := filepath.ToSlash(relNative)
 
 		// Enforce max depth.
-		depth := strings.Count(rel, string(filepath.Separator))
+		depth := strings.Count(rel, "/")
 		if depth >= maxDepth {
 			if d.IsDir() {
 				return filepath.SkipDir
@@ -197,7 +251,7 @@ func walkProject(root string, lang string, maxDepth int) (dirs []string, entrypo
 		// Detect entrypoints.
 		switch lang {
 		case "go":
-			if strings.HasSuffix(d.Name(), ".go") && strings.Contains(path, "cmd/") && d.Name() == "main.go" {
+			if d.Name() == "main.go" && (rel == "main.go" || strings.HasPrefix(rel, "cmd/") || strings.Contains(rel, "/cmd/")) {
 				entrypoints = append(entrypoints, rel)
 			}
 		case "typescript":
@@ -251,13 +305,16 @@ func describeDependencies(root string, lang string) string {
 	return "No dependency file found."
 }
 
-func findInterfaces(root string, lang string, maxDepth int) []string {
+func findInterfaces(ctx context.Context, root string, lang string, maxDepth int) []string {
 	if lang != "go" {
 		return nil
 	}
 
 	var ifaces []string
-	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
 			return nil
 		}
@@ -270,7 +327,7 @@ func findInterfaces(root string, lang string, maxDepth int) []string {
 
 		// Skip symlinks outside root.
 		resolved, evalErr := filepath.EvalSymlinks(path)
-		if evalErr == nil && !strings.HasPrefix(resolved, root) {
+		if evalErr == nil && !insideRoot(root, resolved) {
 			return nil
 		}
 
@@ -287,7 +344,7 @@ func findInterfaces(root string, lang string, maxDepth int) []string {
 		}
 		content := string(data)
 		if strings.Contains(content, "type ") && strings.Contains(content, "interface {") {
-			ifaces = append(ifaces, fmt.Sprintf("file: %s", rel))
+			ifaces = append(ifaces, fmt.Sprintf("file: %s", filepath.ToSlash(rel)))
 		}
 		return nil
 	})
@@ -341,9 +398,8 @@ func buildComponents(pm *ProjectMap) []plannerDiagramComponent {
 	}
 
 	for _, dir := range pm.Directories {
-		parts := strings.SplitN(dir, "/", 2)
-		name := parts[0]
-		if len(parts) <= 1 || strings.Contains(name, ".") {
+		name := strings.SplitN(dir, "/", 2)[0]
+		if strings.Contains(name, ".") {
 			continue
 		}
 		if seen[name] {
@@ -433,37 +489,51 @@ func (dp *DeepPlanner) generatePlan(pm *ProjectMap, diagram string) (string, []P
 	b.WriteString(fmt.Sprintf("**Language:** %s  \n", pm.Language))
 	b.WriteString(fmt.Sprintf("**Root:** `%s`  \n\n", dp.ProjectRoot))
 
-	b.WriteString("## Architecture Diagram\n\n")
+	// Reference material uses level-3 headings and sits before the first
+	// level-2 heading: LoadPlan (used by /build) treats every "## " heading
+	// as a phase, so only the phases below are level 2.
+	b.WriteString("### Architecture Diagram\n\n")
 	b.WriteString("```mermaid\n")
 	b.WriteString(diagram)
 	b.WriteString("\n```\n\n")
 
-	b.WriteString("## Project Structure\n\n")
+	b.WriteString("### Project Structure\n\n")
 	b.WriteString("```\n")
-	b.WriteString(pm.FileTree)
+	// /build refuses plans over MaxPlanBytes; on very large trees list the
+	// folders only so the plan stays loadable.
+	if tree := pm.FileTree; len(tree) <= MaxPlanBytes/2 {
+		b.WriteString(tree)
+	} else {
+		dirs := strings.Join(pm.Directories, "/\n") + "/\n"
+		if len(dirs) > MaxPlanBytes/2 {
+			dirs = dirs[:MaxPlanBytes/2]
+		}
+		b.WriteString(dirs)
+		b.WriteString("(file list omitted: the tree is too large for a loadable plan)\n")
+	}
 	b.WriteString("\n```\n\n")
 
-	b.WriteString("## Entrypoints\n\n")
+	b.WriteString("### Entrypoints\n\n")
 	for _, ep := range pm.Entrypoints {
 		b.WriteString(fmt.Sprintf("- `%s`\n", ep))
 	}
 	b.WriteString("\n")
 
-	b.WriteString("## Key Files\n\n")
+	b.WriteString("### Key Files\n\n")
 	for _, kf := range pm.KeyFiles {
 		b.WriteString(fmt.Sprintf("- `%s`\n", kf))
 	}
 	b.WriteString("\n")
 
 	if len(pm.Interfaces) > 0 {
-		b.WriteString("## Key Interfaces\n\n")
+		b.WriteString("### Key Interfaces\n\n")
 		for _, iface := range pm.Interfaces {
 			b.WriteString(fmt.Sprintf("- %s\n", iface))
 		}
 		b.WriteString("\n")
 	}
 
-	b.WriteString("## Dependencies\n\n")
+	b.WriteString("### Dependencies\n\n")
 	b.WriteString("```\n")
 	b.WriteString(pm.DepGraph)
 	b.WriteString("\n```\n\n")
@@ -491,9 +561,8 @@ func (dp *DeepPlanner) generatePlan(pm *ProjectMap, diagram string) (string, []P
 	// Group directories by top-level component for fewer phases.
 	seen := map[string]bool{}
 	for _, dir := range pm.Directories {
-		parts := strings.SplitN(dir, "/", 2)
-		name := parts[0]
-		if seen[name] || strings.Contains(name, ".") || len(parts) <= 1 {
+		name := strings.SplitN(dir, "/", 2)[0]
+		if seen[name] || strings.Contains(name, ".") {
 			continue
 		}
 		seen[name] = true
@@ -510,34 +579,55 @@ func (dp *DeepPlanner) generatePlan(pm *ProjectMap, diagram string) (string, []P
 		}
 	}
 
-	b.WriteString("## Implementation Phases\n\n")
 	for _, p := range phases {
-		b.WriteString(fmt.Sprintf("### Phase %d: %s\n\n", p.Index, p.Title))
+		b.WriteString(fmt.Sprintf("## Phase %d: %s\n\n", p.Index, p.Title))
 		b.WriteString(fmt.Sprintf("%s\n\n", p.Description))
 	}
 
 	return b.String(), phases, nil
 }
 
-func (dp *DeepPlanner) writeArtifacts(planMD string, diagram string, name string) (*PlanOutput, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, fmt.Errorf("home dir: %w", err)
+// planFileStem turns a project folder name into a safe file name stem.
+func planFileStem(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
 	}
-	plansDir := filepath.Join(home, ".overkill", "plans")
+	stem := strings.Trim(b.String(), "-.")
+	if stem == "" {
+		stem = "project"
+	}
+	return stem
+}
+
+// writeArtifacts writes the plan, diagram and HTML into <overkill home>/plans
+// (the same folder RenderPlanToFile, /plan view and /build discovery use).
+// File names contain "plan" so FindPlanFiles discovers them.
+func (dp *DeepPlanner) writeArtifacts(planMD string, diagram string, name string) (*PlanOutput, error) {
+	home := overkillHome()
+	if home == "" {
+		return nil, fmt.Errorf("cannot resolve the Overkill home directory (set OVERKILL_HOME)")
+	}
+	plansDir := filepath.Join(home, "plans")
 	if err := os.MkdirAll(plansDir, 0o750); err != nil {
 		return nil, fmt.Errorf("mkdir plans: %w", err)
 	}
 
 	output := &PlanOutput{}
+	stem := planFileStem(name)
 
-	planPath := filepath.Join(plansDir, name+".md")
+	planPath := filepath.Join(plansDir, stem+"-deep-plan.md")
 	if err := os.WriteFile(planPath, []byte(planMD), 0o600); err != nil {
 		return nil, fmt.Errorf("write plan: %w", err)
 	}
 	output.PlanPath = planPath
 
-	diagramPath := filepath.Join(plansDir, name+".mmd")
+	diagramPath := filepath.Join(plansDir, stem+"-architecture.mmd")
 	if err := os.WriteFile(diagramPath, []byte(diagram), 0o600); err != nil {
 		return nil, fmt.Errorf("write diagram: %w", err)
 	}
@@ -546,7 +636,7 @@ func (dp *DeepPlanner) writeArtifacts(planMD string, diagram string, name string
 
 	htmlPath, err := pipeline.RenderPlanToFile([]byte(planMD), pipeline.RenderConfig{
 		Title:          name + " — Deep Plan",
-		Name:           name,
+		Name:           stem + "-deep-plan",
 		DiagramMermaid: diagram,
 	})
 	if err != nil {
@@ -561,10 +651,11 @@ func (dp *DeepPlanner) writeArtifacts(planMD string, diagram string, name string
 func fallbackDiagram(pm *ProjectMap) string {
 	var b strings.Builder
 	b.WriteString("flowchart TB\n")
-	b.WriteString(fmt.Sprintf("    title %s Architecture\n", mermaidSafeText(pm.Name)))
+	// "title" is not flowchart syntax; a %% comment keeps the name.
+	b.WriteString(fmt.Sprintf("    %%%% %s Architecture\n", mermaidSafeText(pm.Name)))
 	limit := min(10, len(pm.Directories))
 	for i := 0; i < limit; i++ {
-		b.WriteString(fmt.Sprintf("    N%d[%s]\n", i, mermaidSafeText(pm.Directories[i])))
+		b.WriteString(fmt.Sprintf("    N%d[\"%s\"]\n", i, mermaidSafeText(pm.Directories[i])))
 	}
 	return b.String()
 }
