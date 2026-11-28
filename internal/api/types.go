@@ -84,17 +84,20 @@ type SteerParams struct {
 // --- session ---
 
 type SessionInfo struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Name      string    `json:"name"`
-	Folder    string    `json:"folder"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Model     string    `json:"model"`
-	Provider  string    `json:"provider"`
-	Status    string    `json:"status"`
-	ParentID  string    `json:"parent_id,omitempty"`
-	Children  []string  `json:"children,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// TitleSource is "model" once a model wrote the title, "user" for a
+	// title the user chose, and empty for the first-message placeholder.
+	TitleSource string    `json:"title_source,omitempty"`
+	Name        string    `json:"name"`
+	Folder      string    `json:"folder"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Model       string    `json:"model"`
+	Provider    string    `json:"provider"`
+	Status      string    `json:"status"`
+	ParentID    string    `json:"parent_id,omitempty"`
+	Children    []string  `json:"children,omitempty"`
 }
 
 // ForkParams is the payload for agent.fork RPC calls.

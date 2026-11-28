@@ -129,6 +129,7 @@ func (s *Server) Close() {
 			log.Printf("bridge shutdown: %v", err)
 		}
 		s.stopBackground()
+		s.titles.stop()
 		if s.mcpManager != nil {
 			s.mcpManager.Stop()
 		}

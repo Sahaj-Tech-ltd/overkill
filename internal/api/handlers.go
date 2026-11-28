@@ -1150,17 +1150,18 @@ func unmarshalParams(data []byte, v interface{}) *RPCError {
 
 func toSessionInfo(s *session.Session) SessionInfo {
 	return SessionInfo{
-		ID:        s.ID,
-		Title:     s.Title,
-		Name:      s.Title,
-		Folder:    s.Folder,
-		CreatedAt: s.CreatedAt,
-		UpdatedAt: s.UpdatedAt,
-		Model:     s.Model,
-		Provider:  s.Provider,
-		Status:    s.Status,
-		ParentID:  s.ParentID,
-		Children:  s.Children,
+		ID:          s.ID,
+		Title:       s.Title,
+		TitleSource: titleSource(s),
+		Name:        s.Title,
+		Folder:      s.Folder,
+		CreatedAt:   s.CreatedAt,
+		UpdatedAt:   s.UpdatedAt,
+		Model:       s.Model,
+		Provider:    s.Provider,
+		Status:      s.Status,
+		ParentID:    s.ParentID,
+		Children:    s.Children,
 	}
 }
 
@@ -1395,6 +1396,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		},
 	})
 	a.RestoreHistory(sess.Messages)
+	a.SetCommandsConfig(s.cfg.Commands)
 	var evolution *learning.Engine
 	if runtime.EvolutionFactory != nil {
 		evolution, err = runtime.EvolutionFactory(prov)

@@ -64,6 +64,7 @@ type Server struct {
 	presenceObserver      string
 	presenceContext       context.Context
 	closeOnce             sync.Once
+	titles                titleWorker // background model session titles (session_titles.go)
 	admissionMu           sync.Mutex
 	sessionOperations     map[string]bool
 	sessionCancels        map[string]*sessionCancellation
@@ -508,6 +509,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "session.list":
 		result, rpcErr := s.handleSessionList(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "plan.deep":
+		resp.Result, resp.Error = s.handlePlanDeep(ctx, req.Params)
 	case "session.create":
 		result, rpcErr := s.handleSessionCreate(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -1047,9 +1050,18 @@ func (s *Server) getOrCreateAdmittedAgent(ctx context.Context, sessionID string)
 }
 
 // saveSessionState persists the current agent state into the session store.
-// PCA-1: Also auto-titles the session on first turn using GenerateTitle.
+// After the first exchange it also starts the background model title
+// (session_titles.go); the per-session lock keeps the two writes from
+// overwriting each other.
 func (s *Server) saveSessionState(ctx context.Context, sessionID string, a *agent.Agent) error {
-	return PersistAgentSession(ctx, s.sessionStore, sessionID, a)
+	lock := s.titles.sessionLock(sessionID)
+	lock.Lock()
+	err := PersistAgentSession(ctx, s.sessionStore, sessionID, a)
+	lock.Unlock()
+	if err == nil {
+		s.scheduleTitle(sessionID, a)
+	}
+	return err
 }
 
 // recordCreditTurn folds per-turn credit actions into the in-memory analyzer.

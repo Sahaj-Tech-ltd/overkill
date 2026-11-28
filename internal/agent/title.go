@@ -8,14 +8,33 @@ import (
 )
 
 // GenerateTitle asks the provider for a short, descriptive session title
-// based on the current conversation history. Used by the TUI immediately
-// after the first user-assistant exchange to replace the placeholder
-// "session 2026-01-01 12:34" with something useful (master plan §4.6).
+// using the session model. See GenerateTitleWithModel.
+func (a *Agent) GenerateTitle(ctx context.Context) (string, error) {
+	return a.GenerateTitleWithModel(ctx, "")
+}
+
+// ProviderModels lists the models the agent's provider offers (nil without
+// a provider). The API's title worker picks a cheap title model from it.
+func (a *Agent) ProviderModels() []providers.Model {
+	a.mu.RLock()
+	p := a.provider
+	a.mu.RUnlock()
+	if p == nil {
+		return nil
+	}
+	return p.Models()
+}
+
+// GenerateTitleWithModel asks the provider for a short, descriptive session
+// title based on the first user-assistant exchange. The API server calls it
+// in the background after the first exchange (internal/api/session_titles.go)
+// to replace the truncated-first-message placeholder. An empty model uses
+// the session model.
 //
-// Best-effort: a provider error returns ("", err) and the caller falls
-// back to the placeholder. Capped at 80 output tokens and a single
-// completion call — this should not be a hot-path cost.
-func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error) {
+// Best-effort: a provider error returns ("", err) and the caller keeps the
+// placeholder. Capped at 80 output tokens and a single completion call —
+// this should not be a hot-path cost. The history is not modified.
+func (a *Agent) GenerateTitleWithModel(ctx context.Context, titleModel string) (title string, titleErr error) {
 	a.mu.RLock()
 	hist := make([]providers.Message, 0, len(a.history))
 	for _, m := range a.history {
@@ -27,6 +46,9 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 	model := a.model
 	provider := a.provider
 	a.mu.RUnlock()
+	if titleModel != "" {
+		model = titleModel
+	}
 
 	if provider == nil || len(hist) == 0 {
 		return "", nil
