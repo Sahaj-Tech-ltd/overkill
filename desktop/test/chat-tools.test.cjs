@@ -40,3 +40,29 @@ test('context, compaction, usage and advisory text', () => {
   assert.equal(tools.advisoryText('status', {phase: 'thinking'}), null);
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
 });
+
+test('planning and chat commands: /deepplan, /variant, /diff and model titles', () => {
+  for (const command of ['/deepplan', '/variant', '/diff']) assert.ok(tools.SLASH.some(item => item.command === command), `${command} missing from the command list`);
+  assert.deepEqual(tools.slashMatches('/dee').map(item => item.command), ['/deepplan']);
+  assert.deepEqual(tools.slashMatches('/va').map(item => item.command), ['/variant']);
+  assert.deepEqual(tools.slashMatches('/di').map(item => item.command), ['/diff']);
+  assert.deepEqual(tools.deepPlanCommand('/deepplan'), {root: ''});
+  assert.deepEqual(tools.deepPlanCommand('/plan deep  internal/api '), {root: 'internal/api'});
+  assert.deepEqual(tools.deepPlanCommand('/DeepPlan My Folder'), {root: 'My Folder'});
+  assert.equal(tools.deepPlanCommand('/plan'), null);
+  assert.equal(tools.deepPlanCommand('/deepplanner'), null);
+  const answer = [
+    '**Model comparison** — 2 models · total $0.0020 · answers are not added to the conversation.', '',
+    '| # | Model | Cost | Tokens | Time |', '|---|---|---|---|---|', '| 1 | `a` | $0.0020 | 1,500 tokens | 1.0 s |', '',
+    '#### Variant 1: a', '', '_$0.0020 · 1,500 tokens · 1.0 s_', '', 'First **answer**', '#### not a variant heading', '',
+    '#### Variant 2: b', '', '_error · — · 0.2 s_', '', '> Error: boom', '',
+  ].join('\n');
+  const parsed = tools.variantSections(answer);
+  assert.match(parsed.summary, /^\*\*Model comparison\*\*/);
+  assert.deepEqual(parsed.variants.map(item => [item.model, item.stats, item.error]), [['a', '$0.0020 · 1,500 tokens · 1.0 s', false], ['b', 'error · — · 0.2 s', true]]);
+  assert.match(parsed.variants[0].body, /^First \*\*answer\*\*\n#### not a variant heading$/);
+  assert.equal(tools.variantSections('#### Variant 1: a\nx'), null);
+  assert.equal(tools.titlePending({title: 'please fix…'}), true);
+  assert.equal(tools.titlePending({title: 'Fix login', title_source: 'model'}), false);
+  assert.equal(tools.titlePending(null), false);
+});

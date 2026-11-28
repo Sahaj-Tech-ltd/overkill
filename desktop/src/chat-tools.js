@@ -11,9 +11,12 @@
   {command:'/auto',description:'Never ask; the agent checks its own work'},
   {command:'/plan',description:'Read-only; write a plan first'},
   {command:'/plan view',description:'List rendered plans'},
+  {command:'/deepplan',description:'Map this workspace: write plan.md, a diagram and an HTML plan'},
   {command:'/build',args:'<plan file>',description:'Run a plan file in auto mode'},
   {command:'/think',description:'Toggle tool preambles and one-by-one mode'},
   {command:'/compact',description:'Compact this chat’s history now'},
+  {command:'/variant',args:'<models> -- <prompt>',description:'Ask several models the same thing; answers side by side with cost'},
+  {command:'/diff',description:'Show uncommitted changes (add a path to narrow it)'},
   {command:'/goal set',args:'<objective>',description:'Set this chat’s goal'},
   {command:'/goal complete',description:'Mark the goal complete'},
   {command:'/goal blocked',description:'Mark the goal blocked'},
@@ -50,6 +53,30 @@
   if(['pause','resume','clear'].includes(action))return {control:action};
   return {error:'Use /goal set <objective>, /goal complete, /goal blocked, /goal pause, /goal resume or /goal clear.'};
  }
+ // /deepplan [folder] and /plan deep [folder]: the desktop runs these through
+ // the plan.deep backend call. Returns {root} or null for anything else.
+ function deepPlanCommand(text){
+  const match=/^\/(?:deepplan|plan\s+deep)(?:\s+([\s\S]*))?$/i.exec(typeof text==='string'?text.trim():'');
+  return match?{root:(match[1]||'').trim()}:null;
+ }
+ // A /variant answer (internal/agent/slash_inline.go FormatVariantReport):
+ // a summary, then '#### Variant N: <model>' sections whose first line is
+ // the cost/tokens/time. Returns null for any other answer.
+ function variantSections(text){
+  if(typeof text!=='string'||!text.startsWith('**Model comparison**'))return null;
+  const parts=text.split(/^#### Variant \d+: (.+)$/m);
+  if(parts.length<3)return null;
+  const variants=[];
+  for(let i=1;i+1<parts.length;i+=2){
+   const body=parts[i+1].replace(/^\n+/,'');
+   const stats=/^_([^\n]*)_\n?/.exec(body);
+   variants.push({model:parts[i].trim(),stats:stats?stats[1]:'',body:(stats?body.slice(stats[0].length):body).trim(),error:/^> Error:/m.test(body)});
+  }
+  return {summary:parts[0].trim(),variants};
+ }
+ // Model titles arrive a moment after the first answer; the session list is
+ // re-read until the title's source is the model (see session_titles.go).
+ function titlePending(session){return !!session&&!session.title_source;}
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;
   for(const item of messages||[]){const content=item.content??item.Content;if(typeof content==='string')chars+=content.length;}
@@ -82,6 +109,6 @@
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,deepPlanCommand,variantSections,titlePending,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);

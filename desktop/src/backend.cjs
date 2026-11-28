@@ -122,9 +122,10 @@ class Backend {
     const secrets = [this.secret, this.credentials?.token].filter(Boolean);
     return JSON.parse(JSON.stringify(value, (_key, item) => typeof item === 'string' ? secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), item) : item));
   }
-  async call(method, params) {
+  // timeoutMs: for calls the backend bounds itself (plan.deep); default 30 s.
+  async call(method, params, {timeoutMs = 30000} = {}) {
     const headers = this.headers();
-    const result = await boundedJSON(await fetch(`${this.credentials.address}/rpc`, {method: 'POST', headers, body: JSON.stringify({jsonrpc: '2.0', id: crypto.randomUUID(), method, params}), signal: AbortSignal.timeout(30000)}));
+    const result = await boundedJSON(await fetch(`${this.credentials.address}/rpc`, {method: 'POST', headers, body: JSON.stringify({jsonrpc: '2.0', id: crypto.randomUUID(), method, params}), signal: AbortSignal.timeout(timeoutMs)}));
     if (result.error) throw new Error(this.publicValue(result.error.message || 'Backend operation failed.'));
     return this.publicValue(result.result);
   }
