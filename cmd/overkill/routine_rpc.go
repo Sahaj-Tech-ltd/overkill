@@ -21,6 +21,9 @@ import (
 //   - routine.toggle: enable/disable from another process.
 func registerRoutineHandlers(srv *daemon.Server, engine *automation.RoutineEngine) {
 	srv.Register("routine.fire", routineFireHandler(engine))
+	// routine.list is the running daemon's live view (fire counts since it
+	// started); `overkill routine list` and the desktop Team view read the
+	// persisted store instead, so nothing in-tree calls it.
 	srv.Register("routine.list", routineListHandler(engine))
 	srv.Register("routine.toggle", routineToggleHandler(engine))
 }

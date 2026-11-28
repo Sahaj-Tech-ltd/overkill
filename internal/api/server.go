@@ -488,8 +488,17 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "coordination.reconciliation", "coordination.reconciliation.candidates", "coordination.reconcile":
 		resp.Result, resp.Error = s.handleUsageReconciliation(ctx, req.Method, req.Params)
+	// canvas.state: desktop canvas panel. canvas.reset: its Clear canvas
+	// button. canvas.apply has no UI caller on purpose: canvas JSONL is
+	// written by the agent's session-bound canvas tool, and this RPC is the
+	// same write for an embedding application.
 	case "canvas.state", "canvas.apply", "canvas.reset":
 		resp.Result, resp.Error = s.handleCanvas(ctx, req.Method, req.Params)
+	// coordination.callback.* and coordination.events are the application
+	// integration API for external receivers (signed webhooks and long-poll;
+	// docs/coordination-webhooks.md). Destinations come from operator config
+	// (OVERKILL_COORDINATION_CALLBACK_DESTINATIONS), never from a chat, so the
+	// desktop/TUI do not call them; their peer views use coordination.messages.
 	case "coordination.callback.rotate", "coordination.callback.subscribe", "coordination.callback.list", "coordination.callback.deliveries", "coordination.callback.cancel", "coordination.callback.retry":
 		resp.Result, resp.Error = s.handleCoordinationCallback(ctx, req.Method, req.Params)
 	case "coordination.review", "coordination.graph", "coordination.register", "coordination.peers", "coordination.messages", "coordination.send", "coordination.cancel", "coordination.events", "coordination.contract", "coordination.escalations", "coordination.usage", "coordination.message":
