@@ -216,3 +216,47 @@ test('exclusives list sanitises rows; switches follow the backend contract for e
   const old = createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID, validExclusiveKey, savedExclusives: async () => ({'a.b': false})});
   assert.deepEqual(await old.exclusives(), {available: false, items: [], saved: {'a.b': false}});
 });
+
+test('git snapshots: list, create and restore go through snapshots.* with validated input', async () => {
+  const hash = 'a'.repeat(40);
+  const backend = fakeChatBackend({
+    'snapshots.list': () => ({available: true, auto: true, keep: 50, snapshots: [{index: 0, hash, short: hash.slice(0, 10), message: 'before fs', created: '2026-11-28 10:00:00'}, {hash: 'not-hex'}]}),
+    'snapshots.create': params => ({snapshot: {hash, message: params.name || 'manual'}}),
+    'snapshots.rollback': params => ({message: `Restored ${params.target}`}),
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  const listed = await calls.snapshots('chat-1');
+  assert.equal(listed.available, true); assert.equal(listed.auto, true);
+  assert.deepEqual(listed.snapshots, [{hash, short: hash.slice(0, 10), message: 'before fs', created: '2026-11-28 10:00:00', index: 0}]);
+  assert.deepEqual(await calls.createSnapshot({sessionID: 'chat-1', name: ' good '}), {hash, message: 'good'});
+  assert.deepEqual(backend.calls.at(-1), ['snapshots.create', {session_id: 'chat-1', name: 'good'}]);
+  assert.deepEqual(await calls.restoreSnapshot({sessionID: 'chat-1', hash}), {message: `Restored ${hash}`});
+  await assert.rejects(calls.restoreSnapshot({sessionID: 'chat-1', hash: 'HEAD~1'}), /Invalid snapshot/);
+  const busy = fakeChatBackend({});
+  busy.streams.set('x', {});
+  await assert.rejects(createChatCalls({backend: busy, runOverkill: async () => ({}), sessionID}).restoreSnapshot({sessionID: 'chat-1', hash}), /Stop the current response/);
+  const old = await createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).snapshots('chat-1');
+  assert.equal(old.available, false); assert.equal(old.missing, true);
+});
+
+test('draft stash: save, list, pop and drop go through stash.*', async () => {
+  const entries = [];
+  const backend = fakeChatBackend({
+    'stash.save': ({text}) => { const entry = {id: `id-${entries.length + 1}`, text, saved_at: '2026-11-28T10:00:00Z'}; entries.unshift(entry); return {entry, count: entries.length, dropped: 0}; },
+    'stash.list': () => ({entries: [...entries, {id: 'bad id!', text: 'x'}]}),
+    'stash.pop': ({id} = {}) => { const index = id ? entries.findIndex(e => e.id === id) : 0; const [entry] = entries.splice(index, 1); return {entry}; },
+    'stash.drop': ({id}) => { entries.splice(entries.findIndex(e => e.id === id), 1); return {dropped: true}; },
+  });
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  await assert.rejects(calls.stashSave({text: '   '}), /draft/);
+  assert.deepEqual(await calls.stashSave({text: 'first draft'}), {id: 'id-1', count: 1, dropped: 0});
+  await calls.stashSave({text: 'second draft'});
+  const listed = await calls.stashList();
+  assert.deepEqual(listed.entries.map(e => e.text), ['second draft', 'first draft']);
+  assert.equal((await calls.stashPop({})).text, 'second draft');
+  assert.deepEqual(backend.calls.at(-1), ['stash.pop', {}]);
+  await assert.rejects(calls.stashPop({id: '../x'}), /Invalid stash entry/);
+  await calls.stashDrop({id: 'id-1'});
+  assert.deepEqual((await calls.stashList()).entries, []);
+  assert.deepEqual(await createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).stashList(), {available: false, entries: []});
+});

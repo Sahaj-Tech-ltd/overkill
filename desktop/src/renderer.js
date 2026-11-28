@@ -164,6 +164,9 @@ async function submitMessage(text, draft = null) {
   const clearDraft = () => { if (draft !== null && $('message').value === draft) $('message').value = ''; };
   // /doom opens DOOM in its own window; it never reaches the agent.
   if (harness.handleCommand(content)) { clearDraft(); return true; }
+  // /stash, /stash list, /stash pop [n]: the draft stash (stash.* RPCs).
+  const stash = window.overkillChatTools.stashCommand(content);
+  if (stash) { if (stash.error) { error(stash.error); return false; } if (await stashCommand(stash)) clearDraft(); return true; }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -523,7 +526,7 @@ function chatControls() {
   $('mode-chip').title = current && chatModes.has(current.id) ? (info(current.id).backendMode ? 'Mode reported by the backend' : 'Mode from this chat’s last mode reply') : 'Settings default';
   $('thinking-level').disabled = !ready || !!running || chatBusy;
   $('chat-model').disabled = !ready || !!running || chatBusy || !chatModels.length;
-  $('compact-now').disabled = !idle; $('checkpoints-open').disabled = !ready || !current;
+  $('compact-now').disabled = !idle; $('checkpoints-open').disabled = !ready || !current; $('stash-draft').disabled = !ready || !$('message').value.trim(); $('stash-open').disabled = !ready;
   const admitted = !!running && !(pendingSend?.id === running && !pendingSend.accepted);
   $('steer-row').hidden = !admitted || !current;
   $('goal-bar').hidden = !current || !ready;
@@ -686,6 +689,11 @@ function decorateLastAnswer() {
   add('Retry', 'Remove this exchange and ask again', () => void undoLast(true));
   add('Undo', 'Remove this exchange from the agent’s memory and put your message back in the composer', () => void undoLast(false));
   add('Fork', 'Start a new chat that branches from this point', () => void forkChat());
+  const lastText = answerText.get(last.querySelector('.answer-body')) || '';
+  if (window.overkillChatTools.isBtwReply(lastText)) {
+    add('Promote to chat', 'Add this side question and answer to the chat history (/btw promote)', () => void submitMessage('/btw promote'));
+    add('Discard', 'Forget this side answer (/btw drop)', () => void submitMessage('/btw drop'));
+  }
   add('Copy', 'Copy this answer', () => { const body = last.querySelector('.answer-body'); api.copyText(answerText.get(body) || body?.textContent || '').then(() => { $('activity').textContent = 'Answer copied.'; }).catch(e => error(e.message)); });
   last.append(bar);
   if (tools) chatControls();
@@ -745,6 +753,100 @@ function openCheckpoints() { if (!current) return; if (!$('checkpoints-dialog').
 $('checkpoints-open').addEventListener('click', openCheckpoints);
 $('checkpoints-refresh').addEventListener('click', () => { void loadCheckpoints(); });
 $('checkpoints-close').addEventListener('click', () => $('checkpoints-dialog').close());
+
+// Git snapshots (snapshots.*), in the Checkpoints dialog under the file checkpoints.
+async function loadSnapshots() {
+  const sessionID = current?.id; if (!sessionID) return;
+  $('snapshots-status').textContent = 'Loading…'; $('snapshots-list').replaceChildren();
+  try {
+    const result = await api.chat.snapshots(sessionID);
+    if (current?.id !== sessionID) return;
+    $('snapshots-take').disabled = !result.available || !!running;
+    if (!result.available) { $('snapshots-status').textContent = result.reason || 'Git snapshots are not available for this chat.'; return; }
+    const auto = result.auto ? `Taken automatically before tools that change files (keeping ${result.keep}).` : 'Automatic snapshots are off (Exclusives → Session Tools); /snapshot and Snapshot now still work.';
+    $('snapshots-status').textContent = result.snapshots.length ? auto : `No git snapshots for this chat yet. ${auto}`;
+    for (const item of result.snapshots) {
+      const row = document.createElement('li'), text = document.createElement('span');
+      text.textContent = `${item.created} · ${item.message || 'snapshot'} · ${item.short}`; text.title = item.hash;
+      const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = 'Restore'; restore.disabled = !!running;
+      restore.addEventListener('click', async () => {
+        if (restore.dataset.confirm !== 'true') { restore.dataset.confirm = 'true'; restore.textContent = 'Confirm restore'; return; }
+        restore.disabled = true; $('snapshots-status').textContent = 'Restoring…';
+        try { const done = await api.chat.restoreSnapshot({sessionID, hash: item.hash}); await loadSnapshots(); $('snapshots-status').textContent = done.message; }
+        catch (e) { $('snapshots-status').textContent = readableError(e.message); restore.disabled = false; }
+      });
+      row.append(text, restore); $('snapshots-list').append(row);
+    }
+  } catch (e) { $('snapshots-status').textContent = readableError(e.message); }
+}
+$('snapshots-take').addEventListener('click', async () => {
+  const sessionID = current?.id; if (!sessionID) return;
+  $('snapshots-take').disabled = true;
+  try { const snap = await api.chat.createSnapshot({sessionID}); await loadSnapshots(); $('snapshots-status').textContent = `Snapshot ${snap.hash.slice(0, 10)} saved.`; }
+  catch (e) { $('snapshots-status').textContent = readableError(e.message); $('snapshots-take').disabled = false; }
+});
+$('checkpoints-open').addEventListener('click', () => { void loadSnapshots(); });
+$('checkpoints-refresh').addEventListener('click', () => { void loadSnapshots(); });
+
+// Draft stash (stash.*): Stash button, Ctrl+S, /stash, and the Drafts dialog.
+async function stashDraft(text, {fromComposer = false} = {}) {
+  const draft = typeof text === 'string' ? text : '';
+  if (!draft.trim()) { error('There is nothing in the chat box to stash.'); return false; }
+  try {
+    const result = await api.chat.stashSave({text: draft});
+    if (fromComposer && $('message').value === draft) $('message').value = '';
+    error(); $('activity').textContent = `Draft stashed (${result.count} in the stash${result.dropped ? `; ${result.dropped} oldest dropped` : ''}). /stash pop or Drafts brings it back.`;
+    controls(); return true;
+  } catch (e) { error(readableError(e.message)); return false; }
+}
+async function restoreStash(id) {
+  const existing = $('message').value;
+  // Restoring never loses what is in the chat box: it is stashed first.
+  if (existing.trim()) { const saved = await stashDraft(existing, {fromComposer: true}); if (!saved) return false; }
+  const entry = await api.chat.stashPop(id ? {id} : {});
+  $('message').value = entry.text; $('message').focus(); controls();
+  $('activity').textContent = existing.trim() ? 'Draft restored; what was in the chat box was stashed.' : 'Draft restored from the stash.';
+  return true;
+}
+async function stashCommand(command) {
+  if (command.action === 'save') return stashDraft(command.text);
+  if (command.action === 'list') { await openStash(); return true; }
+  try {
+    const {entries} = await api.chat.stashList();
+    const entry = entries[command.index];
+    if (!entry) { error(entries.length ? `There is no draft ${command.index}; /stash list shows ${entries.length}.` : 'The stash is empty.'); return false; }
+    // The /stash pop command itself was in the chat box; replace it.
+    if ($('message').value.trim().toLowerCase().startsWith('/stash')) $('message').value = '';
+    await restoreStash(entry.id); return false;
+  } catch (e) { error(readableError(e.message)); return false; }
+}
+async function loadStash() {
+  $('stash-status').textContent = 'Loading…'; $('stash-list').replaceChildren();
+  try {
+    const result = await api.chat.stashList();
+    if (!result.available) { $('stash-status').textContent = 'This backend does not support the draft stash yet.'; return; }
+    $('stash-status').textContent = result.entries.length ? '' : 'No stashed drafts. Press Ctrl+S in the chat box to stash one.';
+    result.entries.forEach((item, index) => {
+      const row = document.createElement('li'), text = document.createElement('span');
+      text.className = 'stash-preview'; text.textContent = `${index}. ${item.text}`; text.title = item.savedAt;
+      const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = 'Restore';
+      restore.addEventListener('click', async () => { try { await restoreStash(item.id); $('stash-dialog').close(); } catch (e) { $('stash-status').textContent = readableError(e.message); } });
+      const drop = document.createElement('button'); drop.type = 'button'; drop.textContent = 'Delete';
+      drop.addEventListener('click', async () => {
+        if (drop.dataset.confirm !== 'true') { drop.dataset.confirm = 'true'; drop.textContent = 'Confirm delete'; return; }
+        try { await api.chat.stashDrop({id: item.id}); await loadStash(); } catch (e) { $('stash-status').textContent = readableError(e.message); }
+      });
+      row.append(text, restore, drop); $('stash-list').append(row);
+    });
+  } catch (e) { $('stash-status').textContent = readableError(e.message); }
+}
+async function openStash() { if (!$('stash-dialog').open) $('stash-dialog').showModal(); await loadStash(); }
+$('stash-draft').addEventListener('click', () => { void stashDraft($('message').value, {fromComposer: true}); });
+$('stash-open').addEventListener('click', () => { void openStash(); });
+$('stash-refresh').addEventListener('click', () => { void loadStash(); });
+$('stash-close').addEventListener('click', () => $('stash-dialog').close());
+$('message').addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') { event.preventDefault(); if (ready) void stashDraft($('message').value, {fromComposer: true}); } });
+$('message').addEventListener('input', () => { $('stash-draft').disabled = !ready || !$('message').value.trim(); });
 
 // Settings → Agent behaviour and Usage.
 var BEHAVIOUR_DEFAULTS = {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo'};
@@ -835,7 +937,10 @@ function paletteActions() {
     {label: 'Provider and agent behaviour settings', hint: 'thinking personality safety profile usage', run: () => $('settings-button').click(), enabled: !$('settings-button').disabled},
     {label: 'Compact now', hint: '/compact context', run: () => submitMessage('/compact'), enabled: idle},
     {label: 'Set goal…', hint: '/goal', run: () => $('goal-set').click(), enabled: idle},
-    {label: 'Checkpoints…', hint: 'restore files', run: openCheckpoints, enabled: ready && !!current},
+    {label: 'Checkpoints…', hint: 'restore files git snapshots rollback', run: openCheckpoints, enabled: ready && !!current},
+    {label: 'Stash draft', hint: 'Ctrl+S /stash', run: () => stashDraft($('message').value, {fromComposer: true}), enabled: ready && !!$('message').value.trim()},
+    {label: 'Stashed drafts…', hint: '/stash list /stash pop', run: openStash, enabled: ready},
+    {label: 'Promote side answer', hint: '/btw promote', run: () => submitMessage('/btw promote'), enabled: idle},
     {label: 'Retry last answer', run: () => undoLast(true), enabled: idle},
     {label: 'Undo last exchange', run: () => undoLast(false), enabled: idle},
     {label: 'Fork this chat', hint: 'branch', run: forkChat, enabled: idle},
