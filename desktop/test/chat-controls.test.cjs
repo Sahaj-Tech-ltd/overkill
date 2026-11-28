@@ -260,3 +260,11 @@ test('draft stash: save, list, pop and drop go through stash.*', async () => {
   assert.deepEqual((await calls.stashList()).entries, []);
   assert.deepEqual(await createChatCalls({backend: fakeChatBackend({}), runOverkill: async () => ({}), sessionID}).stashList(), {available: false, entries: []});
 });
+
+test('draft stash: a restored draft is never cut short (the backend enforces stash.max_entry_characters)', async () => {
+  const long = 'x'.repeat(70000);
+  const backend = fakeChatBackend({'stash.pop': () => ({entry: {id: 'id-1', text: long, saved_at: '2026-11-28T10:00:00Z'}}), 'stash.list': () => ({entries: [{id: 'id-1', text: long}]})});
+  const calls = createChatCalls({backend, runOverkill: async () => ({}), sessionID});
+  assert.equal((await calls.stashList()).entries[0].text.length, 70000);
+  assert.equal((await calls.stashPop({id: 'id-1'})).text.length, 70000);
+});

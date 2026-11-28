@@ -8,9 +8,11 @@ const MODEL_ID = /^[\w./:@+-]{1,200}$/;
 const CHECKPOINT_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$/;
 const SNAPSHOT_HASH = /^[0-9a-f]{4,64}$/;
 const STASH_ID = /^[0-9A-Za-z-]{1,80}$/;
+// Draft text is returned whole: the backend enforces stash.max_entry_characters,
+// and a restore (which removes the entry) must never cut a draft short.
 const stashEntries = entries => (Array.isArray(entries) ? entries : []).slice(0, 1000)
   .filter(e => e && typeof e === 'object' && STASH_ID.test(String(e.id || '')) && typeof e.text === 'string')
-  .map(e => ({id: String(e.id), text: e.text.slice(0, 64000), savedAt: typeof e.saved_at === 'string' ? e.saved_at.slice(0, 40) : ''}));
+  .map(e => ({id: String(e.id), text: e.text, savedAt: typeof e.saved_at === 'string' ? e.saved_at.slice(0, 40) : ''}));
 const missingMethod = error => /unknown method|method not found|not wired|unavailable|HTTP 501/i.test(String(error?.message || error));
 
 // `overkill checkpoint list --json` gives [{id, session_id, reason, created_at, files…}];
