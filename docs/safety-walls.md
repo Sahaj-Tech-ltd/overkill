@@ -88,7 +88,7 @@ Every detection emits a `loop_detected` event, a `loop_detected` stream status
 | `enabled` | `true` | Switch. |
 | `repeat_threshold` | `3` | Identical calls; `0` turns this check off. |
 | `failure_threshold` | `3` | Same failure; `0` turns this check off. |
-| `window` | `20` | Most recent tool calls of the turn considered. |
+| `window` | `20` | Most recent tool calls of the turn considered; `0` = the whole turn. |
 | `action` | `"steer"` | `steer` or `stop`. |
 | `stop_after_steers` | `2` | With `steer`: notes before the next detection stops the turn; `0` = never stop. |
 

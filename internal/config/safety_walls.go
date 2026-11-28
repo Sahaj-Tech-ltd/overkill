@@ -156,7 +156,7 @@ func (d DeployHoursConfig) Validate() error {
 //	enabled = true
 //	repeat_threshold = 3      # identical calls with identical results within the window
 //	failure_threshold = 3     # same failure (tool + error) within the window
-//	window = 20               # most recent tool calls of the turn looked at
+//	window = 20               # most recent tool calls of the turn looked at; 0 = the whole turn
 //	action = "steer"          # steer | stop
 //	stop_after_steers = 2     # steer: stop the turn on the detection after this many notes; 0 = never
 type LoopDetectionConfig struct {
