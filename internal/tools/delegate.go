@@ -105,7 +105,14 @@ func (d *DelegateTool) executeContract(ctx context.Context, c *subagent.Contract
 	if !d.manager.HasDriverFactory() {
 		return errorJSON("contract delegation requires a driver factory; pass goal/context for legacy mode"), nil
 	}
-	id, err := d.manager.SpawnFromFactory(ctx, c, workdir)
+	spawnCtx := ctx
+	if !wait {
+		// A background child must outlive this tool call: the agent's turn
+		// context is cancelled when the turn ends. It still stops on
+		// subagent cancel and when the session runtime is cleaned up.
+		spawnCtx = context.WithoutCancel(ctx)
+	}
+	id, err := d.manager.SpawnFromFactory(spawnCtx, c, workdir)
 	if err != nil {
 		return errorJSON(err.Error()), nil
 	}

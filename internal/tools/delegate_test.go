@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 	"github.com/stretchr/testify/assert"
@@ -206,4 +207,60 @@ func TestDelegateTool_DefaultContractRequiresActualDriver(t *testing.T) {
 	assert.NotContains(t, response, "status")
 	assert.Empty(t, manager.AutonomousList())
 	assert.Zero(t, manager.CostSummary().ChildrenCount)
+}
+
+// gatedStepDriver completes its output only once release is closed, and
+// reports a context error from Step when its context is cancelled.
+type gatedStepDriver struct {
+	release chan struct{}
+	spec    string
+}
+
+func (g *gatedStepDriver) Step(ctx context.Context) subagent.StepResult {
+	select {
+	case <-g.release:
+		return subagent.StepResult{ToolCalls: 1}
+	case <-ctx.Done():
+		return subagent.StepResult{Err: ctx.Err()}
+	}
+}
+func (g *gatedStepDriver) Budget() subagent.BudgetSnapshot {
+	return subagent.BudgetSnapshot{CurrentTokens: 10, MaxTokens: 100000}
+}
+func (g *gatedStepDriver) Compact(ctx context.Context) (subagent.BudgetSnapshot, error) {
+	return g.Budget(), nil
+}
+func (g *gatedStepDriver) CheckOutput(ctx context.Context, _ []subagent.Output) []string {
+	select {
+	case <-g.release:
+		return []string{g.spec}
+	default:
+		return nil
+	}
+}
+
+// delegate_task {contract} without wait returns at once; the child must keep
+// running after the agent's turn (the tool call's context) ends.
+func TestDelegateTool_ContractWithoutWaitOutlivesTheTurn(t *testing.T) {
+	mgr := newTestManager()
+	driver := &gatedStepDriver{release: make(chan struct{}), spec: "out.go"}
+	mgr.SetDriverFactory(func(c *subagent.Contract) (subagent.StepDriver, error) { return driver, nil })
+	d := NewDelegateTool(mgr)
+	in, _ := json.Marshal(map[string]any{"contract": map[string]any{
+		"id": "c-bg", "goal": "do thing",
+		"expected_outputs": []map[string]string{{"kind": "file", "spec": "out.go"}},
+	}})
+	turn, endTurn := context.WithCancel(context.Background())
+	out, err := d.Execute(turn, in)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "spawned")
+	endTurn()
+	time.Sleep(100 * time.Millisecond)
+	close(driver.release)
+	waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rep, err := mgr.AutonomousWait(waitCtx, "c-bg")
+	require.NoError(t, err)
+	require.NotNil(t, rep)
+	assert.Equal(t, "completed", rep.Status, "reason: %s", rep.Reason)
 }
