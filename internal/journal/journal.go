@@ -46,6 +46,11 @@ const (
 	// notification on completion. The gateway hub reads these out
 	// of the alert store and delivers to the user's active channels.
 	AlertTaskCompleted AlertType = "task_completed"
+
+	// AlertFileConflict fires when the FileStateTracker sees a sub-agent
+	// overwrite a file the main agent read, or two sub-agents write the same
+	// file (internal/orchestration). Shown in the desktop Alerts list.
+	AlertFileConflict AlertType = "file_conflict"
 )
 
 type Alert struct {

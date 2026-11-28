@@ -25,6 +25,14 @@ type RealWorkerConfig struct {
 	Provider  string // from SmartRouter.Route().Provider or fallback "xiaomi"
 	TaskIndex int    // index assigned by the manager for result tracking
 	MaxTokens int    // completion limit override; 0 uses model/provider default
+	// TaskID identifies the child in the manager (ChildRef.ID); FileState, when
+	// set, receives the child's successful file reads and writes under it so
+	// conflicts with the parent and siblings are detected.
+	TaskID    string
+	FileState *FileStateTracker
+	// OnTool, when set, is called after every tool call the child makes
+	// (live progress for orchestration views). Must not block.
+	OnTool func(ToolEntry)
 }
 
 // RealWorker performs one text-only completion from the supplied context. It
