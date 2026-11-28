@@ -59,9 +59,14 @@ type Manager struct {
 	// Contract-based autonomous children, keyed by contract.ID.
 	autonomous map[string]*autonomousEntry
 
-	// driverFactory builds a fresh StepDriver for a given contract. When
-	// nil the contract path on delegate_task returns an error.
-	driverFactory func(*Contract) (StepDriver, error)
+	// driverFactory builds a fresh StepDriver for a given contract and the
+	// directory it works in. When nil the contract path on delegate_task
+	// returns an error.
+	driverFactory func(c *Contract, workdir string) (StepDriver, error)
+
+	// defaultWorkdir is used for contracts spawned without a workdir (the
+	// session workspace). See SetDefaultWorkdir.
+	defaultWorkdir string
 
 	// router, when set, picks the cheapest capable model per sub-agent task.
 	// Falls back to the main model when nil or on routing failure.
@@ -130,11 +135,32 @@ func (m *Manager) SetRegistry(r *AgentRegistry) {
 	m.mu.Unlock()
 }
 
-// SetDriverFactory wires a per-contract StepDriver builder. cmd/overkill calls
-// this once at startup with a closure that constructs a clean child agent.
+// SetDriverFactory wires a per-contract StepDriver builder that does not need
+// the child's working directory. Prefer SetWorkdirDriverFactory.
 func (m *Manager) SetDriverFactory(f func(*Contract) (StepDriver, error)) {
+	if f == nil {
+		m.SetWorkdirDriverFactory(nil)
+		return
+	}
+	m.SetWorkdirDriverFactory(func(c *Contract, _ string) (StepDriver, error) { return f(c) })
+}
+
+// SetWorkdirDriverFactory wires a per-contract StepDriver builder. workdir is
+// the directory the child works in: its isolated worktree when the contract
+// asks for one, otherwise the requested or default workdir. cmd/overkill
+// installs it on every session manager with a closure that builds a clean,
+// scope-enforced child agent (childruntime.Factory.BuildContractDriver).
+func (m *Manager) SetWorkdirDriverFactory(f func(c *Contract, workdir string) (StepDriver, error)) {
 	m.mu.Lock()
 	m.driverFactory = f
+	m.mu.Unlock()
+}
+
+// SetDefaultWorkdir sets the working directory used for contracts spawned
+// without one (normally the session workspace).
+func (m *Manager) SetDefaultWorkdir(dir string) {
+	m.mu.Lock()
+	m.defaultWorkdir = dir
 	m.mu.Unlock()
 }
 
@@ -150,6 +176,9 @@ func (m *Manager) HasDriverFactory() bool {
 func (m *Manager) SpawnFromFactory(ctx context.Context, c *Contract, workdir string) (string, error) {
 	m.mu.RLock()
 	f := m.driverFactory
+	if workdir == "" {
+		workdir = m.defaultWorkdir
+	}
 	m.mu.RUnlock()
 	if f == nil {
 		return "", fmt.Errorf("subagent: no driver factory configured")
@@ -168,7 +197,7 @@ func (m *Manager) SpawnFromFactory(ctx context.Context, c *Contract, workdir str
 		}
 		workdir, release = isolated, rel
 	}
-	d, err := f(c)
+	d, err := f(c, workdir)
 	if err != nil {
 		if release != nil {
 			release(nil, err)
@@ -317,6 +346,14 @@ func (m *Manager) spawnContract(ctx context.Context, contract *Contract, driver 
 			}
 		}()
 		rep, err := r.Run(cctx)
+		// Drivers that own resources (a child agent) release them once the
+		// contract reaches a terminal state.
+		if closer, ok := driver.(interface{ Close() }); ok {
+			func() {
+				defer func() { _ = recover() }()
+				closer.Close()
+			}()
+		}
 		runFinalize(finalize, rep, err)
 		m.mu.Lock()
 		entry.report = rep
@@ -539,7 +576,7 @@ func (m *Manager) runChild(ctx context.Context, task Task, index int, ref *Child
 			model, provider = mid, prov
 		}
 	}
-	cfg := RealWorkerConfig{Tools: append([]string(nil), task.Toolset()...), Goal: task.Goal(), Context: task.Context(), MaxSteps: task.MaxIterations(), Timeout: m.cfg.ChildTimeout, Model: model, Provider: provider, TaskIndex: index}
+	cfg := RealWorkerConfig{Tools: append([]string(nil), task.Toolset()...), Goal: task.Goal(), Context: task.Context(), MaxSteps: task.MaxIterations(), Timeout: m.cfg.ChildTimeout, Model: model, Provider: provider, TaskIndex: index, TaskID: ref.ID, FileState: m.fileState}
 	var runner WorkerRunner
 	var err error
 	if factory != nil {
@@ -721,4 +758,15 @@ func (m *Manager) SpawnDecomposed(ctx context.Context, goal, contextStr string) 
 		}
 	}
 	return m.SpawnBatchAutoSplit(ctx, tasks)
+}
+
+// AutonomousGoal returns the goal of a registered contract child ("" when
+// unknown).
+func (m *Manager) AutonomousGoal(id string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if entry, ok := m.autonomous[id]; ok && entry.contract != nil {
+		return entry.contract.Goal
+	}
+	return ""
 }
