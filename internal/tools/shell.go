@@ -246,7 +246,9 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 		return nil, fmt.Errorf("shell: %w", err)
 	}
 	if s.bashValidate != nil {
-		if r := s.bashValidate(in.Command); r.Behavior == bash.Deny {
+		// Dangerous commands (rm -rf, curl | sh) are left to the approval
+		// flow, which already asked before this call (see bash.Refuses).
+		if r := s.bashValidate(in.Command); r.Refuses() {
 			return nil, fmt.Errorf("shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
 		}
 	}

@@ -96,14 +96,12 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 	// Bash security validator chain (port from Claude Code):
 	// runs before the generic CommandScanner for shell-specific checks.
 	if t.bashValidate != nil {
-		r := t.bashValidate(in.Command)
-		switch r.Behavior {
-		case bash.Deny:
+		// Ask verdicts and dangerous commands (rm -rf, curl | sh) are left
+		// to the agent's approval flow, which re-runs the chain: the safety
+		// profile decides whether they prompt (agent.PolicyRequiresApproval),
+		// and an approved command must still run.
+		if r := t.bashValidate(in.Command); r.Refuses() {
 			return nil, fmt.Errorf("pty_shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
-		case bash.Ask:
-			// The agent's approval flow re-runs the chain: when the safety
-			// profile confirms dangerous commands, an Ask result prompts
-			// (agent.PolicyRequiresApproval). Nothing to do here.
 		}
 	}
 

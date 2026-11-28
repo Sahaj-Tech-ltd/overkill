@@ -163,7 +163,7 @@ func shellSyntaxNeedsReview(toolName, args string) bool {
 	if strings.TrimSpace(cmd) == "" {
 		return false
 	}
-	return bash.Validate(cmd).Behavior == bash.Ask
+	return bash.Validate(cmd).NeedsReview()
 }
 
 // policyBlocks reports whether the safety profile refuses this call outright.
