@@ -571,7 +571,7 @@ test('account choice: auto picks by measured usage, skips accounts in a limit wi
   const w = world(t);
   const one = w.make();
   for (const name of ['a', 'b', 'c']) await w.account(one.hub, name);
-  await w.account(one.hub, 'x', 'codex');
+  const xDir = await w.account(one.hub, 'x', 'codex');
   const turn = async (name, text) => { const s = await one.hub.startSession({name, workspace: w.workspace}); await one.hub.send({session: s.id, text}); await one.next(ev('turn_end', s.id)); return s; };
   await turn('a', 'busy please');      // 90% used, allowed
   await turn('b', 'blocked please');   // weekly limit hit, resets tomorrow
@@ -586,8 +586,12 @@ test('account choice: auto picks by measured usage, skips accounts in a limit wi
   // Extra usage that is allowed is not a limit.
   await turn('a', 'overage please');
   assert.equal(one.hub.limitBlocked(one.hub.accountLimits.get('a')), false);
-  // Codex: account/rateLimits/updated at 100% puts the only Codex account in a limit window.
-  await turn('x', 'limit please');
+  // Codex: account/rateLimits/updated at 100% puts the only Codex account in a limit window. The hub
+  // reads the limits again after a limit hit, and a real Codex then reports the same window as reached.
+  const replayFile = path.join(xDir, 'replay.jsonl');
+  fs.writeFileSync(replayFile, fs.readFileSync(replayFile, 'utf8').replace('"primary":{"usedPercent":30,', '"rateLimitReachedType":"primary","primary":{"usedPercent":100,'));
+  const x = await turn('x', 'limit please');
+  await one.next(ev('resume', x.id, e => e.at > 0)); // after the second read
   await assert.rejects(one.hub.chooseAccount('codex'), /Every Codex account is over its usage limit until/);
   await one.hub.closeAll();
 
