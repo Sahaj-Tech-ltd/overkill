@@ -4,6 +4,7 @@ import { DialogContainer } from "../dialogs/dialog-container.tsx";
 import { Tabs, Tab } from "../design-system/Tabs.tsx";
 import { ConfigTab } from "./ConfigTab.tsx";
 import { SystemPromptTab } from "./SystemPromptTab.tsx";
+import { FeaturesTab, ExtensionsTab } from "./ToggleListTab.tsx";
 import type { BackendClient } from "../../backend/client.ts";
 import type { SessionUsageResult } from "../../backend/types.ts";
 import { useTheme } from "../../hooks/use-theme.ts";
@@ -247,6 +248,12 @@ export function SettingsPanel({
         </Tab>
         <Tab id="usage" title="Usage">
           <UsageTab backend={backend} />
+        </Tab>
+        <Tab id="features" title="Features">
+          <FeaturesTab backend={backend} contentHeight={contentHeight} />
+        </Tab>
+        <Tab id="extensions" title="Extensions">
+          <ExtensionsTab backend={backend} contentHeight={contentHeight} />
         </Tab>
       </Tabs>
     </DialogContainer>
