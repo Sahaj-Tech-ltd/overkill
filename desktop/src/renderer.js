@@ -166,7 +166,7 @@ async function submitMessage(text, draft = null) {
   if (harness.handleCommand(content)) { clearDraft(); return true; }
   // /deepplan and /plan deep run through the backend's plan.deep call.
   const deepPlan = window.overkillChatTools.deepPlanCommand(content);
-  if (deepPlan) { clearDraft(); return runDeepPlan(deepPlan.root); }
+  if (deepPlan) { if (loading) return false; clearDraft(); return runDeepPlan(deepPlan.root); }
   const goal = window.overkillChatTools.goalMessage(content);
   if (goal?.control) { clearDraft(); await goalControl(goal.control); return true; }
   if (goal) { if (goal.error) { error(goal.error); return false; } content = goal.message; }
@@ -471,7 +471,9 @@ async function runDeepPlan(root = '') {
       button.addEventListener('click', () => api.openPlanFile(file).catch(e => error(e.message)));
       actions.append(button);
     }
-    body.append(actions); decorateLastAnswer();
+    // No Retry/Undo/Fork bar: this reply is not part of the agent's history,
+    // so those actions would act on the previous exchange instead.
+    body.append(actions);
     $('activity').textContent = 'Deep plan written.';
   } catch (e) {
     if (current?.id === sessionID) { error(e.message); $('activity').textContent = 'Ready when you are.'; }
