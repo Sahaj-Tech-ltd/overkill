@@ -14,8 +14,10 @@ The same task is attempted by N independent child agents at once. Each branch:
 - runs in parallel with the others (no shared agent, no shared files).
 
 Each finished branch is scored: +1 for completing, +0.1 for a non-empty answer,
-penalties for errors, and, when `check_command` is set, ± `check_weight` for
-whether that command passes in the branch's worktree. With
+penalties for errors, and, when `check_command` is set, + `check_weight` when
+that command passes in the branch's worktree. A branch whose check fails is
+disqualified: its score drops by `check_weight` and is never above 0, so it can
+neither win nor cancel the others. With
 `cancel_losers_on_win` the first branch that completes with a positive score
 cancels the rest. The winner's work is committed on its branch (or merged when
 `merge_winner` is on); losing worktrees and branches are deleted unless
@@ -90,7 +92,7 @@ branch_max_steps = 30       # model calls per branch agent
 cancel_losers_on_win = true
 check_command = ""          # run in each finished branch's worktree, e.g. "go test ./..."
 check_timeout_seconds = 300
-check_weight = 1.0          # score added (pass) or subtracted (fail)
+check_weight = 1.0          # score added on pass, subtracted on fail (a failed check never wins)
 merge_winner = false        # merge the winner into the checked-out branch when clean
 keep_losers = false
 

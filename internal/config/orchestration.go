@@ -28,7 +28,8 @@ type LATSConfig struct {
 	CancelLosersOnWin *bool `toml:"cancel_losers_on_win"`
 	// CheckCommand, when set, runs in every finished branch's worktree
 	// (sh -c, or cmd /C on Windows without sh); passing adds CheckWeight to
-	// the branch score, failing subtracts it. Default empty (no check).
+	// the branch score; failing subtracts it and caps the score at 0, so a
+	// branch whose check fails never wins. Default empty (no check).
 	CheckCommand string `toml:"check_command"`
 	// CheckTimeoutSeconds bounds CheckCommand. Default 300.
 	CheckTimeoutSeconds int `toml:"check_timeout_seconds"`

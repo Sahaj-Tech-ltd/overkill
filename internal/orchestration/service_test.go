@@ -218,6 +218,59 @@ func TestRaceCheckCommandDecidesScore(t *testing.T) {
 	}
 }
 
+// With the default cancel_losers_on_win, a branch that finishes first but
+// fails the check command must not win and must not cancel a slower branch
+// that passes it.
+func TestRaceFailedCheckNeitherWinsNorCancelsOthers(t *testing.T) {
+	repo := gitRepo(t)
+	badDone := make(chan struct{})
+	s := New(Options{
+		SessionID: "s1", Workspace: repo, Manager: subagent.NewManager(subagent.Config{}),
+		Worktrees: worktree.NewManager(repo, ""),
+		Config:    config.OrchestrationConfig{LATS: config.LATSConfig{CheckCommand: "verify"}},
+		CheckRunner: func(ctx context.Context, cmd string, timeout time.Duration, workdir string) (int, string, string, error) {
+			if _, err := os.Stat(filepath.Join(workdir, "good.txt")); err == nil {
+				return 0, "ok", "", nil
+			}
+			return 1, "", "missing good.txt", nil
+		},
+		BranchWorker: func(workdir string, cfg subagent.RealWorkerConfig) (subagent.WorkerRunner, error) {
+			good := strings.Contains(cfg.Goal, defaultApproaches[1])
+			return workerFunc(func(ctx context.Context) (*subagent.Result, error) {
+				if !good {
+					_ = os.WriteFile(filepath.Join(workdir, "bad.txt"), []byte("x"), 0o644)
+					defer close(badDone)
+					return &subagent.Result{Status: "completed", Summary: "bad answer"}, nil
+				}
+				// The good branch finishes only after the bad one was scored.
+				select {
+				case <-badDone:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				time.Sleep(200 * time.Millisecond)
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				_ = os.WriteFile(filepath.Join(workdir, "good.txt"), []byte("x"), 0o644)
+				return &subagent.Result{Status: "completed", Summary: "good answer"}, nil
+			}), nil
+		},
+	})
+	defer s.Close()
+	id, err := s.StartRace(tools.LATSRaceRequest{Task: "make good"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := waitRace(t, s, id)
+	if snap.Winner != "b2" || snap.Branches[1].Status != BranchCompleted {
+		t.Fatalf("a failing check must not win or cancel the passing branch: %+v", snap)
+	}
+	if snap.Branches[0].Winner || snap.Branches[0].Score > 0 {
+		t.Fatalf("failed-check branch must score <= 0: %+v", snap.Branches[0])
+	}
+}
+
 func TestLATSUnavailableOutsideGit(t *testing.T) {
 	s := New(Options{Workspace: t.TempDir(), BranchWorker: func(string, subagent.RealWorkerConfig) (subagent.WorkerRunner, error) { return nil, nil }})
 	if s.LATSAvailability().Available {

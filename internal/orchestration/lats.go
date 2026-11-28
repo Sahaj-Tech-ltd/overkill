@@ -324,7 +324,10 @@ func (s *Service) runRace(ctx context.Context, r *race, task string, branches []
 			if check.Passed {
 				score += cfg.EffectiveCheckWeight()
 			} else {
-				score -= cfg.EffectiveCheckWeight()
+				// A failing check disqualifies the branch: it can neither
+				// win nor trigger winner-cancel (both need a positive
+				// score), whatever check_weight is.
+				score = min(score-cfg.EffectiveCheckWeight(), 0)
 			}
 		}
 		r.update(res.Branch.ID, func(st *BranchState) {
