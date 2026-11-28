@@ -33,6 +33,10 @@ function contractFromSpec(spec, {commands = [], isolate = false, merge = false} 
   if (!name || !endpoint) throw new Error('The contract needs a name and an interface.');
   const lines = value => (Array.isArray(value) ? value : String(value || '').split('\n')).map(line => String(line).trim()).filter(Boolean);
   const checks = lines(commands);
+  // An empty scope would let the child write anywhere (subagent.Contract treats
+  // no scope as unrestricted), so a run from the editor needs owned paths.
+  const scope = lines(spec.owned_paths);
+  if (!scope.length) throw new Error('Add at least one owned path: the run may write only inside the owned paths.');
   if (checks.length > MAX_COMMANDS) throw new Error(`Use at most ${MAX_COMMANDS} acceptance commands.`);
   const files = (Array.isArray(spec.artifacts) ? spec.artifacts : []).map(a => String(a?.path || '').trim()).filter(Boolean);
   if (!files.length && !checks.length) throw new Error('Add an artifact path to the contract or at least one acceptance command, so the run can be verified.');
@@ -43,7 +47,7 @@ function contractFromSpec(spec, {commands = [], isolate = false, merge = false} 
   const acceptance = checks.map((cmd, i) => ({name: `check ${i + 1}`, cmd, expect_exit: 0}));
   const outputs = files.map(path => ({kind: 'file', spec: path}));
   if (!outputs.length) outputs.push({kind: 'behavior', spec: 'acceptance commands pass'});
-  const contract = {goal, scope: lines(spec.owned_paths), expected_outputs: outputs, acceptance};
+  const contract = {goal, scope, expected_outputs: outputs, acceptance};
   if (isolate) { contract.isolation = 'worktree'; if (merge) contract.merge_back = true; }
   return contract;
 }

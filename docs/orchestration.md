@@ -57,7 +57,8 @@ Acceptance commands run with `sh -c`, or `cmd /C` on Windows machines without
 `sh`. Commands with shell chaining metacharacters are refused.
 
 The contract editor (Agents → Contracts → New/Edit contract) turns the draft
-into a contract: owned paths become the scope, artifact paths the expected
+into a contract: owned paths become the scope (at least one is required, since
+an empty scope would leave the child unrestricted), artifact paths the expected
 files, the acceptance criteria go into the goal, and the commands you list
 become acceptance checks. Progress appears in Agents → Sub-agents
 (outputs done/pending, acceptance results, a **Stop run** button).

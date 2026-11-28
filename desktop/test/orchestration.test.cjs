@@ -27,6 +27,9 @@ test('contract spec maps to a verifiable autonomous contract', () => {
   assert.deepEqual(behavior.expected_outputs, [{kind: 'behavior', spec: 'acceptance commands pass'}]);
   assert.equal(behavior.isolation, undefined);
   assert.throws(() => contractFromSpec({...spec, artifacts: []}, {commands: ''}), /artifact path|acceptance command/);
+  // No owned paths would mean an unscoped child: refused.
+  assert.throws(() => contractFromSpec({...spec, owned_paths: []}, {commands: 'go test ./...'}), /owned path/);
+  assert.throws(() => contractFromSpec({...spec, owned_paths: [' ', '']}, {commands: 'go test ./...'}), /owned path/);
 });
 
 const rawStatus = {ready: true, status: {
@@ -60,10 +63,11 @@ test('orchestration calls validate input and call only their RPCs', async () => 
   await assert.rejects(api.latsStart({sessionID: 's1', command: '/lats'}), /task/);
   await api.latsCancel({sessionID: 's1', raceID: 'race-0123abcd'});
   await assert.rejects(api.latsCancel({sessionID: 's1', raceID: '../x'}), /Invalid race/);
-  const run = await api.contractRun({sessionID: 's1', spec: {name: 'U', endpoint: 'GET /u', artifacts: [{path: 'u.go'}]}, commands: ''});
+  const run = await api.contractRun({sessionID: 's1', spec: {name: 'U', endpoint: 'GET /u', owned_paths: ['u.go'], artifacts: [{path: 'u.go'}]}, commands: ''});
   assert.equal(run.contractID, 'contract-9');
   assert.equal(calls.at(-1)[0], 'contract.run');
   assert.deepEqual(calls.at(-1)[1].contract.expected_outputs, [{kind: 'file', spec: 'u.go'}]);
+  assert.deepEqual(calls.at(-1)[1].contract.scope, ['u.go']);
   assert.equal(admitted, 3);
   assert.equal((await api.status({sessionID: 's1'})).races.length, 1);
   await assert.rejects(api.status({sessionID: 'evil'}), /bad session/);
