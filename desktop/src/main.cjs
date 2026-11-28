@@ -337,12 +337,14 @@ else {
     const gatewayCalls = {
       channels: () => gateways.channels(),
       state: () => gateways.state(),
-      save: input => gateways.save(input && typeof input === 'object' ? {account: input.account, workspace: input.workspace, channels: input.channels} : {}),
+      save: input => gateways.save(input && typeof input === 'object' ? {account: input.account, workspace: input.workspace, channels: input.channels, vision: input.vision} : {}),
       start: () => { if (policy?.disabled('gateways')) throw new Error("Your administrator's machine policy turns gateways off."); return gateways.start(); },
       stop: () => gateways.stop(),
       pairing: () => gateways.pairing(),
       approve: input => gateways.approve(input),
       deny: input => gateways.deny(input),
+      remove: input => gateways.remove(input),
+      unblock: input => gateways.unblock(input),
     };
     for (const [name, fn] of Object.entries(gatewayCalls)) register(`desktop:gateway:${name}`, fn);
     // Overkill's own tools for the desktop panels (memory, standing orders, playbooks, journal…).

@@ -94,6 +94,7 @@ func startGatewaysWithAgent(
 
 	// ── Dispatcher ──
 	disp := gateway.NewDispatcher(ag, router)
+	wireGatewaySafety(disp, cfg)
 	disp.Logger = log.New(os.Stderr, "[gateway] ", log.LstdFlags)
 	disp.ApplyGatewayLimits(gateway.GatewayLimitsCfg{
 		MaxTextLen:      cfg.Gateways.MaxTextLen,
@@ -109,6 +110,7 @@ func startGatewaysWithAgent(
 	if ownAgent != nil {
 		workspace, _ := os.Getwd()
 		wireGatewayRecovery(disp, ownAgent, homeDir, workspace, database)
+		attachGatewayLedger(ownAgent)
 	}
 
 	// ── Start configured channels ──

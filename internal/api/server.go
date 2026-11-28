@@ -38,6 +38,7 @@ import (
 	syncpkg "github.com/Sahaj-Tech-ltd/overkill/internal/sync"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/web"
 )
 
@@ -92,6 +93,8 @@ type Server struct {
 	// learningStore is wired into every agent created by this server
 	// so the TUI's agent loop can record and retrieve corrections (§6.5).
 	learningStore *learning.Store
+	// gatewayVision captions photos sent through the API bridge (nil: none).
+	gatewayVision vision.Describer
 	// featureMgr gates runtime feature flags (P1).
 	featureMgr *features.Manager
 	// featuresPath, when set, is where features.set persists flag changes.
@@ -252,6 +255,9 @@ type ServerConfig struct {
 	// and TUI subagent panel. Optional — nil-safe.
 	SubagentManager agent.SubagentManager
 
+	// GatewayVision, when set, captions images sent through the API bridge.
+	GatewayVision vision.Describer
+
 	// CostTracker, when set, powers the session.usage RPC endpoint.
 	// Optional — nil disables the endpoint.
 	CostTracker cost.Tracker
@@ -332,6 +338,7 @@ func NewServer(sc ServerConfig) *Server {
 		sessionRuntimeFactory: sc.SessionRuntimeFactory,
 		sessionRuntimes:       make(map[string]*SessionRuntime),
 		learningStore:         sc.LearningStore,
+		gatewayVision:         sc.GatewayVision,
 		featureMgr:            sc.FeatureManager,
 		featuresPath:          sc.FeaturesPath,
 		extensionsMgr:         extensionManager,
@@ -606,6 +613,10 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "session.usage":
 		result, rpcErr := s.handleSessionUsage(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "session.permissions":
+		resp.Result, resp.Error = s.handleSessionPermissions(ctx, req.Params)
+	case "session.privilege":
+		resp.Result, resp.Error = s.handleSessionPrivilege(ctx, req.Params)
 	case "todo.add":
 		result, rpcErr := s.handleTodoAdd(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr

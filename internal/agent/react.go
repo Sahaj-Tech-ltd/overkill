@@ -425,10 +425,17 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 	// Privilege gate (master plan §4.3): in reader mode, write-like calls
 	// are denied with a structured error the model can see and react to
 	// (e.g. ask the user to flip mode).
+	// With an escalation prompt wired, the user is asked to allow the call
+	// (once, or by switching the chat to writer mode) instead.
 	if g := a.privilege.Load(); g != nil {
-		if ok, why := g.Allow(name, input); !ok {
+		if ok, why := g.Allow(name, input); !ok && !a.escalateReader(name, input, why) {
 			return nil, fmt.Errorf("%w: %s", security.ErrWriteDenied, why)
 		}
+	}
+	// Hazards the user cleared for this exact call (escalation prompt or an
+	// earlier grant) are passed to the tool's own defense-in-depth scan.
+	if ids := a.takeApproved(name, string(input)); len(ids) > 0 {
+		ctx = security.WithApprovedPatterns(ctx, ids)
 	}
 
 	t, err := a.toolRegistry.Get(name)

@@ -460,6 +460,10 @@ type GatewayConfig struct {
 	QQ       QQConfig       `toml:"qq"`
 	Twilio   TwilioConfig   `toml:"twilio"`
 
+	// Pairing gates unknown senders behind a one-time code the owner
+	// approves (overkill pairing approve, or desktop Gateways → Pairing).
+	Pairing GatewayPairingConfig `toml:"pairing"`
+
 	// MaxTextLen caps the text per inbound message to prevent OOM from
 	// huge pastes. Default 100000.
 	MaxTextLen int `toml:"max_text_len"`
@@ -477,14 +481,44 @@ type GatewayConfig struct {
 	BackoffMaxSec int `toml:"backoff_max_sec"`
 }
 
+// GatewayPairingConfig is [gateways.pairing]: DM pairing for chat gateways.
+//
+//	[gateways.pairing]
+//	enabled = true        # default true; false answers every sender the adapter admits
+//	ttl_minutes = 60      # how long a pairing code stays valid
+//	max_pending = 3       # codes waiting per channel; the oldest is dropped
+//	[gateways.pairing.channels]
+//	telegram = "pairing"  # "pairing" (default for DM-capable gateways) or "open"
+//	bridge = "open"       # the HTTP sidecar bridge defaults to open
+//
+// Platform allowlists (allowed_chats, allowed_from, ...) still apply first;
+// pairing is an additional per-sender check on top of them.
+type GatewayPairingConfig struct {
+	Enabled    bool              `toml:"enabled"`
+	TTLMinutes int               `toml:"ttl_minutes"`
+	MaxPending int               `toml:"max_pending"`
+	Channels   map[string]string `toml:"channels,omitempty"`
+}
+
 // VisionConfig governs the standalone vision describer used by remote
-// gateways for inbound photos and by the vision_describe tool. Off by
-// default; provider must be "anthropic" today (more to come).
+// gateways for inbound photos and by the vision_describe tool. It is wired
+// whenever credentials are available; provider must be "anthropic" today.
+//
+// Without an api_key here, ANTHROPIC_API_KEY or an [[providers]] entry of
+// type "anthropic" with an api_key supplies the credentials.
 type VisionConfig struct {
+	// Enabled is kept for config compatibility and is not consulted: every
+	// bootstrapped config.toml carries enabled = false, so honouring it would
+	// switch captions off for everyone. Set provider = "off" to stop photos
+	// being sent to the vision model.
 	Enabled  bool   `toml:"enabled"`
-	Provider string `toml:"provider"` // "anthropic"
+	Provider string `toml:"provider"` // "anthropic" (default) or "off"
 	APIKey   string `toml:"api_key"`  // falls back to ANTHROPIC_API_KEY
 	Model    string `toml:"model"`    // e.g. claude-sonnet-4-5-20250929
+	// TimeoutSec bounds one gateway image caption. Default 30.
+	TimeoutSec int `toml:"timeout_sec"`
+	// MaxConcurrent caps simultaneous gateway caption calls. Default 4.
+	MaxConcurrent int `toml:"max_concurrent"`
 }
 
 // PluginsConfig governs the subprocess plugin runtime. Disabled is a list
@@ -662,6 +696,17 @@ type SecurityConfig struct {
 	MaxCommandLen  int      `toml:"max_command_len"`
 	// SandboxEnabled is retained for config compatibility; true is unsupported.
 	SandboxEnabled bool `toml:"sandbox_enabled"`
+	// AskToOverrideBlocks makes the desktop/TUI chat ask before giving up on
+	// a tool call the command scanner blocked on an overridable deny pattern
+	// (Allow once / Allow for the rest of this chat / Deny). Non-overridable
+	// hazards (encoded payloads, over-long commands) are never offered, and
+	// the auto level never asks. Default true.
+	AskToOverrideBlocks bool `toml:"ask_to_override_blocks"`
+	// PrivilegeMode is the starting privilege-gate mode for chat sessions:
+	// "writer" (default; tools run normally) or "reader" (write-like tools
+	// ask before running; switchable per chat in the desktop Permissions
+	// dialog).
+	PrivilegeMode string `toml:"privilege_mode"`
 }
 
 type SessionConfig struct {

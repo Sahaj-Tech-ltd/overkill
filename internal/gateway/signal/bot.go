@@ -218,7 +218,8 @@ type signalEnvelope struct {
 	Envelope struct {
 		Source       string `json:"source"`
 		SourceNumber string `json:"sourceNumber"`
-		SourceName   string `json:"sourceName"`
+		SourceName   string `json:"sourceName"` // profile name: user-chosen, display only
+		SourceUUID   string `json:"sourceUuid"`
 		DataMessage  *struct {
 			Timestamp int64  `json:"timestamp"`
 			Message   string `json:"message"`
@@ -287,6 +288,7 @@ func (b *Bot) handle(ctx context.Context, env signalEnvelope) {
 		Channel:  "signal",
 		ChatKey:  "signal:" + env.Envelope.SourceNumber,
 		From:     from,
+		SenderID: firstNonEmptyString(env.Envelope.SourceNumber, env.Envelope.SourceUUID, env.Envelope.Source),
 		Text:     dm.Message,
 		IsDirect: true, // signal-cli REST treats all messages as direct
 	}
@@ -390,4 +392,14 @@ func (r *signalReply) Error(ctx context.Context, handle string, err error) error
 // native typing indicator.
 func (r *signalReply) StartTyping() (stop func()) {
 	return func() {}
+}
+
+// firstNonEmptyString returns the first non-blank value.
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

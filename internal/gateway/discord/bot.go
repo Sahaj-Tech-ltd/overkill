@@ -421,15 +421,17 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		return
 	}
 
-	from := ""
+	from, senderID := "", ""
 	if m.Author != nil {
 		from = m.Author.Username
+		senderID = m.Author.ID // stable snowflake; usernames can change hands
 	}
 
 	in := gateway.Inbound{
 		Channel:  "discord",
 		ChatKey:  m.ChannelID, // one chat per channel/DM
 		From:     from,
+		SenderID: senderID,
 		Text:     text,
 		IsDirect: isDM,
 	}

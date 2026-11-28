@@ -114,6 +114,26 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
       catch (error) { if (missingMethod(error)) return {available: false}; throw error; }
     },
     checkpoints: async id => { ready(); return {checkpoints: await listCheckpoints(sessionID(id))}; },
+    // Permission ledger (session.permissions): the chat's recent approvals,
+    // refusals and overridden blocks, newest first, plus its privilege mode.
+    permissions: async id => {
+      ready();
+      try {
+        const result = await backend.call('session.permissions', {session_id: sessionID(id), limit: 200});
+        const entries = (Array.isArray(result?.entries) ? result.entries : []).map(e => ({
+          at: String(e?.ts || ''), tool: String(e?.tool || ''), args: String(e?.args || '').slice(0, 600), decision: String(e?.decision || ''),
+          risk: String(e?.risk || ''), kind: String(e?.kind || ''), reason: String(e?.reason || '').slice(0, 400),
+        }));
+        return {available: true, entries, privilegeMode: String(result?.privilege_mode || ''), live: result?.live === true};
+      } catch (error) { if (missingMethod(error)) return {available: false}; throw error; }
+    },
+    // Reader mode makes write-like tools ask first (session.privilege).
+    setPrivilege: async input => {
+      ready(); admit();
+      const {sessionID: id, mode} = object(input);
+      if (mode !== 'reader' && mode !== 'writer') throw new Error('Choose reader or writer mode.');
+      return backend.call('session.privilege', {session_id: sessionID(id), mode});
+    },
     restoreCheckpoint: async input => {
       ready(); admit(); idle();
       const value = object(input), id = sessionID(value.sessionID);

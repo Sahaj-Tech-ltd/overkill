@@ -47,10 +47,20 @@ func (a *Agent) preToolScan(toolName, args string) (bool, string) {
 		if err != nil || result == nil {
 			continue
 		}
+		if result.Overridden {
+			// An earlier "allow for this chat" grant lifted the block; let the
+			// tool's own scan know these hazards are cleared for this call.
+			a.markApproved(toolName, args, result.Grants)
+		}
 		if result.Blocked {
 			reason := scanner.Name() + " blocked tool execution"
 			if len(result.Findings) > 0 && result.Findings[0].Description != "" {
 				reason += ": " + result.Findings[0].Description
+			}
+			// Overridable blocks ask the user (desktop/TUI approval prompt)
+			// when an escalation prompt is wired; otherwise they stay final.
+			if a.escalateScan(scanner, payload, toolName, args, reason, result) {
+				continue
 			}
 			return true, reason
 		}

@@ -1371,6 +1371,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		return nil, fmt.Errorf("api: compactor: %w", err)
 	}
 	registry = boundRegistry
+	// Per-chat grants: "Allow for the rest of this chat" on a blocked command
+	// lives in this manager, which the command scanner consults.
+	permissions := security.NewPermissionManager()
 	a := agent.New(agent.Config{
 		Workspace:         sess.Folder,
 		InstructionSource: instructionSource,
@@ -1387,6 +1390,8 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		MaxTokens:         outputTokens,
 		Scanners: []security.Scanner{
 			security.NewCommandScanner(
+				security.WithProjectPath(sess.Folder),
+				security.WithPermissionManager(permissions),
 				security.WithExtraDenyPatterns(s.cfg.Security.DenyPatterns),
 				security.WithForbiddenPaths(s.cfg.Security.ForbiddenPaths),
 				security.WithMaxCommandLen(s.cfg.Security.MaxCommandLen),
@@ -1395,6 +1400,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		},
 	})
 	a.RestoreHistory(sess.Messages)
+	s.wirePermissionSafety(a, sessionID)
 	var evolution *learning.Engine
 	if runtime.EvolutionFactory != nil {
 		evolution, err = runtime.EvolutionFactory(prov)

@@ -165,8 +165,10 @@ func runBridge(cmd *cobra.Command, args []string) error {
 
 	// Gateway dispatcher.
 	disp := gateway.NewDispatcher(ag, router)
+	wireGatewaySafety(disp, cfg)
 	disp.Logger = logger
 	wireGatewayRecovery(disp, ag, homeDir, cwd, nil)
+	attachGatewayLedger(ag)
 
 	// Bridge config.
 	listen := "127.0.0.1:7799"

@@ -177,3 +177,39 @@ test('WhatsApp pairing runs `overkill whatsapp pair` in the gateway home and str
   assert.equal(events.at(-1).done, true);
   assert.equal(events.at(-1).ok, true);
 });
+
+test('pairing is on per gateway unless unticked, and the photo key goes to [vision] sealed', async t => {
+  const {dir, gw, spawned} = setup(t);
+  const tg = gw.channels().find(c => c.name === 'telegram');
+  assert.ok(tg.fields.some(f => f.key === 'require_pairing' && f.type === 'bool' && f.value === true), 'every gateway offers the pairing switch');
+  let state = await gw.save({account: 'lead', workspace: dir, vision: {api_key: 'sk-ant-photo', model: 'claude-opus-4-5'},
+    channels: {telegram: {enabled: true, values: {bot_token: 't'}}, discord: {enabled: true, values: {bot_token: 'd', require_pairing: false}}}});
+  assert.equal(state.channels.telegram.values.require_pairing, true);
+  assert.equal(state.channels.discord.values.require_pairing, false);
+  assert.deepEqual(state.vision, {configured: true, api_key: '••••••••', model: 'claude-opus-4-5'});
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'gateways.json'), 'utf8'), /sk-ant-photo/);
+  await gw.start();
+  const toml = fs.readFileSync(path.join(dir, 'gateway-home', 'config.toml'), 'utf8');
+  assert.match(toml, /\[gateways\.telegram\]\nenabled = true\nbot_token = "t"\n\n/);
+  assert.match(toml, /\[gateways\.pairing\]\nenabled = true\n\n\[gateways\.pairing\.channels\]\ntelegram = "pairing"\ndiscord = "open"\n/);
+  assert.match(toml, /\[vision\]\nenabled = true\nprovider = "anthropic"\napi_key = "sk-ant-photo"\nmodel = "claude-opus-4-5"/);
+  assert.equal(spawned.length, 1);
+  await gw.stop();
+  state = await gw.save({vision: {api_key: ''}});
+  assert.equal(state.vision.configured, true, 'a blank key keeps the saved one');
+  state = await gw.save({vision: {clear: true}});
+  assert.equal(state.vision.configured, false);
+  await assert.rejects(gw.save({vision: {model: 'bad model"'}}), /valid model/);
+});
+
+test('deny, remove and unblock run the matching pairing commands', async t => {
+  const {gw} = setup(t);
+  const ran = [];
+  gw.cli = async args => { ran.push(args); return JSON.stringify({pending: [], known: [], blocked: []}); };
+  await gw.deny({channel: 'telegram', id: 'u-1'});
+  await gw.remove({channel: 'telegram', id: 'u-2'});
+  await gw.unblock({channel: 'signal', id: '+1555'});
+  assert.deepEqual(ran.filter(a => a[1] !== 'list'), [['pairing', 'deny', 'telegram', 'u-1'], ['pairing', 'remove', 'telegram', 'u-2'], ['pairing', 'unblock', 'signal', '+1555']]);
+  await assert.rejects(gw.deny({channel: 'telegram', id: '--all'}), /Invalid sender/);
+  await assert.rejects(gw.unblock({channel: 'Tele gram', id: 'x'}), /Invalid channel/);
+});

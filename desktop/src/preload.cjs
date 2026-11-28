@@ -73,7 +73,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   importer: Object.freeze({scan: () => ipcRenderer.invoke('desktop:import:scan'), apply: input => ipcRenderer.invoke('desktop:import:apply', input)}),
   database: Object.freeze(Object.fromEntries(['state', 'start', 'stop', 'pull', 'useExternal', 'forget'].map(name => [name, input => ipcRenderer.invoke(`desktop:db:${name}`, input)]))),
   daemon: Object.freeze(Object.fromEntries(['state', 'start', 'stop'].map(name => [name, input => ipcRenderer.invoke(`desktop:daemon:${name}`, input)]))),
-  gateways: Object.freeze(Object.fromEntries(['channels', 'state', 'save', 'start', 'stop', 'pairing', 'approve', 'deny'].map(name => [name, input => ipcRenderer.invoke(`desktop:gateway:${name}`, input)]))),
+  gateways: Object.freeze(Object.fromEntries(['channels', 'state', 'save', 'start', 'stop', 'pairing', 'approve', 'deny', 'remove', 'unblock'].map(name => [name, input => ipcRenderer.invoke(`desktop:gateway:${name}`, input)]))),
   schedules: Object.freeze(Object.fromEntries(['list', 'add', 'remove', 'enable', 'run'].map(name => [name, input => ipcRenderer.invoke(`desktop:schedule:${name}`, input)]))),
   terminal: Object.freeze(Object.fromEntries(['run', 'list', 'output', 'input', 'kill', 'remove']
     .map(name => [name, input => ipcRenderer.invoke(`desktop:terminal:${name}`, input)]).concat([['onEvent', callback => {
@@ -81,7 +81,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       ipcRenderer.on('desktop:terminal-event', listener);
       return () => ipcRenderer.removeListener('desktop:terminal-event', listener);
     }]]))),
-  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
+  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'permissions', 'setPrivilege', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
   focusWindow: () => ipcRenderer.invoke('desktop:focusWindow'),
   onEvent: callback => {
     const listener = (_event, value) => callback(value);

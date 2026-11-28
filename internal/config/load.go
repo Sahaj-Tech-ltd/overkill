@@ -55,11 +55,13 @@ func Default() *Config {
 			Language: "en",
 		},
 		Security: SecurityConfig{
-			AutonomyLevel:  "supervised",
-			DenyPatterns:   []string{},
-			ForbiddenPaths: []string{},
-			MaxCommandLen:  4096,
-			SandboxEnabled: false,
+			AutonomyLevel:       "supervised",
+			DenyPatterns:        []string{},
+			ForbiddenPaths:      []string{},
+			MaxCommandLen:       4096,
+			AskToOverrideBlocks: true,
+			PrivilegeMode:       "writer",
+			SandboxEnabled:      false,
 		},
 		Session: SessionConfig{
 			AutoTitle:   true,
@@ -85,6 +87,7 @@ func Default() *Config {
 		},
 		DatabaseURL: dbURL,
 		Gateways: GatewayConfig{
+			Pairing:           GatewayPairingConfig{Enabled: true, TTLMinutes: 60, MaxPending: 3},
 			MaxTextLen:        100_000,
 			MaxImageBytes:     20_000_000,
 			RateLimitPerMin:   10,
@@ -107,6 +110,10 @@ func Default() *Config {
 		},
 		Sync: SyncConfig{
 			PushTimeoutSec: 30,
+		},
+		Vision: VisionConfig{
+			TimeoutSec:    30,
+			MaxConcurrent: 4,
 		},
 		MediaGen: MediaGenConfig{
 			QueueURL:          DefaultFalQueueURL,

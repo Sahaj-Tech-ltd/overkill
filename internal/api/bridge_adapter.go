@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	bridgegw "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/bridge"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 )
 
@@ -48,6 +50,16 @@ func (s *Server) newAPIBridge(ctx context.Context) (*bridgegw.Bridge, error) {
 	dispatcher := gateway.NewDispatcher(&bridgeAgent{state: state}, router)
 	dispatcher.ApplyGatewayLimits(gateway.GatewayLimitsCfg{MaxTextLen: limits.MaxTextLen, MaxImageBytes: limits.MaxImageBytes, RateLimitPerMin: limits.RateLimitPerMin, UpdateEveryMs: limits.UpdateEveryMs})
 	dispatcher.CostTracker = s.costTracker
+	// Same pairing store and policy as the chat gateways. The bridge defaults
+	// to open ([gateways.pairing.channels] bridge = "pairing" turns it on).
+	pairing := security.NewPairingStore(filepath.Join(home, "pairing"))
+	pairing.SetLimits(time.Duration(limits.Pairing.TTLMinutes)*time.Minute, limits.Pairing.MaxPending)
+	dispatcher.Pairing = gateway.NewStorePairingGate(pairing, limits.Pairing.Enabled, limits.Pairing.Channels)
+	if s.gatewayVision != nil {
+		dispatcher.Vision = s.gatewayVision
+	} else {
+		dispatcher.VisionUnavailable = "no vision model is configured for the API bridge"
+	}
 	listen := cfg.Listen
 	if listen == "" {
 		listen = "127.0.0.1:7799"

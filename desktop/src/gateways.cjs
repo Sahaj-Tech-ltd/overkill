@@ -139,6 +139,17 @@ const CHANNELS = {
   mattermost: {label: 'Mattermost', fields: [{key: 'server_url', label: 'Server URL', required: true}, {key: 'bot_token', label: 'Bot token', secret: true, required: true}, {key: 'team_name', label: 'Team name', required: true}]},
 };
 
+// Every chat gateway pairs unknown senders by default (Go: gateway.DefaultPairingRequired).
+// The checkbox writes [gateways.pairing.channels] <name> = "pairing" | "open".
+for (const spec of Object.values(CHANNELS)) spec.fields.push({key: 'require_pairing', label: 'Unknown senders must be approved with a pairing code first', type: 'bool', value: true, pairing: true});
+
+// [vision]: describes photos people send to the bots. Without a key the bots
+// tell the sender they cannot see images.
+const VISION_FIELDS = [
+  {key: 'api_key', label: 'Anthropic API key for describing photos', secret: true, help: 'Optional. Without it the bots say they cannot see images.'},
+  {key: 'model', label: 'Vision model', help: 'claude-opus-4-5'},
+];
+
 const tomlString = v => JSON.stringify(String(v));
 
 const listItems = v => (Array.isArray(v) ? v : String(v).split(',')).map(x => String(x).trim()).filter(Boolean);
@@ -147,8 +158,10 @@ const tomlValue = (f, v) => (f.type === 'bool' ? String(!!v) : f.type === 'numbe
 const isRequired = (f, values = {}, spec = null) => f.required === true || (!!f.requiredIf && Object.entries(f.requiredIf).every(([k, want]) => (values[k] ?? spec?.fields.find(x => x.key === k)?.value) === want));
 
 // home: the gateway relay's OVERKILL_HOME, where the WhatsApp device store lives.
-function toToml(channels, {home = ''} = {}) {
+// vision: {api_key, model} for the [vision] table (photo descriptions).
+function toToml(channels, {home = '', vision = null} = {}) {
   const lines = ['# Written by the Overkill desktop app for its gateway relay. Do not edit.', ''];
+  const pairing = [];
   for (const [name, spec] of Object.entries(CHANNELS)) {
     const c = channels[name];
     if (!c?.enabled) continue;
@@ -156,6 +169,7 @@ function toToml(channels, {home = ''} = {}) {
     const sub = new Map();
     for (const f of spec.fields) {
       const v = c.values?.[f.key];
+      if (f.pairing) { pairing.push(`${name} = ${tomlString(v === false ? 'open' : 'pairing')}`); continue; }
       if (v === undefined || v === '' || (f.type === 'list' && !listItems(v).length)) continue;
       if (f.toml) { if (!sub.has(f.toml)) sub.set(f.toml, []); sub.get(f.toml).push(`${f.key} = ${tomlValue(f, v)}`); continue; }
       lines.push(`${f.key} = ${tomlValue(f, v)}`);
@@ -164,6 +178,8 @@ function toToml(channels, {home = ''} = {}) {
     lines.push('');
     for (const [table, entries] of sub) lines.push(`[gateways.${name}.${table}]`, ...entries, '');
   }
+  if (pairing.length) lines.push('[gateways.pairing]', 'enabled = true', '', '[gateways.pairing.channels]', ...pairing, '');
+  if (vision?.api_key) lines.push('[vision]', 'enabled = true', 'provider = "anthropic"', `api_key = ${tomlString(vision.api_key)}`, ...(vision.model ? [`model = ${tomlString(vision.model)}`] : []), '');
   return lines.join('\n');
 }
 
@@ -173,7 +189,7 @@ class Gateways extends EventEmitter {
     this.dir = dir; this.hub = hub; this.executable = executable; this.encryption = encryption; this.spawnImpl = spawnImpl;
     this.file = path.join(dir, 'gateways.json');
     this.home = path.join(dir, 'gateway-home');
-    this.config = {account: '', workspace: '', channels: {}};
+    this.config = {account: '', workspace: '', channels: {}, vision: {}};
     this.child = null; this.log = ''; this.traffic = []; this.chats = new Map(); this.relay = null; this.token = '';
     this.loaded = this.load();
   }
@@ -188,7 +204,9 @@ class Gateways extends EventEmitter {
         for (const [k, sealed] of Object.entries(c.sealed || {})) { try { values[k] = this.open(sealed); } catch {} }
         channels[name] = {enabled: !!c.enabled, values};
       }
-      this.config = {account: String(doc.account || ''), workspace: String(doc.workspace || ''), channels};
+      const vision = {...(doc.vision?.values || {})};
+      for (const [k, sealed] of Object.entries(doc.vision?.sealed || {})) { try { vision[k] = this.open(sealed); } catch {} }
+      this.config = {account: String(doc.account || ''), workspace: String(doc.workspace || ''), channels, vision};
     } catch {}
   }
   seal(text) { return this.encryption?.isEncryptionAvailable?.() ? {enc: this.encryption.encryptString(text).toString('base64')} : {plain: text}; }
@@ -204,8 +222,14 @@ class Gateways extends EventEmitter {
       }
       channels[name] = {enabled: c.enabled, values, sealed};
     }
+    const vision = {values: {}, sealed: {}};
+    for (const f of VISION_FIELDS) {
+      const v = this.config.vision?.[f.key];
+      if (v === undefined || v === '') continue;
+      if (f.secret) vision.sealed[f.key] = this.seal(String(v)); else vision.values[f.key] = v;
+    }
     await fsp.mkdir(this.dir, {recursive: true});
-    await fsp.writeFile(this.file, JSON.stringify({account: this.config.account, workspace: this.config.workspace, channels}, null, 2), {mode: 0o600});
+    await fsp.writeFile(this.file, JSON.stringify({account: this.config.account, workspace: this.config.workspace, channels, vision}, null, 2), {mode: 0o600});
   }
   async state() {
     await this.loaded;
@@ -216,13 +240,26 @@ class Gateways extends EventEmitter {
       for (const f of spec.fields) values[f.key] = f.secret ? (c.values?.[f.key] ? '••••••••' : '') : (c.values?.[f.key] ?? (f.type === 'bool' ? f.value : ''));
       channels[name] = {enabled: !!c.enabled, values, ready: spec.fields.every(f => !isRequired(f, c.values, spec) || !!(f.type === 'list' ? listItems(c.values?.[f.key] || '').length : c.values?.[f.key]))};
     }
-    return {running: !!this.child, account: this.config.account, workspace: this.config.workspace, channels, log: this.log.slice(-6000), traffic: this.traffic.slice(-50), chats: this.chats.size};
+    const vision = {configured: !!this.config.vision?.api_key, api_key: this.config.vision?.api_key ? '••••••••' : '', model: this.config.vision?.model || ''};
+    return {running: !!this.child, account: this.config.account, workspace: this.config.workspace, channels, vision, log: this.log.slice(-6000), traffic: this.traffic.slice(-50), chats: this.chats.size};
   }
   // Blank secret fields keep the saved value.
   async save(input) {
     await this.loaded;
     if (input?.account !== undefined) this.config.account = String(input.account || '');
     if (input?.workspace !== undefined) this.config.workspace = String(input.workspace || '');
+    if (input?.vision && typeof input.vision === 'object') {
+      const vision = {...(this.config.vision || {})};
+      if (input.vision.clear) delete vision.api_key;
+      const key = String(input.vision.api_key ?? '').trim();
+      if (key && key !== '••••••••') { if (key.length > 400) throw new Error('Photos: the API key is too long.'); vision.api_key = key; }
+      if (input.vision.model !== undefined) {
+        const model = String(input.vision.model || '').trim();
+        if (model && !/^[\w.:@/-]{1,120}$/.test(model)) throw new Error('Photos: enter a valid model id.');
+        if (model) vision.model = model; else delete vision.model;
+      }
+      this.config.vision = vision;
+    }
     for (const [name, patch] of Object.entries(input?.channels || {})) {
       const spec = CHANNELS[name];
       if (!spec) throw new Error(`Unknown gateway: ${name}`);
@@ -350,7 +387,7 @@ class Gateways extends EventEmitter {
     if (!this.executable || !fs.existsSync(this.executable)) throw new Error('The Overkill backend binary is missing from this build.');
     await this.startRelay();
     await fsp.mkdir(this.home, {recursive: true});
-    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml(this.config.channels, {home: this.home}), {mode: 0o600});
+    await fsp.writeFile(path.join(this.home, 'config.toml'), toToml(this.config.channels, {home: this.home, vision: this.config.vision}), {mode: 0o600});
     this.log = '';
     const child = this.spawnImpl(this.executable, ['gateway', '--relay', this.relayUrl], {
       cwd: this.config.workspace, windowsHide: true,
@@ -436,12 +473,16 @@ class Gateways extends EventEmitter {
     await this.cli(['pairing', 'approve', this.validChannel(input?.channel), code]);
     return this.pairing();
   }
-  async deny(input) {
+  validSender(input) {
     const id = String(input?.id || '').trim();
     if (!id || id.length > 200 || id.startsWith('-')) throw new Error('Invalid sender.');
-    await this.cli(['pairing', 'deny', this.validChannel(input?.channel), id]);
-    return this.pairing();
+    return id;
   }
+  // Deny: drop the sender's code, revoke any approval and block them.
+  async deny(input) { const id = this.validSender(input); await this.cli(['pairing', 'deny', this.validChannel(input?.channel), id]); return this.pairing(); }
+  // Remove: revoke an approval; the sender gets a new code next time.
+  async remove(input) { const id = this.validSender(input); await this.cli(['pairing', 'remove', this.validChannel(input?.channel), id]); return this.pairing(); }
+  async unblock(input) { const id = this.validSender(input); await this.cli(['pairing', 'unblock', this.validChannel(input?.channel), id]); return this.pairing(); }
 }
 
-module.exports = {Gateways, CHANNELS, toToml, isRequired};
+module.exports = {Gateways, CHANNELS, VISION_FIELDS, toToml, isRequired};

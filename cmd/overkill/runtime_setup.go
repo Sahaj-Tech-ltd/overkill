@@ -44,7 +44,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/messaging"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/walls"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/web"
 )
@@ -163,18 +162,8 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if gw, err := newDaemonAlarmGateway(); err == nil {
 		services.Alarm = gw
 	}
-	if cfg.Vision.Enabled || os.Getenv("ANTHROPIC_API_KEY") != "" {
-		key := cfg.Vision.APIKey
-		if key == "" {
-			key = os.Getenv("ANTHROPIC_API_KEY")
-		}
-		model := cfg.Vision.Model
-		if model == "" {
-			model = "claude-opus-4-5"
-		}
-		if key != "" {
-			base.VisionDescriber = vision.NewAnthropic(key, model)
-		}
+	if describer, _ := buildVisionDescriber(cfg); describer != nil {
+		base.VisionDescriber = describer
 	}
 	base.OuroborosWall = walls.NewOuroborosWall(walls.OuroborosConfig{})
 	if cfg.Ouroboros.Enabled {
@@ -416,7 +405,7 @@ func (r *runtimeServices) APIConfig(store session.Store) api.ServerConfig {
 	}
 	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, GoalControls: goalControls, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
 		return plan.NewStore(filepath.Join(r.home, "plans"), id).Load()
-	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus}
+	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus, GatewayVision: r.base.VisionDescriber}
 }
 
 // sessionTasks keeps normal agent tools within their owning session. The

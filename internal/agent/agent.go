@@ -104,6 +104,8 @@ type Agent struct {
 	allowedTools          map[string]bool
 	questionFn            QuestionFunc
 	permLedger            *security.Ledger
+	escalationFn          EscalationFunc      // asks to lift overridable blocks (nil: blocks are final)
+	approvedCalls         map[string][]string // pattern ids cleared per exact tool call
 	// maxToolOutputChars is the safety-net truncation limit. Compressors
 	// run first; if output still exceeds this, it's truncated with a
 	// "[...truncated N chars, showing first X...]" marker. Default 8000.
@@ -2465,6 +2467,9 @@ func (a *Agent) Compact(ctx context.Context) (compactResult *CompactResult, comp
 type Approval struct {
 	Allow   bool
 	Persist bool // remember choice for the rest of the session
+	// Unasked marks a decision the ApprovalFunc made without asking anyone
+	// (e.g. the API's default level). It is not written to the ledger.
+	Unasked bool
 }
 
 // ApprovalFunc is invoked by the agent before executing a risky tool. It must
@@ -2756,6 +2761,7 @@ func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, ri
 		// The safety profile requires a decision at every autonomy level.
 		if fn == nil {
 			// Nobody can be asked: refuse what needs approval.
+			a.recordPermission(toolName, args, "deny", risk, "unattended", "the safety profile requires approval and nobody can be asked")
 			return false
 		}
 	} else if auto == nil {
@@ -2776,6 +2782,7 @@ func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, ri
 		}
 		if fn == nil {
 			// Nobody can be asked: refuse what needs approval.
+			a.recordPermission(toolName, args, "deny", risk, "unattended", "the "+string(level)+" autonomy level requires approval and nobody can be asked")
 			return false
 		}
 	}
@@ -2786,24 +2793,16 @@ func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, ri
 		a.allowedTools[toolName] = true
 		a.mu.Unlock()
 	}
-	a.mu.RLock()
-	ledger := a.permLedger
-	a.mu.RUnlock()
-	if ledger != nil {
-		decision := "deny"
-		if dec.Allow {
-			if dec.Persist {
-				decision = "allow_session"
-			} else {
-				decision = "allow_once"
-			}
+	decision := "deny"
+	if dec.Allow {
+		if dec.Persist {
+			decision = "allow_session"
+		} else {
+			decision = "allow_once"
 		}
-		_ = ledger.Append(security.LedgerEntry{
-			Tool:     toolName,
-			Args:     args,
-			Decision: decision,
-			Risk:     risk,
-		})
+	}
+	if !dec.Unasked {
+		a.recordPermission(toolName, args, decision, risk, "approval", "")
 	}
 	return dec.Allow
 }
