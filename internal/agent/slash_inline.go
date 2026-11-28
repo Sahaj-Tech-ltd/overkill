@@ -83,7 +83,7 @@ func (a *Agent) handleSlashCommandContext(ctx context.Context, cmd *SlashCommand
 	case cmd.Command == "diff":
 		return a.handleDiff(ctx, slashRest(cmd.Raw, 1)), true
 	}
-	return a.handleSlashCommand(cmd)
+	return a.handleSlashCommandCtx(ctx, cmd)
 }
 
 // ── /deepplan ──────────────────────────────────────────────────────────────

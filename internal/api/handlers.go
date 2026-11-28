@@ -401,6 +401,7 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		}
 	}
 	s.addExclusivesConfig(result)
+	s.addSessionToolsConfig(result)
 	return result
 }
 
@@ -445,9 +446,14 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	sessionTools, rpcErr := validateSessionToolsConfigPatch(p.Patch)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
 	if rpcErr := s.applyExclusivesConfigPatch(p.Patch); rpcErr != nil {
 		return nil, rpcErr
 	}
+	s.applySessionToolsConfigPatch(sessionTools)
 
 	if agentPatch, ok := p.Patch["agent"].(map[string]interface{}); ok {
 		if v, exists := agentPatch["default_provider"]; exists {
@@ -1437,6 +1443,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		a.SetGoalStore(runtime.GoalStore)
 		a.SetPostWriteVerifier(runtime.PostWriteVerifier)
 		a.SetCheckpointSnapshotter(runtime.CheckpointSnapshotter)
+		runtime.ApplySessionTools(a)
 		a.SetFlowStore(runtime.FlowStore, nil)
 		a.SetCompletionAuditor(runtime.CompletionAuditor)
 		if runtime.SubagentManager != nil {

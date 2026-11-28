@@ -29,6 +29,15 @@
   {command:'/introspect',description:'Show this workspace\u2019s introspection notes'},
   {command:'/introspect regenerate',args:'[codebase|architecture|issues|model]',description:'Regenerate the introspection notes in the background'},
   {command:'/harness',description:'Show the harness notes the agent sees next'},
+  {command:'/btw',args:'<question>',description:'Read-only side question with this chat’s context'},
+  {command:'/btw promote',description:'Add the last side answer to this chat'},
+  {command:'/btw drop',description:'Discard the last side answer'},
+  {command:'/snapshot',args:'[name]',description:'Git snapshot of the working tree (never your branch)'},
+  {command:'/snapshots',description:'List this chat’s git snapshots'},
+  {command:'/rollback',args:'<N or hash>',description:'Restore a git snapshot (the current state is saved first)'},
+  {command:'/stash',args:'<text>',description:'Stash a draft (Ctrl+S stashes the chat box)'},
+  {command:'/stash list',description:'Show stashed drafts'},
+  {command:'/stash pop',args:'[n]',description:'Put a stashed draft back in the chat box'},
   {command:'/doom',description:'Play DOOM in its own window'},
   {command:'/permissions',description:'Recent approvals, refusals and overridden blocks'},
   {command:'/lats',args:'[N] <task>',description:'Race N sub-agents on the task in separate git worktrees; the best one wins (LATS)'},
@@ -87,6 +96,20 @@
  function titlePending(session){return !!session&&!session.title_source;}
  // /lats goes to the backend's lats.start, not to the agent (desktop/src/orchestration.cjs parses it).
  function isLatsCommand(text){return typeof text==='string'&&/^\/lats(\s|$)/i.test(text.trim());}
+ // /stash is handled by the desktop (stash.* RPCs), never sent to the agent.
+ // {action:'save',text} | {action:'list'} | {action:'pop',index} | {error}.
+ function stashCommand(text){
+  const match=/^\/stash(?:\s+([\s\S]*))?$/i.exec(typeof text==='string'?text.trim():'');
+  if(!match)return null;
+  const rest=(match[1]||'').trim(),word=rest.split(/\s+/)[0].toLowerCase();
+  if(!rest)return {error:'Write the draft after /stash, or press Ctrl+S to stash what is in the chat box.'};
+  if(word==='list'&&rest.length===4)return {action:'list'};
+  if(word==='pop'){const arg=rest.slice(3).trim();if(!arg)return {action:'pop',index:0};if(!/^\d{1,3}$/.test(arg))return {error:'Use /stash pop or /stash pop <number from /stash list>.'};return {action:'pop',index:Number(arg)};}
+  return {action:'save',text:rest};
+ }
+ // Side answers from /btw start with this marker (agent.BtwPrefix).
+ const BTW_PREFIX='💭 **By the way**';
+ function isBtwReply(text){return typeof text==='string'&&text.startsWith(BTW_PREFIX);}
  function estimateTokens(messages,extra=''){
   let chars=typeof extra==='string'?extra.length:0;
   for(const item of messages||[]){const content=item.content??item.Content;if(typeof content==='string')chars+=content.length;}
@@ -121,6 +144,6 @@
   const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
   return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
- const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,isLatsCommand,deepPlanCommand,variantSections,titlePending,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
+ const exported={BTW_PREFIX,stashCommand,isBtwReply,SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,isLatsCommand,deepPlanCommand,variantSections,titlePending,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;
 })(typeof globalThis!=='undefined'?globalThis:this);

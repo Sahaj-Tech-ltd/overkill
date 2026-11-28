@@ -137,6 +137,8 @@ export function App(): React.JSX.Element {
     fileChanges,
     scrollOffset,
     setScrollOffset,
+    draftInjection,
+    stashDraft,
   } = useChat(backend);
   const {
     openDialog,
@@ -313,6 +315,8 @@ export function App(): React.JSX.Element {
             scrollOffset={scrollOffset}
             onScrollChange={setScrollOffset}
             fileChanges={fileChanges}
+            draftInjection={draftInjection}
+            onStash={stashDraft}
           />
           <Sidebar
             title={sessionId || "Overkill"}
@@ -388,6 +392,26 @@ export function App(): React.JSX.Element {
         onClose={close}
         onSubmit={(message) => {
           void sendMessage(message);
+        }}
+      />
+      <SteerDialog
+        open={openDialog === "btw"}
+        onClose={close}
+        title="Side Question (/btw)"
+        prompt="Ask without changing the chat: read-only, answered from this chat's context. Promote it afterwards with /btw promote."
+        placeholder="Type your question, press Enter to ask..."
+        onSubmit={(question) => {
+          sendMessage(`/btw ${question}`).catch((err: unknown) => log.error("btw failed:", err));
+        }}
+      />
+      <SteerDialog
+        open={openDialog === "rollback"}
+        onClose={close}
+        title="Roll Back to Git Snapshot"
+        prompt="Snapshot number from /snapshots (0 = latest) or a commit hash. The current state is snapshotted first."
+        placeholder="0"
+        onSubmit={(target) => {
+          sendMessage(`/rollback ${target}`).catch((err: unknown) => log.error("rollback failed:", err));
         }}
       />
       <SettingsPanel

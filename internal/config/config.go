@@ -119,6 +119,12 @@ type Config struct {
 	// conflict detection ([orchestration.*], docs/orchestration.md).
 	Orchestration OrchestrationConfig `toml:"orchestration"`
 
+	// Session tools (session_tools.go).
+	GitSnapshots GitSnapshotsConfig `toml:"git_snapshots"`
+	AutoCommit   AutoCommitConfig   `toml:"autocommit"`
+	Btw          BtwConfig          `toml:"btw"`
+	Stash        StashConfig        `toml:"stash"`
+
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
 	// Example: "postgres://user:***@localhost:5432/overkill?sslmode=disable"

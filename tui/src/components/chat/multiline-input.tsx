@@ -148,8 +148,8 @@ export function MultilineInput({
       return;
     }
 
-    // Printable characters
-    if (input.length === 1 && input >= " ") {
+    // Printable characters (Ctrl chords such as Ctrl+S are shortcuts, never text)
+    if (input.length === 1 && input >= " " && !key.ctrl) {
       onChange(value.slice(0, cursor) + input + value.slice(cursor));
       setCursor(cursor + 1);
     }

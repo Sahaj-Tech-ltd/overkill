@@ -36,6 +36,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     shortcuts: [
       { key: "Ctrl+Enter", description: "Send message" },
       { key: "Ctrl+L", description: "Clear chat" },
+      { key: "Ctrl+S", description: "Stash the draft (/stash pop restores)" },
     ],
   },
 ];

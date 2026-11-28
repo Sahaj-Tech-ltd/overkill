@@ -9,6 +9,8 @@ interface PromptProps {
   model?: string;
   provider?: string;
   showKeybindHint?: boolean;
+  injected?: { text: string; nonce: number };
+  onStash?: (text: string) => Promise<boolean>;
 }
 
 export function Prompt({
@@ -17,6 +19,8 @@ export function Prompt({
   model,
   provider,
   showKeybindHint,
+  injected,
+  onStash,
 }: PromptProps): React.JSX.Element {
   const { theme } = useTheme();
   return (
@@ -33,7 +37,7 @@ export function Prompt({
       )}
       <Box>
         <Box flexGrow={1}>
-          <ChatInput onSubmit={onSubmit} disabled={disabled} />
+          <ChatInput onSubmit={onSubmit} disabled={disabled} injected={injected} onStash={onStash} />
         </Box>
         {showKeybindHint && (
           <Box>

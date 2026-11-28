@@ -51,6 +51,11 @@ var knownCommands = map[string]string{
 	"deepplan": "",
 	"variant":  "",
 	"diff":     "",
+	// Session tools: no mode change.
+	"btw":       "",
+	"snapshot":  "",
+	"snapshots": "",
+	"rollback":  "",
 }
 
 // ParseSlashCommand checks if a message is a slash command and returns it.
@@ -98,6 +103,12 @@ func ParseSlashCommand(input string) *SlashCommand {
 // Side effects: updates the agent's autonomy level, spec driver, plan
 // state, and self-evaluate loop.
 func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
+	return a.handleSlashCommandCtx(context.Background(), cmd)
+}
+
+// handleSlashCommandCtx is handleSlashCommand with the turn context, so a
+// /btw side question or /rollback observes cancellation.
+func (a *Agent) handleSlashCommandCtx(ctx context.Context, cmd *SlashCommand) (string, bool) {
 	if cmd == nil {
 		return "", false
 	}
@@ -106,6 +117,10 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 	}
 
 	switch cmd.Command {
+	case "btw":
+		return a.handleBtwCommand(ctx, cmd), true
+	case "snapshot", "snapshots", "rollback":
+		return a.handleSnapshotCommand(ctx, cmd), true
 	case "safe":
 		a.setInteractiveAutoMode("safe", false)
 		// Disable self-eval in safe mode — human is in control.

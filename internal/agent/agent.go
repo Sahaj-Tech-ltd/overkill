@@ -349,6 +349,8 @@ type Agent struct {
 	// /rollback commands via the gateway. Uses git under the hood.
 	// Nil-safe — when unset, slash commands return "not configured".
 	checkpointManager *CheckpointManager
+	// btw holds the latest /btw side exchange and its limits (btw.go).
+	btw btwState
 
 	// learningRecorder receives a class key on each Run() that succeeds
 	// after a prior Run() failed with the same class — the "I recovered

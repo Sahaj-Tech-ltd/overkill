@@ -128,6 +128,10 @@ func Default() *Config {
 			MusicModel:        DefaultFalMusicModel,
 			TimeoutSeconds:    DefaultMediaGenTimeoutSec,
 		},
+		GitSnapshots: GitSnapshotsConfig{Enabled: true, Keep: DefaultGitSnapshotsKeep},
+		AutoCommit:   AutoCommitConfig{TimeoutSeconds: DefaultAutoCommitTimeoutSec},
+		Btw:          BtwConfig{MaxToolRounds: DefaultBtwMaxToolRounds},
+		Stash:        StashConfig{MaxEntries: DefaultStashMaxEntries, MaxEntryCharacters: DefaultStashMaxEntryCharacters},
 	}
 	if dbURL != "" {
 		cfg.secretBindings = map[string]secretBinding{"database_url": {Reference: "${DATABASE_URL}", Resolved: dbURL}}

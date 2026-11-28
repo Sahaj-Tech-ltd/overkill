@@ -154,6 +154,11 @@ type ConfigGetResult struct {
 	HarnessDigest  map[string]interface{} `json:"harness_digest,omitempty"`
 	StandingOrders map[string]interface{} `json:"standing_orders,omitempty"`
 	Introspection  map[string]interface{} `json:"introspection,omitempty"`
+	// Session tools (session_tools.go).
+	GitSnapshots map[string]interface{} `json:"git_snapshots,omitempty"`
+	AutoCommit   map[string]interface{} `json:"autocommit,omitempty"`
+	Btw          map[string]interface{} `json:"btw,omitempty"`
+	Stash        map[string]interface{} `json:"stash,omitempty"`
 }
 
 type ConfigUpdateParams struct {

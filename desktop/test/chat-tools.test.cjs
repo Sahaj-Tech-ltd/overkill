@@ -71,3 +71,20 @@ test('planning and chat commands: /deepplan, /variant, /diff and model titles', 
   assert.equal(tools.titlePending({title: 'Fix login', title_source: 'model'}), false);
   assert.equal(tools.titlePending(null), false);
 });
+
+test('session tool slash commands: /btw, /snapshot, /rollback and the desktop-only /stash', () => {
+  const commands = tools.SLASH.map(item => item.command);
+  for (const command of ['/btw', '/btw promote', '/btw drop', '/snapshot', '/snapshots', '/rollback', '/stash', '/stash list', '/stash pop']) assert.ok(commands.includes(command), command);
+  assert.deepEqual(tools.slashMatches('/btw').map(item => item.command), ['/btw', '/btw promote', '/btw drop']);
+  assert.deepEqual(tools.stashCommand('/stash fix the parser\nthen tests'), {action: 'save', text: 'fix the parser\nthen tests'});
+  assert.deepEqual(tools.stashCommand('/stash list'), {action: 'list'});
+  assert.deepEqual(tools.stashCommand('/stash pop'), {action: 'pop', index: 0});
+  assert.deepEqual(tools.stashCommand('/stash pop 3'), {action: 'pop', index: 3});
+  assert.match(tools.stashCommand('/stash pop x').error, /stash list/);
+  assert.match(tools.stashCommand('/stash').error, /Ctrl\+S/);
+  assert.deepEqual(tools.stashCommand('/stash listing ideas'), {action: 'save', text: 'listing ideas'});
+  assert.equal(tools.stashCommand('/stashed'), null);
+  assert.equal(tools.stashCommand('please /stash x'), null);
+  assert.equal(tools.isBtwReply(`${tools.BTW_PREFIX} — “q”\n\nanswer`), true);
+  assert.equal(tools.isBtwReply('plain answer'), false);
+});

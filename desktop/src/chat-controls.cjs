@@ -6,6 +6,13 @@
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'x-high'];
 const MODEL_ID = /^[\w./:@+-]{1,200}$/;
 const CHECKPOINT_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$/;
+const SNAPSHOT_HASH = /^[0-9a-f]{4,64}$/;
+const STASH_ID = /^[0-9A-Za-z-]{1,80}$/;
+// Draft text is returned whole: the backend enforces stash.max_entry_characters,
+// and a restore (which removes the entry) must never cut a draft short.
+const stashEntries = entries => (Array.isArray(entries) ? entries : []).slice(0, 1000)
+  .filter(e => e && typeof e === 'object' && STASH_ID.test(String(e.id || '')) && typeof e.text === 'string')
+  .map(e => ({id: String(e.id), text: e.text, savedAt: typeof e.saved_at === 'string' ? e.saved_at.slice(0, 40) : ''}));
 const missingMethod = error => /unknown method|method not found|not wired|unavailable|HTTP 501/i.test(String(error?.message || error));
 
 // `overkill checkpoint list --json` gives [{id, session_id, reason, created_at, files…}];
@@ -151,6 +158,61 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
         if (inSkipped && /^\s+\S/.test(line)) skipped.push(line.trim()); else inSkipped = false;
       }
       return {restored: true, id: value.id, skipped};
+    },
+    // Git snapshots (snapshots.*): commits under refs/overkill/snapshots/<chat>/,
+    // never the user's branch. Listed and restored from the Checkpoints dialog.
+    snapshots: async id => {
+      ready();
+      try {
+        const r = object(await backend.call('snapshots.list', {session_id: sessionID(id)}));
+        const snapshots = (Array.isArray(r.snapshots) ? r.snapshots : []).slice(0, 500).filter(s => s && SNAPSHOT_HASH.test(String(s.hash || ''))).map(s => ({hash: String(s.hash), short: short(s.short, 12) || String(s.hash).slice(0, 10), message: short(s.message, 300), created: short(s.created, 40), index: Number.isInteger(s.index) ? s.index : 0}));
+        return {available: r.available !== false, reason: short(r.reason, 300), auto: r.auto === true, keep: Number(r.keep) || 0, snapshots};
+      } catch (error) { if (missingMethod(error)) return {available: false, missing: true, reason: 'This backend does not support git snapshots yet.', snapshots: []}; throw error; }
+    },
+    createSnapshot: async input => {
+      ready(); admit(); idle();
+      const value = object(input);
+      const name = value.name === undefined ? '' : value.name;
+      if (typeof name !== 'string' || name.length > 200) throw new Error('Snapshot names are at most 200 characters.');
+      const r = object(await backend.call('snapshots.create', {session_id: sessionID(value.sessionID), name: name.trim()}));
+      return {hash: short(r.snapshot?.hash, 64), message: short(r.snapshot?.message, 300)};
+    },
+    restoreSnapshot: async input => {
+      ready(); admit(); idle();
+      const value = object(input);
+      if (typeof value.hash !== 'string' || !SNAPSHOT_HASH.test(value.hash)) throw new Error('Invalid snapshot.');
+      const r = object(await backend.call('snapshots.rollback', {session_id: sessionID(value.sessionID), target: value.hash}));
+      return {message: short(r.message, 2000)};
+    },
+    // Draft stash (stash.*): the backend's stash.json, shared with the TUI.
+    stashSave: async input => {
+      ready();
+      const {text: draft} = object(input);
+      const r = object(await backend.call('stash.save', {text: text(draft, 'a draft', 64000)}));
+      return {id: short(r.entry?.id, 80), count: Number(r.count) || 0, dropped: Number(r.dropped) || 0};
+    },
+    stashList: async () => {
+      ready();
+      try {
+        const r = object(await backend.call('stash.list', {}));
+        return {available: true, entries: stashEntries(r.entries)};
+      } catch (error) { if (missingMethod(error)) return {available: false, entries: []}; throw error; }
+    },
+    stashPop: async input => {
+      ready();
+      const {id} = object(input);
+      if (id !== undefined && (typeof id !== 'string' || !STASH_ID.test(id))) throw new Error('Invalid stash entry.');
+      const r = object(await backend.call('stash.pop', id ? {id} : {}));
+      const [entry] = stashEntries([r.entry]);
+      if (!entry) throw new Error('The stash returned no draft.');
+      return entry;
+    },
+    stashDrop: async input => {
+      ready();
+      const {id} = object(input);
+      if (typeof id !== 'string' || !STASH_ID.test(id)) throw new Error('Invalid stash entry.');
+      await backend.call('stash.drop', {id});
+      return {dropped: true};
     },
     // Model for this chat only (session.set_model). The backend refuses while a
     // turn runs in this chat; models.select (selectModel) stays the default for new chats.

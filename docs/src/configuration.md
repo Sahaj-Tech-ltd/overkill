@@ -56,6 +56,10 @@ theme = "catppuccin-mocha"
 | `harness_digest` | `enabled`, `max_items`, `max_chars`, `dedupe_window_sec`, `kinds`, `journal_alerts` |
 | `standing_orders` | `inject`, `max_chars` |
 | `introspection` | `inject`, `prompt_max_chars`, `max_input_chars`, `max_files`, `max_todo_matches`, `timeout_sec`, `model` |
+| `git_snapshots` | `enabled` (default `true`): automatic snapshot before file-changing tools; `keep` (default `50`): snapshots kept per chat |
+| `autocommit` | `test_pass`, `build_green`, `lint_clean`, `patch_applied` (all default `false`); `timeout_seconds` (default `30`) |
+| `btw` | `max_tool_rounds` (default `8`); `max_answer_tokens` (default `0` = the chat's own limit) |
+| `stash` | `max_entries` (default `100`); `max_entry_characters` (default `64000`) |
 
 Provider env vars (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are auto-detected and substituted into `${...}` placeholders.
 
@@ -65,3 +69,46 @@ Provider env vars (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are auto-detecte
 overkill doctor    # self-check all subsystems
 overkill doctor --fix   # auto-fix common issues
 ```
+
+## Session tools
+
+```toml
+[git_snapshots]
+enabled = true   # snapshot the working tree before tools that can change files
+keep = 50        # snapshots kept per chat; older refs are deleted
+
+[autocommit]     # autocommit_stage tool: commit on the CURRENT BRANCH per stage
+test_pass = false
+build_green = false
+lint_clean = false
+patch_applied = false
+timeout_seconds = 30
+
+[btw]
+max_tool_rounds = 8     # read-only tool rounds a /btw side question may use
+max_answer_tokens = 0   # 0 = the chat's own max tokens
+
+[stash]
+max_entries = 100
+max_entry_characters = 64000
+```
+
+**Git snapshots** are commit objects stored under the hidden ref namespace
+`refs/overkill/snapshots/<chat>/` in the workspace's own repository. They are
+built in a private index (`<git-dir>/overkill/`), so HEAD, the branch, the
+index and `git stash` are never touched and nothing shows up in `git log` of a
+branch. Ignored files are neither captured nor changed. `/snapshot [name]`,
+`/snapshots` and `/rollback N|hash` work in any chat whose folder is a git
+repository; `enabled` only controls the automatic snapshots. Every rollback
+first snapshots the current state, so it can be undone with another
+`/rollback`. When the chat's folder is a subdirectory of a repository, only
+that folder is captured and restored; a rollback never changes files elsewhere
+in the repository. Outside a git repository no snapshots are taken (the file
+checkpoints still are). The desktop Checkpoints dialog lists and restores
+them.
+
+**Autocommit stages** make real commits (`git add -A && git commit`) on the
+chat's current branch when the agent reports the stage with the
+`autocommit_stage` tool, so they are off until you switch them on. The desktop
+Exclusives panel (Session Tools section) and the TUI Settings → Config tab
+switch each stage; the change applies to open chats immediately.

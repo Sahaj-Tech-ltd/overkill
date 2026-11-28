@@ -9,6 +9,10 @@ interface SteerDialogProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (message: string) => void;
+  /** Reused for other one-line prompts (/btw, /rollback). */
+  title?: string;
+  prompt?: string;
+  placeholder?: string;
 }
 
 /** Input handler that only mounts when the dialog is open. */
@@ -44,6 +48,9 @@ export function SteerDialog({
   open,
   onClose,
   onSubmit,
+  title = "Steer Agent",
+  prompt = "Send a guidance message to the running agent:",
+  placeholder = "Type steering message, press Enter to send...",
 }: SteerDialogProps): React.JSX.Element | null {
   const { theme } = useTheme();
   const [message, setMessage] = useState("");
@@ -55,7 +62,7 @@ export function SteerDialog({
   if (!open) return null;
 
   return (
-    <DialogContainer open={open} onClose={onClose} title="Steer Agent">
+    <DialogContainer open={open} onClose={onClose} title={title}>
       <SteerInputHandler
         message={message}
         setMessage={setMessage}
@@ -64,7 +71,7 @@ export function SteerDialog({
       />
       <Box marginBottom={1}>
         <Text color={theme.muted}>
-          Send a guidance message to the running agent:
+          {prompt}
         </Text>
       </Box>
       <Box marginBottom={1}>
@@ -72,7 +79,7 @@ export function SteerDialog({
         <TextInput
           value={message}
           onChange={handleChange}
-          placeholder="Type steering message, press Enter to send..."
+          placeholder={placeholder}
         />
       </Box>
       <Box>
