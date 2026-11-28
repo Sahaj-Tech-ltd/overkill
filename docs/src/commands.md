@@ -37,7 +37,15 @@ Type `/help` in-session for the live list. All commands below are available from
 
 | Command | Description |
 |---|---|
-| `/stash` | Stash current draft |
+| `/stash <text>` | Save a draft to the stash (desktop: Ctrl+S or the Stash button saves the chat box; TUI: Ctrl+S) |
+| `/stash list` | List stashed drafts |
+| `/stash pop [n]` | Put draft n (default: newest) back in the chat box and remove it from the stash |
+| `/btw <question>` | Ask a read-only side question with the chat's full context; the answer is not added to the history |
+| `/btw promote` | Add the last side question and answer to the chat history |
+| `/btw drop` | Discard the last side answer |
+| `/snapshot [name]` | Save a git snapshot of the working tree (hidden ref, never your branch) |
+| `/snapshots` | List this chat's git snapshots |
+| `/rollback [N or hash]` | Restore snapshot N (0 = latest) or by hash; the previous state is snapshotted first |
 | `/share` | Share session as public URL |
 | `/sync` | Push/pull session sync |
 | `/acp` | ACP server status |
