@@ -220,7 +220,9 @@ function createChatCalls({backend, runOverkill, sessionID, admit = () => {}, sav
         const stored = await saveExclusive(key, value);
         try { await backend.call('config.update', {patch: nestedPatch(key, stored?.value ?? value)}); applied = true; } catch {}
       }
-      const applies = applied && key === 'personality.level' ? 'now' : applied && key === 'rewriter.enabled' ? 'new chats' : 'reconnect';
+      // These keys reach every session created after config.update (internal/api).
+      const newChats = ['rewriter.enabled', 'deploy_hours.enabled', 'loop_detection.enabled', 'security.sandbox_enabled'];
+      const applies = applied && key === 'personality.level' ? 'now' : applied && newChats.includes(key) ? 'new chats' : 'reconnect';
       return {saved: true, live: applies === 'now', applies, key, value};
     },
   };
