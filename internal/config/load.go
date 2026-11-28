@@ -62,10 +62,12 @@ func Default() *Config {
 			SandboxEnabled: false,
 		},
 		Session: SessionConfig{
-			AutoTitle:   true,
-			MaxSessions: 0,
-			DataDir:     dataDir,
+			AutoTitle:       true,
+			MaxSessions:     0,
+			DataDir:         dataDir,
+			TitleTimeoutSec: DefaultTitleTimeoutSec,
 		},
+		Commands: DefaultCommandsConfig(),
 		Cost: CostConfig{
 			DailyLimitUSD:    0,
 			PerTaskLimitUSD:  0,

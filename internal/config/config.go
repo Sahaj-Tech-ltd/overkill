@@ -108,6 +108,7 @@ type Config struct {
 	ImageGen       ImageGenConfig    `toml:"image_gen"`
 	MediaGen       MediaGenConfig    `toml:"media_gen"`
 	Delegate       DelegateConfig    `toml:"delegate"`
+	Commands       CommandsConfig    `toml:"commands"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
@@ -665,9 +666,63 @@ type SecurityConfig struct {
 }
 
 type SessionConfig struct {
+	// AutoTitle asks a model for a short session title after the first
+	// exchange. The truncated first message is kept when it is off or the
+	// model call fails.
 	AutoTitle   bool   `toml:"auto_title"`
 	MaxSessions int    `toml:"max_sessions"`
 	DataDir     string `toml:"data_dir"`
+	// TitleModel is the model used for session titles. Empty picks the
+	// cheapest priced model of the session's provider, falling back to the
+	// session model.
+	TitleModel string `toml:"title_model,omitempty"`
+	// TitleTimeoutSec bounds the title model call.
+	TitleTimeoutSec int `toml:"title_timeout_sec"`
+}
+
+// CommandsConfig tunes the chat commands that run work inline instead of a
+// model turn: /deepplan, /variant and /diff.
+type CommandsConfig struct {
+	// DeepPlanTimeoutSec bounds one /deepplan run.
+	DeepPlanTimeoutSec int `toml:"deep_plan_timeout_sec"`
+	// VariantMaxModels caps how many models one /variant call may compare
+	// (each model is one paid completion).
+	VariantMaxModels int `toml:"variant_max_models"`
+	// DiffMaxBytes caps the diff text /diff shows in chat.
+	DiffMaxBytes int `toml:"diff_max_bytes"`
+}
+
+// Default values for CommandsConfig and the session title settings.
+const (
+	DefaultDeepPlanTimeoutSec = 900
+	DefaultVariantMaxModels   = 4
+	DefaultDiffMaxBytes       = 200_000
+	DefaultTitleTimeoutSec    = 20
+)
+
+// DefaultCommandsConfig returns the documented defaults.
+func DefaultCommandsConfig() CommandsConfig {
+	return CommandsConfig{
+		DeepPlanTimeoutSec: DefaultDeepPlanTimeoutSec,
+		VariantMaxModels:   DefaultVariantMaxModels,
+		DiffMaxBytes:       DefaultDiffMaxBytes,
+	}
+}
+
+// Normalized replaces zero or negative values with the defaults, so a
+// config written before these keys existed keeps working.
+func (c CommandsConfig) Normalized() CommandsConfig {
+	d := DefaultCommandsConfig()
+	if c.DeepPlanTimeoutSec <= 0 {
+		c.DeepPlanTimeoutSec = d.DeepPlanTimeoutSec
+	}
+	if c.VariantMaxModels <= 0 {
+		c.VariantMaxModels = d.VariantMaxModels
+	}
+	if c.DiffMaxBytes <= 0 {
+		c.DiffMaxBytes = d.DiffMaxBytes
+	}
+	return c
 }
 
 type CostConfig struct {
