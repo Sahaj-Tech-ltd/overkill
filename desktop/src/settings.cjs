@@ -178,7 +178,27 @@ class SettingsStore {
   async publicSettings() { const doc = await this.document(); return doc && {...validateSettings(doc.settings), hasKey: !!doc.credential}; }
 }
 
-function configTOML(settings, backendHome) {
+// Safety-wall tables the desktop does not generate: windows, time zone,
+// branches, thresholds and the sandbox image are tuned in config.toml (by
+// hand, or saved there by config.update), so a restart keeps them. The
+// Exclusives switches still decide each table's enabled key.
+const CARRIED_TABLES = new Set(['deploy_hours', 'deploy_hours.windows', 'loop_detection', 'security.sandbox']);
+const TABLE_HEADER = /^\s*\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*(?:#.*)?$/;
+function carriedTables(previous) {
+  if (typeof previous !== 'string' || !previous) return '';
+  const out = [];
+  let keep = false;
+  for (const raw of previous.split(/\r?\n/)) {
+    const header = TABLE_HEADER.exec(raw);
+    if (header) keep = CARRIED_TABLES.has(header[1]);
+    // Headers are written canonically, so the Exclusives merge finds them.
+    const line = header ? (/^\s*\[\[/.test(raw) ? `[[${header[1]}]]` : `[${header[1]}]`) : raw.trim();
+    if (keep && line) out.push(line);
+  }
+  return out.length ? out.join('\n') + '\n' : '';
+}
+
+function configTOML(settings, backendHome, previous = '') {
   // JSON strings are a subset of TOML basic strings for these validated values.
   const quote = JSON.stringify;
   const behaviour = settings.behaviour ? validateBehaviour(settings.behaviour) : null;
@@ -192,7 +212,7 @@ function configTOML(settings, backendHome) {
     text += `[rewriter]\nenabled = ${behaviour.rewriter}\nstrip_sycophancy = ${behaviour.rewriter}\nanti_pattern_guard = ${behaviour.rewriter}\nllm_rewrite = false\n`;
     text += `[auto_memory]\nenabled = ${behaviour.autoMemory}\n[compaction]\nstrategy = ${quote(behaviour.compaction)}\nsoft_trigger_percent = ${behaviour.compactSoft}\nhard_trigger_percent = ${behaviour.compactHard}\n`;
   }
-  return mergeExclusives(text, settings.exclusives);
+  return mergeExclusives(text + carriedTables(previous), settings.exclusives);
 }
 // Writes each Exclusives switch into its table: after the table's header when
 // configTOML already wrote it (replacing a key it already set, since TOML

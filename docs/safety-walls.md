@@ -26,7 +26,10 @@ During a risky window, risky tool calls go through the normal approval flow at
 **every** autonomy level, including `auto`. "Allow for the rest of this chat"
 never covers them. With no client to ask (headless), they are refused. With
 `action = "block"` they are refused before they run, and the model gets the
-reason.
+reason. A refused call's tool result names the wall and its reason, so the model
+can wait or ask instead of retrying. Delegated child agents (the `delegate`
+tool) get the same wall and loop detector; they have no approval client, so a
+child's risky write during a window is refused.
 
 The approval question starts with the reason, for example:
 `Deploy-hours wall: git push to main needs your explicit approval during late
@@ -54,9 +57,12 @@ Risky means:
 | `deploy_commands` | see `config.DefaultDeployHours` | Regular expressions. |
 
 Setting `windows`, `protected_branches`, `risky_paths` or `deploy_commands`
-replaces the default list. The desktop writes the backend's config.toml on each
-start, so desktop users get the default windows; the Exclusives switch turns the
-wall on or off.
+replaces the default list. The desktop regenerates the backend's config.toml on
+each start but keeps the `[deploy_hours]`, `[[deploy_hours.windows]]`,
+`[loop_detection]` and `[security.sandbox]` tables from the previous file, so
+windows, time zone, branches, thresholds and the sandbox image tuned there (by
+hand or saved by `config.update`) survive a restart; the Exclusives switch sets
+each table's `enabled`.
 
 Each decision also emits a `deploy_hours` agent event and a `deploy_hours` alert.
 
