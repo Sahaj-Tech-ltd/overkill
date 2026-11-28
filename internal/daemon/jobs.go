@@ -59,6 +59,21 @@ type Job struct {
 // JobStore persists jobs to PostgreSQL.
 type JobStore struct {
 	db *sql.DB
+
+	hookMu sync.Mutex
+	// cancelHooks run after Cancel marks a job cancelled, so a Worker in
+	// this process can stop the job's running turn.
+	cancelHooks []func(id string)
+}
+
+// OnCancel registers fn to run after Cancel marks a job cancelled.
+func (s *JobStore) OnCancel(fn func(id string)) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.cancelHooks = append(s.cancelHooks, fn)
+	s.hookMu.Unlock()
 }
 
 // NewJobStore wraps a *sql.DB. Caller owns DB lifecycle.
@@ -200,6 +215,12 @@ func (s *JobStore) Cancel(ctx context.Context, id string) error {
 	if rows, _ := result.RowsAffected(); rows == 0 {
 		return fmt.Errorf("daemon: job %q is already in a terminal state", id)
 	}
+	s.hookMu.Lock()
+	hooks := append([]func(string){}, s.cancelHooks...)
+	s.hookMu.Unlock()
+	for _, fn := range hooks {
+		fn(id)
+	}
 	return nil
 }
 
@@ -240,6 +261,10 @@ type Worker struct {
 	wg     sync.WaitGroup
 	// ttlDone is closed when the TTL watcher goroutine exits.
 	ttlDone chan struct{}
+	// active holds the cancel func of each running job, so a cancel made
+	// through JobStore.Cancel stops the job's turn instead of only marking
+	// the row.
+	active map[string]context.CancelFunc
 }
 
 // NewWorker creates a Worker with concurrency limited to n parallel jobs.
@@ -248,12 +273,26 @@ func NewWorker(store *JobStore, run RunFunc, n int) *Worker {
 		n = 1
 	}
 	w := &Worker{
-		store: store,
-		run:   run,
-		sem:   make(chan struct{}, n),
-		queue: make(chan Job, 1024),
+		store:  store,
+		run:    run,
+		sem:    make(chan struct{}, n),
+		queue:  make(chan Job, 1024),
+		active: make(map[string]context.CancelFunc),
+	}
+	if store != nil {
+		store.OnCancel(w.cancelRunning)
 	}
 	return w
+}
+
+// cancelRunning stops a running job's context (JobStore.Cancel hook).
+func (w *Worker) cancelRunning(id string) {
+	w.mu.Lock()
+	cancel := w.active[id]
+	w.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // Start launches the background dispatch loop and recovers any orphaned
@@ -355,7 +394,23 @@ func (w *Worker) execute(ctx context.Context, job Job) {
 	}
 	_ = w.store.UpdateStatus(bgCtx, job.ID, JobRunning, "")
 
-	err := w.run(ctx, job)
+	jobCtx, cancelJob := context.WithCancel(ctx)
+	w.mu.Lock()
+	w.active[job.ID] = cancelJob
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		delete(w.active, job.ID)
+		w.mu.Unlock()
+		cancelJob()
+	}()
+	// Cancel may have landed between the status check above and the
+	// registration: honour it before starting the turn.
+	if cur, err := w.store.Get(bgCtx, job.ID); err == nil && cur.Status == JobCancelled {
+		return
+	}
+
+	err := w.run(jobCtx, job)
 
 	if ctx.Err() != nil {
 		_ = w.store.UpdateStatus(bgCtx, job.ID, JobCancelled, "")
