@@ -235,7 +235,7 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 			// treat as a block rather than silently allowing.
 			return nil, fmt.Errorf("shell: scanner error: %w", err)
 		}
-		if res != nil && res.Blocked {
+		if res != nil && res.Blocked && !(res.Overridable && security.PatternsApproved(ctx, res.Grants)) {
 			reason := "blocked by command scanner"
 			if len(res.Findings) > 0 {
 				reason = res.Findings[0].Description

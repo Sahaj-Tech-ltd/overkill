@@ -74,14 +74,56 @@ type KnownSender struct {
 // PairingStore manages pending pairing requests and approved senders.
 // Storage: JSON files under ~/.overkill/pairing/ with atomic temp+rename.
 type PairingStore struct {
-	mu  sync.Mutex
-	dir string // ~/.overkill/pairing/
+	mu         sync.Mutex
+	dir        string // ~/.overkill/pairing/
+	ttl        time.Duration
+	maxPending int
 }
+
+// ErrSenderBlocked is returned by IssueChallenge for a sender the owner denied.
+var ErrSenderBlocked = errors.New("pairing: sender is blocked")
 
 // NewPairingStore wires the store to a directory. Creates the directory
 // lazily on first write.
 func NewPairingStore(dir string) *PairingStore {
-	return &PairingStore{dir: dir}
+	return &PairingStore{dir: dir, ttl: pairingDefaultTTL, maxPending: pairingMaxPending}
+}
+
+// SetLimits overrides how long a pairing code lives and how many codes may
+// wait per channel ([gateways.pairing] ttl_minutes / max_pending). Zero or
+// negative values keep the defaults (60 minutes, 3 pending).
+func (ps *PairingStore) SetLimits(ttl time.Duration, maxPending int) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ttl > 0 {
+		ps.ttl = ttl
+	}
+	if maxPending > 0 {
+		ps.maxPending = maxPending
+	}
+}
+
+func (ps *PairingStore) ttlLocked() time.Duration {
+	if ps.ttl <= 0 {
+		return pairingDefaultTTL
+	}
+	return ps.ttl
+}
+
+func (ps *PairingStore) maxPendingLocked() int {
+	if ps.maxPending <= 0 {
+		return pairingMaxPending
+	}
+	return ps.maxPending
+}
+
+// blockedFileName returns the denied senders file path for a channel+account.
+func (ps *PairingStore) blockedFileName(channel, accountID string) string {
+	key := safeChannelKey(channel)
+	if accountID != "" && accountID != "default" {
+		key += "-" + safeChannelKey(accountID)
+	}
+	return filepath.Join(ps.dir, key+"-blocked.json")
 }
 
 // pairingFileName returns the pending requests file path for a channel.
@@ -116,12 +158,16 @@ func (ps *PairingStore) IssueChallenge(channel, senderID, accountID string) (*Pa
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 
+	if ps.isBlockedLocked(channel, senderID, accountID) {
+		return nil, ErrSenderBlocked
+	}
+
 	requests, err := ps.readPendingLocked(channel)
 	if err != nil {
 		return nil, err
 	}
 
-	ttl := pairingDefaultTTL
+	ttl := ps.ttlLocked()
 	now := time.Now().UTC()
 
 	// Purge expired.
@@ -163,7 +209,7 @@ func (ps *PairingStore) IssueChallenge(channel, senderID, accountID string) (*Pa
 	requests = append(requests, req)
 
 	// Enforce max pending — prune oldest by LastSeenAt.
-	maxPending := pairingMaxPending
+	maxPending := ps.maxPendingLocked()
 	if len(requests) > maxPending {
 		sort.Slice(requests, func(i, j int) bool {
 			return requests[i].LastSeenAt.Before(requests[j].LastSeenAt)
@@ -210,7 +256,7 @@ func (ps *PairingStore) ApproveCode(channel, code string) (*KnownSender, error) 
 
 	// Reject expired codes. Codes may have been persisted to disk
 	// before a daemon restart, so CreatedAt can be older than TTL.
-	if time.Since(found.CreatedAt) > pairingDefaultTTL {
+	if time.Since(found.CreatedAt) > ps.ttlLocked() {
 		// Remove expired from pending so it doesn't show up again.
 		_ = ps.writePendingLocked(channel, remaining)
 		return nil, fmt.Errorf("pairing: code %q expired for channel %s", code, channel)
