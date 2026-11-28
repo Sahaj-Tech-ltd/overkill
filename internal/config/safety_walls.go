@@ -150,11 +150,11 @@ func (d DeployHoursConfig) Validate() error {
 
 // LoopDetectionConfig is the loop detector: it watches each turn's tool
 // calls and steps in when the agent repeats the same call (same tool, same
-// arguments) or hits the same failure again and again.
+// arguments, same result) or hits the same failure again and again.
 //
 //	[loop_detection]
 //	enabled = true
-//	repeat_threshold = 3      # identical calls within the window
+//	repeat_threshold = 3      # identical calls with identical results within the window
 //	failure_threshold = 3     # same failure (tool + error) within the window
 //	window = 20               # most recent tool calls of the turn looked at
 //	action = "steer"          # steer | stop

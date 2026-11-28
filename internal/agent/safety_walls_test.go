@@ -252,3 +252,48 @@ func TestLoopDetectorStreamPath(t *testing.T) {
 	a.resetLoops()
 	require.Nil(t, a.observeLoops([]providers.ToolCall{{Name: "shell", Arguments: `{"command":"make"}`}}, []ToolResult{{ToolName: "shell", Output: json.RawMessage(`{"exit_code":2}`)}}))
 }
+
+// The fix-and-retest cycle re-runs the same command with a different result
+// each time: progress, not a loop.
+func TestLoopDetectorIgnoresSameCallWithChangingResult(t *testing.T) {
+	a, ran := repeatingAgent(t, 6, func(int) string { return `{"command":"go test ./..."}` },
+		func(i int) (json.RawMessage, error) {
+			return json.RawMessage(fmt.Sprintf(`{"exit_code":1,"stdout":"--- FAIL: TestCase%c"}`, 'A'+i)), nil
+		})
+	res, err := a.Run(context.Background(), "fix the tests")
+	require.NoError(t, err)
+	require.Equal(t, "done", res.Response)
+	require.Equal(t, 6, *ran)
+	require.Empty(t, systemNotes(a))
+
+	// Timings alone do not make an identical outcome look new.
+	b, ranB := repeatingAgent(t, 3, func(int) string { return `{"command":"go test ./pkg"}` },
+		func(i int) (json.RawMessage, error) {
+			return json.RawMessage(fmt.Sprintf(`{"exit_code":0,"stdout":"ok pkg 0.%d1s","elapsed_ms":%d}`, i, 100+i)), nil
+		})
+	_, err = b.Run(context.Background(), "test")
+	require.NoError(t, err)
+	require.Equal(t, 3, *ranB)
+	require.Len(t, systemNotes(b), 1)
+}
+
+// Silent non-zero exits (grep finding nothing) from different commands are
+// not "the same failure"; pty_shell's output field is read for failures.
+func TestLoopDetectorFailureSignatures(t *testing.T) {
+	a := &Agent{}
+	for i := 0; i < 5; i++ {
+		call := providers.ToolCall{ID: fmt.Sprintf("g%d", i), Name: "shell", Arguments: fmt.Sprintf(`{"command":"grep -r pattern%d ."}`, i)}
+		require.Nil(t, a.observeLoops([]providers.ToolCall{call}, []ToolResult{{ToolCallID: call.ID, ToolName: "shell", Output: json.RawMessage(`{"exit_code":1,"stdout":""}`)}}))
+	}
+	require.Equal(t, "exit 2: make: *** No rule", failureText(json.RawMessage(`{"exit_code":2,"output":"building\nmake: *** No rule"}`), nil))
+
+	// Arguments are matched to results by call ID, not position.
+	b := &Agent{}
+	calls := []providers.ToolCall{{ID: "x", Name: "shell", Arguments: `{"command":"ls a"}`}, {ID: "y", Name: "shell", Arguments: `{"command":"ls b"}`}}
+	var v *LoopVerdict
+	for i := 0; i < 3; i++ {
+		v = b.observeLoops(calls, []ToolResult{{ToolCallID: "y", ToolName: "shell", Output: json.RawMessage(`{"exit_code":0}`)}})
+	}
+	require.NotNil(t, v)
+	require.Contains(t, v.Detail, "ls b")
+}

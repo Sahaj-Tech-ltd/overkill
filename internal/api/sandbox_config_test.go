@@ -149,7 +149,7 @@ func TestSafetyWallExclusiveRows(t *testing.T) {
 	require.Contains(t, deploy.Reason, "Friday evening Fri 16:00-24:00")
 	loop := rows["control.loop_detection"]
 	require.Equal(t, exclusiveOn, loop.State)
-	require.Contains(t, loop.Reason, "the same call 3 times")
+	require.Contains(t, loop.Reason, "the same call with the same result 3 times")
 	sb := rows["security.sandbox"]
 	require.Equal(t, exclusiveUnavailable, sb.State)
 	require.Equal(t, "security.sandbox_enabled", sb.ConfigKey)

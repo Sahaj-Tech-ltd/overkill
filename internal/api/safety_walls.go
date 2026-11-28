@@ -151,7 +151,7 @@ func checkLoopDetection(s *Server, e *Exclusive) {
 	if l.Action == config.LoopStop {
 		action = "stops the turn"
 	}
-	setState(e, exclusiveOn, fmt.Sprintf("each turn's last %d tool calls are watched: the same call %d times or the same failure %d times %s, and raises a loop_detected alert (Alerts panel). Tune [loop_detection] in config.toml", l.Window, l.RepeatThreshold, l.FailureThreshold, action))
+	setState(e, exclusiveOn, fmt.Sprintf("each turn's last %d tool calls are watched: the same call with the same result %d times or the same failure %d times %s, and raises a loop_detected alert (Alerts panel). Tune [loop_detection] in config.toml", l.Window, l.RepeatThreshold, l.FailureThreshold, action))
 }
 
 func checkSandbox(s *Server, e *Exclusive) {

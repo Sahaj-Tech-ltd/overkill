@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -51,7 +53,7 @@ type LoopVerdict struct {
 }
 
 type loopEntry struct {
-	key     string // tool + canonical arguments
+	key     string // tool + canonical arguments + normalised outcome
 	tool    string
 	failSig string // tool + normalised failure text; "" on success
 }
@@ -124,6 +126,19 @@ func normaliseFailure(s string) string {
 	return s
 }
 
+// outcomeDigest fingerprints a call's result with digits normalised, so
+// timings and counters do not make identical outcomes look different.
+// Re-running the same command after an edit changed its output is
+// progress, not a loop.
+func outcomeDigest(output json.RawMessage, toolErr error) string {
+	text := string(output)
+	if toolErr != nil {
+		text += "\n" + toolErr.Error()
+	}
+	sum := sha256.Sum256([]byte(loopSpace.ReplaceAllString(loopDigits.ReplaceAllString(text, "#"), " ")))
+	return hex.EncodeToString(sum[:8])
+}
+
 // failureText extracts a failure from a tool result: the Go error, an
 // "error" field, or a non-zero shell exit with its last output line.
 func failureText(output json.RawMessage, toolErr error) string {
@@ -136,6 +151,7 @@ func failureText(output json.RawMessage, toolErr error) string {
 		TimedOut bool   `json:"timed_out"`
 		Stdout   string `json:"stdout"`
 		Stderr   string `json:"stderr"`
+		Output   string `json:"output"` // pty_shell
 	}
 	if len(output) == 0 || json.Unmarshal(output, &out) != nil {
 		return ""
@@ -148,8 +164,17 @@ func failureText(output json.RawMessage, toolErr error) string {
 		if strings.TrimSpace(text) == "" {
 			text = out.Stdout
 		}
+		if strings.TrimSpace(text) == "" {
+			text = out.Output
+		}
 		lines := strings.Split(strings.TrimSpace(text), "\n")
 		last := strings.TrimSpace(lines[len(lines)-1])
+		if last == "" && !out.TimedOut {
+			// A silent non-zero exit (grep with no match, test -f) says
+			// nothing about whether two different commands failed the
+			// same way; only identical calls count (the repeat check).
+			return ""
+		}
 		code := 0
 		if out.ExitCode != nil {
 			code = *out.ExitCode
@@ -170,13 +195,19 @@ func (a *Agent) observeLoops(calls []providers.ToolCall, results []ToolResult) *
 	if !cfg.Enabled || d.stopped {
 		return nil
 	}
+	byID := make(map[string]string, len(calls))
+	for _, c := range calls {
+		if c.ID != "" {
+			byID[c.ID] = c.Arguments
+		}
+	}
 	var found *LoopVerdict
 	for i, tr := range results {
-		args := ""
-		if i < len(calls) {
+		args, ok := byID[tr.ToolCallID]
+		if !ok && i < len(calls) {
 			args = calls[i].Arguments
 		}
-		entry := loopEntry{key: tr.ToolName + "\x00" + canonicalArgs(args), tool: tr.ToolName}
+		entry := loopEntry{key: tr.ToolName + "\x00" + canonicalArgs(args) + "\x00" + outcomeDigest(tr.Output, tr.Error), tool: tr.ToolName}
 		fail := failureText(tr.Output, tr.Error)
 		if fail != "" {
 			entry.failSig = tr.ToolName + "\x00" + normaliseFailure(fail)
@@ -200,7 +231,7 @@ func (a *Agent) observeLoops(calls []providers.ToolCall, results []ToolResult) *
 		return nil
 	}
 	found.Stop = cfg.Action == config.LoopStop || (cfg.StopAfterSteers > 0 && d.steers >= cfg.StopAfterSteers)
-	what := fmt.Sprintf("called %s with the same arguments %d times this turn (%s)", found.Tool, found.Count, found.Detail)
+	what := fmt.Sprintf("called %s with the same arguments %d times this turn and got the same result each time (%s)", found.Tool, found.Count, found.Detail)
 	if found.Kind == "failure" {
 		what = fmt.Sprintf("hit the same %s failure %d times this turn: %s", found.Tool, found.Count, found.Detail)
 	}

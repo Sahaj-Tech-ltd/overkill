@@ -63,7 +63,8 @@ Each decision also emits a `deploy_hours` agent event and a `deploy_hours` alert
 ## Loop detection (`[loop_detection]`)
 
 After each tool batch the detector looks at the turn's most recent calls. When
-the same call (same tool, same arguments) appears `repeat_threshold` times, or
+the same call (same tool, same arguments) returns the same result (digits
+ignored, so timings do not count) `repeat_threshold` times, or
 the same failure (same tool and normalised error: the error text, an `error`
 field, or a non-zero shell exit with its last output line) appears
 `failure_threshold` times, it:
