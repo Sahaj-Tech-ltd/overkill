@@ -31,7 +31,16 @@ Type `/help` in-session for the live list. All commands below are available from
 | `/plugins` | Installed plugins |
 | `/skills` | Manage skills |
 | `/worktree` | Git worktrees |
-| `/diff <path>` | Unified diff (append `s` for side-by-side) |
+| `/diff [path]` | Unified diff of uncommitted changes (staged, unstaged and untracked) against `HEAD`; a path narrows it. The desktop chat adds a Side by side toggle. Output is capped by `commands.diff_max_bytes`. |
+
+## Planning
+
+| Command | Description |
+|---|---|
+| `/plan` | Read-only plan mode: the agent writes a plan before any code |
+| `/plan view` | List rendered plan HTML files |
+| `/deepplan [folder]` (or `/plan deep`) | Map the workspace (or a folder in it) without a model call and write `<project>-deep-plan.md`, `<project>-architecture.mmd` and `<project>-deep-plan.html` to `<overkill home>/plans`; the reply lists the paths. `/build <plan.md>` executes the plan. Bounded by `commands.deep_plan_timeout_sec`. Desktop: chat palette or typed command (runs the `plan.deep` RPC, with buttons to open the files). TUI: Ctrl+K → Deep Plan. |
+| `/build [plan.md]` | Auto mode executing a plan file |
 
 ## Utility
 
@@ -41,5 +50,5 @@ Type `/help` in-session for the live list. All commands below are available from
 | `/share` | Share session as public URL |
 | `/sync` | Push/pull session sync |
 | `/acp` | ACP server status |
-| `/variant` | Compare prompt across models |
+| `/variant <models…> -- <prompt>` | Run one prompt on several models of the current provider in parallel; answers side by side with tokens, time and cost. Not added to the conversation. At most `commands.variant_max_models` models. |
 | `/quit` | Exit |
