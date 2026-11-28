@@ -15,7 +15,7 @@ gets a `ui_status`. A feature with no chain is flagged `"ui": "??"`, or
 ```sh
 make featuremap                      # or: node tools/featuremap/run.mjs
 node tools/featuremap/run.mjs --hash # same, then print SHA-256 of every file in docs/featuremap (not _tmp/), docs/wiki,
-                                     # .overkill/scip/*.scip, features.json and mapping/*.json
+                                     # docs/wiki-artifact, .overkill/scip/*.scip, features.json and mapping/*.json
 
 # build only (reuses raw/*.json), into a private folder, for some features:
 node tools/featuremap/build.mjs --out docs/featuremap/_tmp/<label> --only <id>,<id>
@@ -50,6 +50,8 @@ node tools/featuremap/build.mjs --out docs/featuremap/_tmp/<label> --only <id>,<
    and `chains.json`, and runs the page script in a small stand-in DOM (no browser). A failed check stops `run.mjs`.
 7. `tools/featuremap/wiki.mjs` writes the wiki in `docs/wiki/` (see "Wiki" below). It stops `run.mjs` only when a
    generated source link points past the end of a file or the citation gate's self-test fails.
+8. `wiki.mjs --artifact` writes the same pages to `docs/wiki-artifact/` for publishing as one claude.ai Artifact, and
+   `tools/featuremap/wiki_artifact_check.mjs` tests that bundle without a browser (see "Artifact build" below).
 
 `report.mjs`, `viewer.mjs`, `viewer_check.mjs` and `wiki.mjs` share their loader, `tools/featuremap/fmdata.mjs`.
 
@@ -130,6 +132,64 @@ are struck through. `--check` exits 1. Every run also runs a self-test: invented
 wiki page for this repo (`prompt.Builder`, `internal/prompt/builder.go`, `ChipRegistry`, `FilterResponse`,
 `RunTurn`, `README.md:NaN`, a Go code block) must all fail, and a real citation must pass. Markers render as links to
 the symbol's `file:line`, and a symbol owned by at most 3 features also links to those feature pages.
+
+#### Artifact build (`docs/wiki-artifact/`)
+
+`node tools/featuremap/wiki.mjs --artifact` renders the same 345 pages for publishing the wiki as a single claude.ai
+Artifact. It writes only `docs/wiki-artifact/` (it leaves `docs/wiki/` alone), and `run.mjs` runs it after the static
+wiki. The folder is a derived publish bundle and is gitignored by the root `.gitignore`. Two runs give identical
+bytes. `--out <dir>` writes the bundle (or, without `--artifact`, the static wiki) to another folder.
+
+```sh
+node tools/featuremap/wiki.mjs --artifact                 # write docs/wiki-artifact/ (49 files, about 19 MB)
+node tools/featuremap/wiki_artifact_check.mjs [dir]       # test it without a browser (run.mjs runs this too)
+```
+
+- **`index.html`** is one shell page that follows the Artifact page rules. It has no doctype, `html`, `head` or `body`
+  tags. It starts with `<title>Overkill Wiki</title>`, the `claude:viewport-fit-sides` meta and `<style>`. CSS and JS
+  are inline. There are no external scripts, stylesheets or fonts (system font stacks), and the file is ASCII.
+  - Theme: every colour is a token on `:root`, redefined for dark under `prefers-color-scheme` and `[data-theme="dark"]`.
+    Status badges and the chain diagrams' `??` boxes use tokens too.
+  - Layout: the outer wrapper carries the safe-area side gutter. The header is sticky below the top safe area.
+  - At 860 px and below, the page list becomes a drawer behind the Pages button.
+  - Tables, chain SVGs and code blocks each scroll inside their own container, so the page never scrolls sideways.
+- **`pages/<bundle>.json`** holds the page bodies as `{"<slug>": {"title", "html"}}`. The bundles are `core`
+  (overview, getting started, glossary, features, surfaces), `sub-<page>` (one per subsystem), `ref-<kind>` and
+  `feat-01`..`feat-07` (50 feature pages each). The inline manifest maps each slug to its bundle. The router fetches a
+  bundle with a relative `fetch()` the first time one of its pages opens, then caches it.
+- **`search.json`** is one array of `[title, kind, target, subtitle, rank]` records. It loads the first time the search
+  box is used and is searched in the page, like the static wiki. A Go/JS symbol links to the subsystem page that holds
+  it, and its `file:line` stays in the subtitle.
+
+**Slugs and links.** The page is routed on `location.hash`, and an empty hash shows the overview. Slugs are ASCII
+letters, digits and single hyphens:
+
+- `index.html` becomes `overview`;
+- `<page>.html` keeps its name (`agent-loop`, `getting-started`);
+- `feature/<id>.html` becomes `f-<id>`;
+- `ref/<kind>.html` becomes `ref-<kind>`;
+- a top-level page whose name is `overview` or starts with `f-`, `ref-` or `p-` gets a `p-` prefix, so the map stays
+  one-to-one. The build fails on a slug that breaks the pattern or repeats.
+
+A link to an anchor is `#<slug>--<anchor>`. The anchor keeps letters and digits, and every other byte becomes `-`
+and two hex digits, so `ref/rpc.html#rpc_3aagent.send` is `#ref-rpc--rpc-5f3aagent-2esend`. Element ids become
+`x-<anchor>`, and after rendering the router scrolls to the element, opening any `<details>` around it. Links to repo
+files become text spans with the `file:line` as a tooltip, since the Artifact cannot open them.
+
+**The check** (`wiki_artifact_check.mjs`) fails on any of these:
+
+- a broken Artifact page rule: the start of the file, a document tag, an external URL or resource, a literal colour
+  outside the token blocks, a dark token missing, no gutter, safe-area header, focus style or reduced-motion rule;
+  `alert`/`confirm`/`prompt`/`print`, storage access or `style.display`;
+- a bundle that does not parse, or a manifest slug missing from its bundle;
+- a `href` in any page, or a `search.json` target, that does not resolve to a page and, with `--`, to an element id in
+  that page;
+- a script, stylesheet or `src` attribute in a page body;
+- 255 files or more, a file of 16 MB or more, or a folder of 40 MB or more.
+
+It also runs the inline script in a stand-in DOM (`node:vm`, with `fetch` reading the folder). The overview must render
+with no hash, every page must render through the router, an anchor link must scroll to its element, and an unknown
+slug must show "Page not found". A search for "rewriter" must return hits.
 
 ### SCIP indexes (`--scip`, on by default)
 

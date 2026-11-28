@@ -2,7 +2,7 @@
 // run.mjs: regenerate the whole feature map in order, offline.
 //
 //   node tools/featuremap/run.mjs            (same as `make featuremap`)
-//   node tools/featuremap/run.mjs --hash     also print SHA-256 of every output (not _tmp/), the wiki and the .scip files
+//   node tools/featuremap/run.mjs --hash     also print SHA-256 of every output (not _tmp/), the wiki, the wiki artifact and the .scip files
 //                                            and of features.json and mapping/*.json
 //   node tools/featuremap/run.mjs --no-scip  skip the SCIP indexes (--scip, the default, writes them)
 //
@@ -24,6 +24,10 @@
 // 7. wiki.mjs      -> docs/wiki/ (static HTML wiki, search index) and docs/wiki/md/ (the same pages as
 //                     Markdown); curated prose in tools/featuremap/wiki/prose/ passes a citation gate
 //                     (node tools/featuremap/wiki.mjs --check)
+// 8. wiki.mjs --artifact -> docs/wiki-artifact/ (gitignored): the same pages as one hash-routed shell page plus page
+//                     bundles and search.json, for publishing the wiki as a single claude.ai Artifact
+// 9. wiki_artifact_check.mjs: checks the artifact page rules, resolves every link and runs the router and search in a
+//                     stand-in DOM (no browser)
 //
 // No network: Go runs with GOPROXY=off GOWORK=off GOFLAGS=-mod=mod (the
 // extractor's own module; it loads the main repo read-only). Node uses
@@ -58,6 +62,8 @@ step('report', process.execPath, [path.join(HERE, 'report.mjs')]);
 step('viewer', process.execPath, [path.join(HERE, 'viewer.mjs')]);
 step('viewer check', process.execPath, [path.join(HERE, 'viewer_check.mjs')]);
 step('wiki', process.execPath, [path.join(HERE, 'wiki.mjs')]);
+step('wiki artifact', process.execPath, [path.join(HERE, 'wiki.mjs'), '--artifact']);
+step('wiki artifact check', process.execPath, [path.join(HERE, 'wiki_artifact_check.mjs')]);
 
 if (process.argv.includes('--hash')) {
   const files = [];
@@ -67,6 +73,9 @@ if (process.argv.includes('--hash')) {
   // the wiki (docs/wiki, including the gitignored md/ mirror)
   const WIKI = path.join(ROOT, 'docs', 'wiki');
   if (fs.existsSync(WIKI)) walk(WIKI);
+  // the artifact bundle (docs/wiki-artifact, gitignored)
+  const WIKI_ART = path.join(ROOT, 'docs', 'wiki-artifact');
+  if (fs.existsSync(WIKI_ART)) walk(WIKI_ART);
   // the SCIP indexes (gitignored, machine-specific root URI, but deterministic for one checkout)
   if (SCIP) for (const f of ['overkill-go.scip', 'overkill-js.scip']) { const p = path.join(ROOT, '.overkill', 'scip', f); if (fs.existsSync(p)) files.push(p); }
   // the curated inputs too, so two runs can show they read the same mapping

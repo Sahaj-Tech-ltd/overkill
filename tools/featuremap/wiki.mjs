@@ -4,6 +4,10 @@
 //   node tools/featuremap/wiki.mjs            write docs/wiki/ (HTML site) and docs/wiki/md/ (the same pages as Markdown)
 //   node tools/featuremap/wiki.mjs --check    run the citation gate on tools/featuremap/wiki/prose/*.md only; exit 1 on any failure
 //   node tools/featuremap/wiki.mjs --pages    print the subsystem pages (slug, title, scope) in reading order, as JSON
+//   node tools/featuremap/wiki.mjs --artifact write docs/wiki-artifact/ only: the same pages as one hash-routed shell page
+//                                             (index.html) plus page bundles (pages/*.json) and search.json, for publishing
+//                                             as a single claude.ai Artifact (see wiki_artifact.mjs; checked by wiki_artifact_check.mjs)
+//   --out <dir>                               write the static wiki (or, with --artifact, the bundle) to <dir> instead
 //
 // Inputs are generated files only: docs/featuremap/{graph,chains,members,coverage,bridges}.json, the catalog text
 // (tools/featuremap/features.json, mapping/new-features.json), the source files the graph points at (for line counts
@@ -27,15 +31,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load, cmp, MODULE, farthest } from './fmdata.mjs';
+import { writeArtifact } from './wiki_artifact.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
-const OUT = path.join(ROOT, 'docs', 'wiki');
-const MD_OUT = path.join(OUT, 'md');
-const PROSE_DIR = path.join(HERE, 'wiki', 'prose');
 const ARGS = new Set(process.argv.slice(2));
 const CHECK = ARGS.has('--check');
 const PAGES_ONLY = ARGS.has('--pages');
+const ARTIFACT = ARGS.has('--artifact');
+const OUT_ARG = (() => { const i = process.argv.indexOf('--out'); return i > 1 ? process.argv[i + 1] : null; })();
+if (OUT_ARG !== null) {
+  const o = OUT_ARG ? path.resolve(ROOT, OUT_ARG) : '';
+  // the output folder is emptied before writing: refuse the repo root, its ancestors and drive roots
+  const r = o ? path.relative(o, ROOT) : '';
+  const rootOrParent = r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+  if (!o || o === path.parse(o).root || rootOrParent) {
+    process.stderr.write(`wiki: refusing --out ${OUT_ARG || '(missing)'}: it must name a folder that is not the repo root or one of its parents\n`); process.exit(2);
+  }
+}
+const OUT = OUT_ARG && !ARTIFACT ? path.resolve(ROOT, OUT_ARG) : path.join(ROOT, 'docs', 'wiki');
+const ART_OUT = OUT_ARG && ARTIFACT ? path.resolve(ROOT, OUT_ARG) : path.join(ROOT, 'docs', 'wiki-artifact');
+const MD_OUT = path.join(OUT, 'md');
+const PROSE_DIR = path.join(HERE, 'wiki', 'prose');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tunables (all derived structure depends only on these and the graph)
@@ -1084,8 +1101,35 @@ function glossaryPage() {
 // ---------------------------------------------------------------------------------------------------------------
 // Rendering
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Artifact mode (--artifact): the same blocks render for a hash-routed single page. Page links become #<slug>, links to
+// an anchor become #<slug>--<encoded anchor> (element ids become x-<encoded anchor>), and links to repo files become
+// plain text spans, since the published page cannot open them. Off (null) for the static wiki, whose bytes do not change.
+let ART = null;
+// page path -> slug: index -> overview, feature/<id> -> f-<id>, ref/<kind> -> ref-<kind>, <x>.html -> <x>. A top-level
+// page that would land in one of those namespaces (overview, f-*, ref-*) or in p-* gets a p- prefix, so the map is
+// injective; buildArtifact also checks that every slug matches ART_SLUG_RE (no "--", which separates the anchor).
+const ART_SLUG_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+function artSlug(pagePathOrSlug) {
+  const stem = pagePathOrSlug.replace(/\.html$/, '');
+  if (stem === 'index') return 'overview';
+  if (stem.startsWith('feature/')) return 'f-' + stem.slice(8);
+  if (stem.startsWith('ref/')) return 'ref-' + stem.slice(4);
+  return stem === 'overview' || /^(f|ref|p)-/.test(stem) ? 'p-' + stem : stem;
+}
+// anchor -> [A-Za-z0-9-]: letters and digits stay, every other UTF-8 byte becomes -<2 hex digits> (prefix-free, so injective)
+const artAnchor = a => [...Buffer.from(String(a), 'utf8')].map(b => ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ? String.fromCharCode(b) : '-' + b.toString(16).padStart(2, '0'))).join('');
+const artId = a => 'x-' + artAnchor(a);
+function artHref(h, fromPath) {
+  if (typeof h === 'string') return h.startsWith('#') ? `#${artSlug(fromPath)}--${artAnchor(h.slice(1))}` : null;
+  if (h.src) return null;
+  if (h.page) return '#' + artSlug(h.page === 'index' ? 'index' : h.page);
+  if (h.feature) return '#' + artSlug(featurePath(h.feature));
+  if (h.ref) return '#' + artSlug(refPath(h.ref)) + (h.anchor ? '--' + artAnchor(h.anchor) : '');
+  return null;
+}
 function resolveHref(h, fromPath, md) {
   if (h == null) return null;
+  if (ART && !md) return artHref(h, fromPath);
   if (typeof h === 'string') return h;
   const ext = md ? '.md' : '.html';
   const site = p => { const t = md ? p.replace(/\.html$/, '.md') : p; return relHref(fromPath, t); };
@@ -1108,8 +1152,10 @@ function inlHTML(x, from) {
   if (x.text !== undefined) {
     const href = resolveHref(x.href, from, false);
     const inner = x.code ? `<code>${esc(x.text)}</code>` : esc(x.text);
-    const idAttr = x.id ? ` id="${esc(x.id)}"` : '';
-    let s = href ? `<a href="${esc(href)}"${idAttr}>${inner}</a>` : `<span${idAttr}>${inner}</span>`;
+    const idAttr = x.id ? ` id="${esc(ART ? artId(x.id) : x.id)}"` : '';
+    let s;
+    if (ART && x.href && x.href.src) { const loc = x.href.src + (x.href.line ? ':' + x.href.line : ''); s = `<span class="src"${idAttr} title="${esc(loc)}">${inner}</span>`; }
+    else s = href ? `<a href="${esc(href)}"${idAttr}>${inner}</a>` : `<span${idAttr}>${inner}</span>`;
     if (x.feats && x.feats.length) s += `<sup class="feats">${x.feats.map(f => `<a href="${esc(resolveHref({ feature: f }, from, false))}" title="feature ${esc(f)}">${esc(f)}</a>`).join(' ')}</sup>`;
     return s;
   }
@@ -1149,7 +1195,7 @@ function chainSVG(b, from) {
     const kind = s.kind || '?';
     const cls = kind === 'ui' ? 'k-ui' : (s.id || '').startsWith('go:') ? 'k-go' : (s.id || '').startsWith('js:') ? 'k-js' : 'k-bridge';
     const lab = label(s.id || '?');
-    const href = s.file ? resolveHref({ src: s.file, line: s.line }, from, false) : null;
+    const href = s.file && !ART ? resolveHref({ src: s.file, line: s.line }, from, false) : null;
     const fl = s.file ? `${s.file}${s.line ? ':' + s.line : ''}` : '';
     parts.push(`<g class="${cls}"><rect x="1" y="${y}" width="${W - 2}" height="${BH}" rx="6"/>`);
     parts.push(`<text x="12" y="${y + 18}" class="kd">${esc(kind)}</text><text x="78" y="${y + 18}" class="id">${esc(trunc(lab, 80))}</text>`);
@@ -1184,12 +1230,12 @@ function chainMD(b, from) {
 function blocksHTML(blocks, from) {
   const o = [];
   for (const b of blocks) {
-    if (b.t === 'h') o.push(`<h${b.level}${b.id ? ` id="${esc(b.id)}"` : ''}>${inlHTML(b.inl, from)}</h${b.level}>`);
+    if (b.t === 'h') o.push(`<h${b.level}${b.id ? ` id="${esc(ART ? artId(b.id) : b.id)}"` : ''}>${inlHTML(b.inl, from)}</h${b.level}>`);
     else if (b.t === 'p') o.push(`<p>${inlHTML(b.inl, from)}</p>`);
     else if (b.t === 'note') o.push(`<p class="note">${inlHTML(b.inl, from)}</p>`);
     else if (b.t === 'ul' || b.t === 'ol') o.push(`<${b.t}${b.cls ? ` class="${b.cls}"` : ''}>${b.items.map(it => `<li>${inlHTML(it, from)}</li>`).join('')}</${b.t}>`);
     else if (b.t === 'table') o.push(`<div class="tw"><table${b.cls ? ` class="${b.cls}"` : ''}><thead><tr>${b.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map(r => `<tr>${r.map(c => `<td>${inlHTML(c, from)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
-    else if (b.t === 'chain') o.push(`<figure class="chainfig">${chainSVG(b, from)}<figcaption>${esc(b.caption || '')}</figcaption></figure>`);
+    else if (b.t === 'chain') o.push(ART ? `<figure class="chainfig"><div class="sx">${chainSVG(b, from)}</div><figcaption>${esc(b.caption || '')}</figcaption></figure>` : `<figure class="chainfig">${chainSVG(b, from)}<figcaption>${esc(b.caption || '')}</figcaption></figure>`);
     else if (b.t === 'banner') o.push(`<div class="banner" role="alert"><strong>Unverified.</strong> The curated prose on this page failed the citation gate (<code>node tools/featuremap/wiki.mjs --check</code>):<ul>${b.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`);
     else if (b.t === 'pre') o.push(`<pre>${esc(b.text)}</pre>`);
     else if (b.t === 'prose') o.push(`<div class="prose">${blocksHTML(b.blocks, from)}</div>`);
@@ -1391,6 +1437,65 @@ function walkLinks(x, where) {
   if (x.t === 'chain') for (const s of x.steps || []) if (s.file) { const l = fileLines(s.file); if (!l) linkProblems.push(`${where}: chain step file missing ${s.file}`); else if (s.line > l.length) linkProblems.push(`${where}: chain step ${s.file}:${s.line} past the end`); }
 }
 for (const pg of ALL) walkLinks(pg.blocks, pg.path);
+
+if (ARTIFACT) {
+  // --artifact: docs/wiki-artifact/ only (docs/wiki is left alone). Same pages and blocks, rendered in artifact mode.
+  if (linkProblems.length) { for (const x of linkProblems.slice(0, 20)) process.stderr.write(`wiki: ${x}
+`); process.exit(1); }
+  ART = {};
+  const CORE = new Set(['index.html', 'getting-started.html', 'glossary.html', 'features.html', 'reference.html']);
+  const FEATURES_PER_BUNDLE = 50;
+  const featPaths = ALL.filter(pg => pg.path.startsWith('feature/')).map(pg => pg.path); // ALL is sorted by path
+  const featBundle = new Map(featPaths.map((p, i) => [p, 'feat-' + String(Math.floor(i / FEATURES_PER_BUNDLE) + 1).padStart(2, '0')]));
+  const pages = ALL.map(pg => {
+    const slug = artSlug(pg.path);
+    const bundle = CORE.has(pg.path) ? 'core' : featBundle.get(pg.path) || (pg.path.startsWith('ref/') ? slug : 'sub-' + slug);
+    const navKey = pg.path.startsWith('feature/') ? artSlug('features.html') : pg.path.startsWith('ref/') ? artSlug('reference.html') : slug;
+    const crumbs = pg.crumbs ? `<div class="crumbs">${pg.crumbs.map(c => inlHTML(c, pg.path)).join(' / ')}</div>` : (pg.section && pg.section !== 'start' ? `<div class="crumbs">${esc((SECTIONS.find(s => s[0] === pg.section) || [, ''])[1])}</div>` : '');
+    return { slug, title: pg.title, bundle, nav: navKey, html: `${crumbs}<h1 tabindex="-1">${esc(pg.title)}</h1>
+${blocksHTML(pg.blocks, pg.path)}
+` };
+  });
+  const seen = new Map(), bad = [];
+  for (const p of pages) {
+    if (!ART_SLUG_RE.test(p.slug)) bad.push(`slug "${p.slug}" is not letters, digits and single inner hyphens`);
+    if (!/^[a-z0-9-]+$/.test(p.bundle)) bad.push(`bundle name "${p.bundle}"`);
+    if (seen.has(p.slug)) bad.push(`slug "${p.slug}" is used by two pages`);
+    seen.set(p.slug, p);
+  }
+  const home = artSlug('index.html');
+  const nav = [];
+  for (const [sk, st] of SECTIONS) {
+    const items = [];
+    if (sk === 'start') items.push([home, 'Overview', null], [artSlug('getting-started.html'), 'Getting started', null]);
+    for (const p of PAGES.filter(x => x.section === sk)) items.push([artSlug(pagePath(p.slug)), p.title, null]);
+    if (sk === 'ref') items.push([artSlug('features.html'), 'Features', D.features.length], [artSlug('reference.html'), 'Surfaces', SURFACE_KINDS.length], [artSlug('glossary.html'), 'Glossary', null]);
+    for (const [s] of items) if (!seen.has(s)) bad.push(`nav item "${s}" has no page`);
+    if (items.length) nav.push([st, items]);
+  }
+  // search: the static index with targets rewritten; a source symbol links to the page that holds it (its subtitle
+  // names that page), with file:line kept as text
+  const titleSlug = new Map();
+  for (const p of PAGES) titleSlug.set(p.title, titleSlug.has(p.title) ? null : artSlug(pagePath(p.slug)));
+  const search = searchIndex().map(([t, k, target, sub, rank]) => {
+    if (target.startsWith('@')) {
+      const [file, line] = target.slice(1).split('#L');
+      const ps = sub ? titleSlug.get(sub) : null;
+      return [t, k, ps ? '#' + ps : '', file + (line ? ':' + line : '') + (sub ? ' · ' + sub : ''), rank];
+    }
+    const [p, a] = target.split('#');
+    const slug = artSlug(p);
+    if (!seen.has(slug)) bad.push(`search target ${target} has no page`);
+    return [t, k, '#' + slug + (a ? '--' + artAnchor(a) : ''), sub, rank];
+  });
+  if (bad.length) { for (const x of bad.slice(0, 20)) process.stderr.write(`wiki: artifact: ${x}
+`); process.exit(1); }
+  const footer = 'Generated by tools/featuremap/wiki.mjs --artifact from docs/featuremap/. Source paths are shown as text; open them in the repository. Regenerate with node tools/featuremap/run.mjs.';
+  const r = writeArtifact(ART_OUT, { home, nav, pages, search, footer });
+  process.stderr.write(`wiki: artifact: ${pages.length} pages in ${r.bundles} bundles, ${r.files} files, ${(r.bytes / 1048576).toFixed(1)} MB (largest ${r.largest[0]}, ${(r.largest[1] / 1048576).toFixed(2)} MB) in ${path.relative(ROOT, ART_OUT).split(path.sep).join('/') || ART_OUT}
+`);
+  process.exit(0);
+}
 
 // write (clean outputs first so removed pages do not linger)
 const keep = new Set();
