@@ -284,7 +284,7 @@ func TestWarnings_FullAutonomyNoSandbox(t *testing.T) {
 	warns := cfg.Warnings()
 	found := false
 	for _, w := range warns {
-		if w.String() == "full autonomy: execution sandbox unavailable — tools run on the host" {
+		if w.String() == "full autonomy: execution sandbox off (security.sandbox_enabled) — tools run on the host" {
 			found = true
 		}
 	}

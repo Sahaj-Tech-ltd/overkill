@@ -2,19 +2,20 @@ package config
 
 import "errors"
 
-// SandboxAvailable describes enforced process/filesystem isolation across tools.
-// Workspace path checks and command deny patterns do not provide that boundary.
-const SandboxAvailable = false
+// SandboxUnavailableReason describes host execution when the sandbox is off.
+// Workspace path checks and command deny patterns are not isolation.
+const SandboxUnavailableReason = "execution sandbox off: tools run on the host"
 
-const SandboxUnavailableReason = "execution sandbox unavailable: tools are not isolated from the host"
+// ErrSandboxUnsupported is returned (wrapped with the cause) when
+// security.sandbox_enabled is true but the Docker sandbox cannot run here:
+// no Docker CLI, the Docker engine is not running, or the image is missing
+// with pull = "never". The request is never silently dropped.
+var ErrSandboxUnsupported = errors.New("security.sandbox_enabled=true needs a running Docker engine")
 
-var ErrSandboxUnsupported = errors.New("config: security.sandbox_enabled=true is unsupported: no execution sandbox is enforced; set security.sandbox_enabled=false")
-
-// ValidateSupported rejects requested security guarantees the runtime cannot
-// enforce. It never clears an explicit request or treats deny rules as isolation.
+// ValidateSupported checks the security values the runtime enforces. It does
+// not contact Docker: whether the sandbox can actually run is checked when a
+// session's tools are built (internal/sandbox), which refuses with
+// ErrSandboxUnsupported instead of running tools on the host.
 func (s SecurityConfig) ValidateSupported() error {
-	if s.SandboxEnabled {
-		return ErrSandboxUnsupported
-	}
-	return nil
+	return s.Sandbox.Validate()
 }

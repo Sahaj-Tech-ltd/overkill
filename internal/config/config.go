@@ -78,36 +78,38 @@ type Config struct {
 	// sourcePath is immutable loaded-profile identity, never serialized.
 	sourcePath     string
 	secretBindings map[string]secretBinding
-	AutoMemory     AutoMemoryConfig  `toml:"auto_memory"`
-	Version        int               `toml:"version"`
-	Agent          AgentConfig       `toml:"agent"`
-	Thinking       ThinkingConfig    `toml:"thinking"`
-	Providers      []ProviderConfig  `toml:"providers"`
-	TTS            TTSConfig         `toml:"tts"`
-	Personality    PersonalityConfig `toml:"personality"`
-	Security       SecurityConfig    `toml:"security"`
-	Session        SessionConfig     `toml:"session"`
-	Cost           CostConfig        `toml:"cost"`
-	Compaction     CompactionConfig  `toml:"compaction"`
-	MCP            MCPConfig         `toml:"mcp"`
-	LSP            LSPConfig         `toml:"lsp"`
-	Skills         SkillsConfig      `toml:"skills"`
-	UI             UIConfig          `toml:"ui"`
-	Sync           SyncConfig        `toml:"sync"`
-	Share          ShareConfig       `toml:"share"`
-	ACP            ACPConfig         `toml:"acp"`
-	Plugins        PluginsConfig     `toml:"plugins"`
-	Slack          SlackConfig       `toml:"slack"`
-	Gateways       GatewayConfig     `toml:"gateways"`
-	Cron           CronConfig        `toml:"cron"`
-	Vision         VisionConfig      `toml:"vision"`
-	Browser        BrowserConfig     `toml:"browser"`
-	Rewriter       RewriterConfig    `toml:"rewriter"`
-	Ouroboros      OuroborosConfig   `toml:"ouroboros"`
-	RedTeam        RedTeamConfig     `toml:"red_team"`
-	ImageGen       ImageGenConfig    `toml:"image_gen"`
-	MediaGen       MediaGenConfig    `toml:"media_gen"`
-	Delegate       DelegateConfig    `toml:"delegate"`
+	AutoMemory     AutoMemoryConfig    `toml:"auto_memory"`
+	Version        int                 `toml:"version"`
+	Agent          AgentConfig         `toml:"agent"`
+	Thinking       ThinkingConfig      `toml:"thinking"`
+	Providers      []ProviderConfig    `toml:"providers"`
+	TTS            TTSConfig           `toml:"tts"`
+	Personality    PersonalityConfig   `toml:"personality"`
+	Security       SecurityConfig      `toml:"security"`
+	Session        SessionConfig       `toml:"session"`
+	Cost           CostConfig          `toml:"cost"`
+	Compaction     CompactionConfig    `toml:"compaction"`
+	MCP            MCPConfig           `toml:"mcp"`
+	LSP            LSPConfig           `toml:"lsp"`
+	Skills         SkillsConfig        `toml:"skills"`
+	UI             UIConfig            `toml:"ui"`
+	Sync           SyncConfig          `toml:"sync"`
+	Share          ShareConfig         `toml:"share"`
+	ACP            ACPConfig           `toml:"acp"`
+	Plugins        PluginsConfig       `toml:"plugins"`
+	Slack          SlackConfig         `toml:"slack"`
+	Gateways       GatewayConfig       `toml:"gateways"`
+	Cron           CronConfig          `toml:"cron"`
+	Vision         VisionConfig        `toml:"vision"`
+	Browser        BrowserConfig       `toml:"browser"`
+	Rewriter       RewriterConfig      `toml:"rewriter"`
+	Ouroboros      OuroborosConfig     `toml:"ouroboros"`
+	RedTeam        RedTeamConfig       `toml:"red_team"`
+	ImageGen       ImageGenConfig      `toml:"image_gen"`
+	MediaGen       MediaGenConfig      `toml:"media_gen"`
+	Delegate       DelegateConfig      `toml:"delegate"`
+	DeployHours    DeployHoursConfig   `toml:"deploy_hours"`
+	LoopDetection  LoopDetectionConfig `toml:"loop_detection"`
 
 	// DatabaseURL is the PostgreSQL connection string for persistent stores
 	// (learning corrections, etc.). Falls back to DATABASE_URL env var.
@@ -660,8 +662,10 @@ type SecurityConfig struct {
 	DenyPatterns   []string `toml:"deny_patterns"`
 	ForbiddenPaths []string `toml:"forbidden_paths"`
 	MaxCommandLen  int      `toml:"max_command_len"`
-	// SandboxEnabled is retained for config compatibility; true is unsupported.
-	SandboxEnabled bool `toml:"sandbox_enabled"`
+	// SandboxEnabled runs shell and pty_shell commands in a Docker container
+	// (see Sandbox). Sessions refuse to start when Docker cannot run them.
+	SandboxEnabled bool          `toml:"sandbox_enabled"`
+	Sandbox        SandboxConfig `toml:"sandbox"`
 }
 
 type SessionConfig struct {
