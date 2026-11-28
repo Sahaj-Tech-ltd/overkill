@@ -150,6 +150,18 @@ func (s *JobStore) UpdateStatus(ctx context.Context, id string, status JobStatus
 	return nil
 }
 
+// SetSession records the session a job runs in, so clients can open the
+// transcript of a queued or finished job.
+func (s *JobStore) SetSession(ctx context.Context, id, sessionID string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE daemon_jobs SET session_id = $1, updated_at = $2 WHERE id = $3
+	`, sessionID, time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("daemon: set job session: %w", err)
+	}
+	return nil
+}
+
 // List returns active jobs sorted by CreatedAt descending (newest first).
 func (s *JobStore) List(ctx context.Context) ([]Job, error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -336,12 +348,22 @@ func (w *Worker) execute(ctx context.Context, job Job) {
 	// Use background context for DB updates so that a cancelled parent
 	// context doesn't leave the job stuck in "running" forever.
 	bgCtx := context.Background()
+	// A job cancelled while it waited in the queue must not run: Cancel only
+	// marks the row, the in-memory queue still holds the job.
+	if cur, err := w.store.Get(bgCtx, job.ID); err == nil && isTerminal(cur.Status) {
+		return
+	}
 	_ = w.store.UpdateStatus(bgCtx, job.ID, JobRunning, "")
 
 	err := w.run(ctx, job)
 
 	if ctx.Err() != nil {
 		_ = w.store.UpdateStatus(bgCtx, job.ID, JobCancelled, "")
+		return
+	}
+	// Cancelled while running: keep the user's cancellation rather than
+	// overwriting it with the run's outcome.
+	if cur, gerr := w.store.Get(bgCtx, job.ID); gerr == nil && cur.Status == JobCancelled {
 		return
 	}
 	if err != nil {

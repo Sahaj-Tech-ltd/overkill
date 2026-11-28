@@ -14,6 +14,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/acp"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/api"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/daemon"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 )
@@ -78,12 +79,21 @@ var acpServeCmd = &cobra.Command{
 		if err := taskStore.Migrate(cmd.Context()); err != nil {
 			return fmt.Errorf("ACP task storage: %w", err)
 		}
+		jobStore, err := daemon.NewJobStore(database)
+		if err != nil {
+			return fmt.Errorf("ACP job storage: %w", err)
+		}
+		jobWorker := daemon.NewWorker(jobStore, acpJobRunner(sessionService.ResolveACPSender, jobStore.SetSession), acpJobWorkers(cfg))
+		jobWorker.Start(cmd.Context())
+		defer jobWorker.Stop()
 		srv := acp.NewServer(acp.Config{
 			Addr:           addr,
 			Token:          token,
 			AllowedOrigins: allowedOrigins,
 			Store:          store,
 			Tasks:          taskStore,
+			JobStore:       jobStore,
+			JobWorker:      jobWorker,
 			Coordination:   services.Coordination,
 			ResolveSender:  sessionService.ResolveACPSender,
 			Name:           "overkill",

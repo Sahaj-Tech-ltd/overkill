@@ -105,6 +105,9 @@ func Default() *Config {
 		Cron: CronConfig{
 			IdleWindowSec: 300,
 		},
+		ACP: ACPConfig{
+			JobWorkers: 1,
+		},
 		Sync: SyncConfig{
 			PushTimeoutSec: 30,
 		},

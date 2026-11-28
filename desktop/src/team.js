@@ -3598,7 +3598,7 @@ ${s.textarea.value}`;
             if (!(await confirmDialog({title: 'Restore the database?', body: 'The backup you pick replaces the current contents of Overkill’s database: sessions, memory, jobs. Take a backup first if you are unsure.', ok: 'Choose a backup'}))) return;
             const r = await teamApi.doctorRestore(); if (r.restored) show(r.text || 'Restored.');
           }))),
-        el('section', {class: 'ext-group'}, el('h3', {text: 'ACP server'}), el('p', {class: 'dialog-help', text: 'Lets other agents call this computer’s Overkill over the Agent Communication Protocol, on the address in acp.listen (127.0.0.1:7777 by default). Clients need the access token.'}), acpState, el('div', {class: 'mem-bar'}, acpToggle, acpToken)),
+        el('section', {class: 'ext-group'}, el('h3', {text: 'ACP server'}), el('p', {class: 'dialog-help', text: 'Lets other agents call this computer’s Overkill over the Agent Communication Protocol, on the address in acp.listen (127.0.0.1:7777 by default): messages, tasks, and background jobs at /v1/jobs (each job runs in its own new session; acp.job_workers sets how many run at once, 1 by default). Clients need the access token.'}), acpState, el('div', {class: 'mem-bar'}, acpToggle, acpToken)),
         el('section', {class: 'ext-group'}, el('h3', {text: 'Share a session as a link'}), el('p', {class: 'dialog-help', text: 'For Overkill’s own sessions stored in its database (not Claude Code or Codex sessions).'}), shareForm),
         el('section', {class: 'ext-group'}, el('h3', {text: 'CLI only'}), el('ul', {class: 'cli-only'}, ...[
           ['overkill sync setup', 'interactive sync wizard (the Backend settings tab sets the same keys)'],

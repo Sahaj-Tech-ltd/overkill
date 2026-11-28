@@ -555,6 +555,9 @@ type ACPConfig struct {
 	Token          string          `toml:"token"`
 	AllowedOrigins []string        `toml:"allowed_origins"`
 	Enabled        bool            `toml:"enabled"`
+	// JobWorkers is how many /v1/jobs jobs `overkill acp serve` runs at
+	// once. Default 1; values below 1 mean 1.
+	JobWorkers int `toml:"job_workers"`
 }
 
 // UIConfig controls TUI-level cosmetics. Animations is a soft kill-switch for
