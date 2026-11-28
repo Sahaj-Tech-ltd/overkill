@@ -46,3 +46,20 @@ test('late save from a previous chat cannot close or label a new draft',async()=
   f.editor.reset();sid='new';f.editor.open();fill(f,{name:'New chat draft'});resolve({result:{id:'old-save',revision:1}});await pending;
   assert.equal(f.get('contract-name').value,'New chat draft');assert.equal(f.get('contract-editor').open,true);assert.equal(f.saved.length,0);assert.equal(f.get('contract-save').disabled,false);
 });
+test('Run autonomously starts a contract run from the draft without publishing',async()=>{
+  const runs=[];let creates=0;
+  const f=fixture({createContract:async()=>{creates++;},orchestration:{contractRun:async input=>{runs.push(input);return {contractID:'contract-7'};}}});
+  f.editor.open();fill(f);
+  f.get('contract-run-commands').value='go test ./...';f.get('contract-run-isolate').checked=true;
+  await f.get('contract-run-start').emit('click');
+  assert.equal(runs.length,1);assert.equal(creates,0);
+  assert.equal(runs[0].sessionID,'front');assert.equal(runs[0].spec.name,'Users');assert.deepEqual(runs[0].spec.owned_paths,['frontend']);
+  assert.equal(runs[0].commands,'go test ./...');assert.equal(runs[0].isolate,true);
+  assert.match(f.get('contract-run-status').textContent,/contract-7/);
+});
+test('Run autonomously reports draft errors and is hidden without the orchestration API',async()=>{
+  const f=fixture({orchestration:{contractRun:async()=>{throw new Error('should not run');}}});
+  f.editor.open();fill(f,{schema:'[1]'});await f.get('contract-run-start').emit('click');
+  assert.match(f.get('contract-run-status').textContent,/JSON object/);
+  const plain=fixture({});assert.equal(plain.get('contract-run').hidden,true);
+});
