@@ -137,7 +137,21 @@ export type ConnectionState = "connecting" | "connected" | "disconnected";
 export interface StreamEvent {
   /** Authoritative final answer on done, including evaluated revisions. */
   response?: string;
-  type: "status" | "reasoning" | "text" | "tool_call" | "done" | "error";
+  type:
+    | "status"
+    | "reasoning"
+    | "text"
+    | "tool_call"
+    | "done"
+    | "error"
+    // Agent advisories merged into the stream by the API server.
+    | "advisory"
+    | "red_team_recommended"
+    | "reflexion"
+    | "speculation_ready"
+    | "self_evaluation";
+  /** Advisory kind (tool_call_blocked, budget_warning, ...) on "advisory". */
+  kind?: string;
   phase?: string;
   content?: string;
   name?: string;

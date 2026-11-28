@@ -79,8 +79,11 @@
   const titles={red_team_recommended:'Red-team review recommended',reflexion:'Reflection',speculation_ready:'Suggested next step',self_evaluation:'Self-evaluation',advisory:'Advisory'};
   if(type==='status'){const phase=String(value.phase||'');if(!phase.startsWith('self_evaluation_'))return null;return {key:'self_evaluation',text:`Self-evaluation: ${phase.slice(16).replace(/_/g,' ')}`};}
   if(!Object.hasOwn(titles,type))return null;
-  const text=detail?`${titles[type]}: ${detail.trim()}`:titles[type];
-  return {key:type,text:text.length>220?text.slice(0,217)+'…':text};
+  // Lifecycle notices (blocked tool, budget, compaction, ...) arrive as
+  // "advisory" with data.kind and a ready-made content line: one chip per kind.
+  const kind=type==='advisory'&&typeof value.kind==='string'&&/^[a-z_]{1,60}$/.test(value.kind)?value.kind:'';
+  const text=kind&&detail?detail.trim():detail?`${titles[type]}: ${detail.trim()}`:titles[type];
+  return {key:kind?`advisory:${kind}`:type,text:text.length>220?text.slice(0,217)+'…':text};
  }
  const exported={SLASH,MODE_LABELS,modeFromReply,modeFromHistory,modeLabel,slashMatches,goalMessage,estimateTokens,compactTokens,shortNumber,contextText,usageText,filterActions,advisoryText};
  if(typeof module==='object'&&module.exports)module.exports=exported;else root.overkillChatTools=exported;

@@ -50,8 +50,10 @@ async function* parseSSE(body) {
   if (buffer.trim() || data.length) throw new Error('Backend stream ended during an event.');
 }
 
-// SSE event types the chat renders. Advisory events (red team, reflexion,
-// speculation, self-evaluation) pass through if the backend ever streams them.
+// SSE event types the chat renders. The API server merges the agent's
+// advisory bus events into the turn stream (internal/api/stream_advisories.go):
+// red team, reflexion, speculation and self-evaluation by name, other
+// lifecycle notices as "advisory" with data.kind.
 const STREAM_EVENTS = ['text', 'tool_call', 'status', 'reasoning', 'error', 'done', 'red_team_recommended', 'reflexion', 'speculation_ready', 'self_evaluation', 'advisory'];
 class Backend {
   constructor({executable, postgresBin, home, onExit = () => {}, spawnProcess = spawn, writeConfig = atomicWrite}) {

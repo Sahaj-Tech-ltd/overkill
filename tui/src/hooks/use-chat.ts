@@ -136,6 +136,24 @@ function estimateDelta(
   return { added, removed };
 }
 
+const ADVISORY_TITLES: Record<string, string> = {
+  red_team_recommended: "Red-team review recommended",
+  reflexion: "Reflection",
+  speculation_ready: "Suggested next step",
+  self_evaluation: "Self-evaluation",
+};
+
+/** One-line system note for an advisory stream event, or null to skip it. */
+export function advisoryNote(type: string, content?: string): string | null {
+  const detail = (content ?? "").trim();
+  const title = ADVISORY_TITLES[type];
+  if (type === "advisory") return detail ? `⚑ ${detail}` : null;
+  // Iteration progress already shows in the status line.
+  if (type === "self_evaluation" && !detail) return null;
+  if (!title) return null;
+  return detail ? `⚑ ${title}: ${detail}` : `⚑ ${title}`;
+}
+
 export function useChat(backend: BackendClient): UseChatResult {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -366,6 +384,28 @@ export function useChat(backend: BackendClient): UseChatResult {
                 });
               }
               break;
+
+            case "advisory":
+            case "red_team_recommended":
+            case "reflexion":
+            case "speculation_ready":
+            case "self_evaluation": {
+              // Show agent advisories as a system note above the reply in
+              // progress (the reply stays the last message).
+              const note = advisoryNote(event.type, event.content);
+              if (note) {
+                setMessages((prev) => {
+                  if (prev.length === 0) return prev;
+                  const last = prev[prev.length - 1]!;
+                  return [
+                    ...prev.slice(0, -1),
+                    { id: newMsgId(), role: "system", content: note },
+                    last,
+                  ];
+                });
+              }
+              break;
+            }
 
             case "reasoning":
               if (event.content) {

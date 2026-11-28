@@ -39,4 +39,7 @@ test('context, compaction, usage and advisory text', () => {
   assert.deepEqual(tools.advisoryText('status', {phase: 'self_evaluation_revising'}), {key: 'self_evaluation', text: 'Self-evaluation: revising'});
   assert.equal(tools.advisoryText('status', {phase: 'thinking'}), null);
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
+  assert.deepEqual(tools.advisoryText('advisory', {kind: 'tool_call_blocked', content: 'Blocked bash: rm -rf /'}), {key: 'advisory:tool_call_blocked', text: 'Blocked bash: rm -rf /'});
+  assert.deepEqual(tools.advisoryText('advisory', {kind: 'Bad Kind!', content: 'x'}), {key: 'advisory', text: 'Advisory: x'});
+  assert.deepEqual(tools.advisoryText('speculation_ready', {kind: 'speculation_ready', content: 'Run the tests'}), {key: 'speculation_ready', text: 'Suggested next step: Run the tests'});
 });

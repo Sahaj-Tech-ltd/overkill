@@ -688,7 +688,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -788,7 +788,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -911,6 +911,11 @@ func streamEventType(evt agent.StreamEvent) string {
 		return "status"
 	case agent.EventReasoning:
 		return "reasoning"
+	case agent.EventAdvisory:
+		if streamedAdvisoryKinds[agent.EventKind(evt.Phase)] {
+			return evt.Phase
+		}
+		return "advisory"
 	default:
 		return "unknown"
 	}
@@ -927,6 +932,11 @@ func buildSSEData(evt agent.StreamEvent) map[string]interface{} {
 			data["content"] = evt.Content
 		}
 	case agent.EventReasoning:
+		if evt.Content != "" {
+			data["content"] = evt.Content
+		}
+	case agent.EventAdvisory:
+		data["kind"] = evt.Phase
 		if evt.Content != "" {
 			data["content"] = evt.Content
 		}
