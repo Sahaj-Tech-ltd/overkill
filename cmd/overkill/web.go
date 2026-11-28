@@ -15,6 +15,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
@@ -161,6 +162,10 @@ func runWeb(cmd *cobra.Command, args []string) error {
 			security.NewInjectionScanner(),
 		},
 	})
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(cmd.Context(), pluginhost.New(loadedCfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, a, "web", nil)
 
 	// Fetch the models.dev catalog for the model picker.
 	catalog, _ := providers.FetchCatalog(cmd.Context())

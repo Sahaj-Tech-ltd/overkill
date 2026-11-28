@@ -281,6 +281,11 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 
 	a := agent.New(agentCfg)
 	defer a.Shutdown()
+	// Plugins: tools into this run's registry, slash commands, context
+	// providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(ctx, services.Plugins, toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, a, sessionMetadata.ID, nil)
 	if sessionStore != nil {
 		defer func() {
 			commitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

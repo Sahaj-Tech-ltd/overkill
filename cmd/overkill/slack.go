@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/slack"
@@ -173,6 +174,10 @@ func runSlack(cmd *cobra.Command, args []string) error {
 		SystemPrompt:  sysPrompt,
 	})
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "slack", nil)
 
 	// ── Postgres session store ──────────────────────────────────────
 	connString := os.Getenv("DATABASE_URL")

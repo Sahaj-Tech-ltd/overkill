@@ -15,6 +15,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	bridgegw "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/bridge"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -154,6 +155,10 @@ func runBridge(cmd *cobra.Command, args []string) error {
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "bridge", nil)
 
 	// Gateway session router.
 	homeDir, _ := config.ConfigDir()

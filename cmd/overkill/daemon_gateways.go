@@ -483,10 +483,13 @@ func buildGatewayAgent(ctx context.Context, cfg *config.Config, gwWG *sync.WaitG
 		TokenLimits:   limits,
 		MaxSteps:      cfg.Agent.MaxTurns,
 	})
+	// Plugins: the daemon's running host serves gateway agents too.
+	detachPlugins := attachSharedPlugins(daemonPluginHost, toolReg, ag, "")
 	gwWG.Add(1)
 	go func() {
 		defer gwWG.Done()
 		<-ctx.Done()
+		detachPlugins()
 		ag.Shutdown()
 	}()
 

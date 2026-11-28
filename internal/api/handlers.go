@@ -1396,6 +1396,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		runtime.ExtensionsManager.AddBackend(extensions.NewSkillsBackend(s.skillsStore.registry))
 	}
 	runtime.ExtensionsManager.AddBackend(extensions.NewMCPBackend(s.cfg.MCP, s.mcpManager))
+	if backend := s.pluginsBackend(); backend != nil {
+		runtime.ExtensionsManager.AddBackend(backend)
+	}
 	instructionSource, err := instructions.New(sess.Folder, s.cfg.Agent.Instructions)
 	if err != nil {
 		if runtime != nil && runtime.Cleanup != nil {
@@ -1531,6 +1534,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	cm.Register(chips.NewGitBranchChip(sess.Folder))
 	cm.Register(chips.NewGitDiffChip(sess.Folder))
 	a.SetChipManager(cm)
+	// Plugins: tools into this session's registry, slash commands, context
+	// providers (after the chips) and event hooks.
+	s.attachPlugins(a, registry, sessionID, cm.ContextProvider())
 
 	// Wire the QuestionFunc so the agent can ask the user questions
 	// via the TUI clarify dialog (§8.6).

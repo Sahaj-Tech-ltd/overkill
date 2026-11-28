@@ -17,6 +17,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	signalbot "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/signal"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -135,6 +136,10 @@ func runSignal(cmd *cobra.Command, args []string) error {
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "signal", nil)
 
 	// Wire goal store and cost tracker with a shared database connection.
 	var sharedDB *sql.DB

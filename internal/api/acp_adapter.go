@@ -133,6 +133,9 @@ func (s *Server) Close() {
 		if s.mcpManager != nil {
 			s.mcpManager.Stop()
 		}
+		if s.pluginHost != nil {
+			s.pluginHost.Stop()
+		}
 		s.closeSessionRuntimes()
 	})
 }
