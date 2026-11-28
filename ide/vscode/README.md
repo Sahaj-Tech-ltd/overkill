@@ -11,6 +11,21 @@ Connects VS Code, and forks such as Cursor or Windsurf, to the Overkill desktop 
 
 It reconnects by itself when the desktop restarts.
 
+## Line blame and history
+
+These work without the desktop. They run your local `git` and send nothing anywhere.
+
+- **Line blame:** the end of the current line shows who last changed it, when, and the commit subject, for example `You, 3 days ago · Fix parser (#42)`. The status bar shows the same text. Click it to open the commit. Lines you have not committed yet show `You · Uncommitted changes`, and unsaved edits are taken into account.
+- **Hover** over that line for the full commit: hash, author, date and message. For a `github.com` remote it also links the pull request (from `(#123)` or `Merge pull request #123` in the subject) and the commit page. Links at the bottom run the commands below.
+- **Overkill: File history** lists the commits that changed the current file, following renames. Pick one to see its change as a diff against its parent. It is also in the editor and Explorer context menus.
+- **Overkill: Line history** does the same for the selected lines (`git log -L`). It uses the saved file's line numbers.
+- **Overkill: Show commit** opens the full commit (`git show --stat --patch`) as a read-only diff. **Overkill: Copy commit hash** copies the hash of the current line's commit.
+- **Overkill: Toggle line blame** turns the end-of-line text and status bar item on or off. It sets `overkill.lineBlame.enabled` (default `true`).
+
+Blame skips files outside a git repository, untracked files, files over 1 MB, and non-file editors. It is off in Restricted Mode.
+
+Tests: `npm test` in this folder, or `node --test "ide/vscode/test/*.test.js"` from the repository root. They need `git` on the PATH but not VS Code.
+
 ## Install
 
 The extension is plain JavaScript with no build step and no dependencies. Install it from this folder. Packaging a `.vsix` would need `vsce`.

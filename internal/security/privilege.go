@@ -83,7 +83,8 @@ func IsWriteLikeTool(name string, raw json.RawMessage) bool {
 		"ask_user", "acp_status", "acp_await", "acp_sessions", "agent_inbox",
 		"agent_task_status", "agent_task_graph", "agent_await", "get_goal",
 		"plan_status", "task_list", "checkpoint_list", "tag_list",
-		"journal_search", "journal_timeline", "journal_get", "memory_recall", "memory_search", "memory_describe", "memory_expand":
+		"journal_search", "journal_timeline", "journal_get", "memory_recall", "memory_search", "memory_describe", "memory_expand",
+		"git_history", "git_blame", "git_show_commit", "git_branch_summary", "pr_inbox":
 		return false
 	case "canvas":
 		var in struct {

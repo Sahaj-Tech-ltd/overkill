@@ -609,5 +609,6 @@ test('extension package.json declares the commands, activation and engine', () =
   assert.match(pkg.engines.vscode, /^\^1\./);
   assert.equal(pkg.dependencies, undefined);
   const titles = pkg.contributes.commands.map(c => `${c.category}: ${c.title}`);
-  assert.deepEqual(titles, ['Overkill: Send selection to session', 'Overkill: Ask about this file', 'Overkill: Connect']);
+  assert.deepEqual(titles, ['Overkill: Send selection to session', 'Overkill: Ask about this file', 'Overkill: Connect',
+    'Overkill: Toggle line blame', 'Overkill: File history', 'Overkill: Line history', 'Overkill: Show commit', 'Overkill: Copy commit hash']);
 });
