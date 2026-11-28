@@ -44,6 +44,8 @@ import (
 // Server is the JSON-RPC 2.0 HTTP server that wraps the existing internal
 // packages behind a clean API for the Ink TUI to consume.
 type Server struct {
+	// startedAt is when NewServer ran; health.check reports uptime from it.
+	startedAt             time.Time
 	flowQueue             *agent.FlowQueue
 	flowCancel            context.CancelFunc
 	flowDone              chan struct{}
@@ -313,6 +315,7 @@ func NewServer(sc ServerConfig) *Server {
 		extensionManager.AddBackend(extensions.NewMCPBackend(sc.Config.MCP, mcpMgr))
 	}
 	return &Server{
+		startedAt:             time.Now(),
 		flowQueue:             sc.FlowQueue,
 		dashboardGoalReader:   sc.DashboardGoalReader,
 		goalControls:          sc.GoalControls,
@@ -540,6 +543,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "models.list":
 		result, rpcErr := s.handleModelsList(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "health.check":
+		resp.Result, resp.Error = s.handleHealthCheck(ctx, req.Params)
 	case "status.health":
 		result, rpcErr := s.handleStatusHealth(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr

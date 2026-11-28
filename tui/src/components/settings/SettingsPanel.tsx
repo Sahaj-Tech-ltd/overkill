@@ -17,6 +17,19 @@ interface SettingsPanelProps {
 interface HealthStatus {
   status: string;
   version: number;
+  app_version?: string;
+  uptime_s?: number;
+  providers?: number;
+  provider?: { name: string; model: string; configured: boolean; type?: string };
+}
+
+function formatUptime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s % 60}s`;
+  return `${s}s`;
 }
 
 function StatusTab({ backend }: { backend: BackendClient }): React.JSX.Element {
@@ -29,7 +42,8 @@ function StatusTab({ backend }: { backend: BackendClient }): React.JSX.Element {
     setLoading(true);
     setError(null);
     backend
-      .call<HealthStatus>("status.health")
+      .call<HealthStatus>("health.check")
+      .catch(() => backend.call<HealthStatus>("status.health"))
       .then((result) => {
         setHealth(result);
       })
@@ -64,14 +78,46 @@ function StatusTab({ backend }: { backend: BackendClient }): React.JSX.Element {
       </Box>
       <Box>
         <Text>Status: </Text>
-        <Text color={health?.status === "ok" ? "green" : "red"}>
-          {health?.status === "ok" ? "✓ Connected" : "✗ Disconnected"}
+        <Text color={health?.status === "ok" ? "green" : health?.status === "degraded" ? theme.warning : "red"}>
+          {health?.status === "ok"
+            ? "✓ Connected"
+            : health?.status === "degraded"
+              ? "! Connected (default provider not configured)"
+              : "✗ Disconnected"}
         </Text>
       </Box>
+      {health?.app_version != null && (
+        <Box>
+          <Text>Build: </Text>
+          <Text>{health.app_version}</Text>
+        </Box>
+      )}
       {health?.version != null && (
         <Box>
-          <Text>Version: </Text>
+          <Text>Config version: </Text>
           <Text>{String(health.version)}</Text>
+        </Box>
+      )}
+      {health?.uptime_s != null && (
+        <Box>
+          <Text>Uptime: </Text>
+          <Text>{formatUptime(health.uptime_s)}</Text>
+        </Box>
+      )}
+      {health?.provider != null && (
+        <Box>
+          <Text>Provider: </Text>
+          <Text color={health.provider.configured ? undefined : theme.warning}>
+            {health.provider.name}
+            {health.provider.model ? ` / ${health.provider.model}` : ""}
+            {health.provider.configured ? "" : " (not in config)"}
+          </Text>
+        </Box>
+      )}
+      {health?.providers != null && (
+        <Box>
+          <Text>Configured providers: </Text>
+          <Text>{String(health.providers)}</Text>
         </Box>
       )}
     </Box>
