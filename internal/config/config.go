@@ -501,14 +501,18 @@ type GatewayPairingConfig struct {
 }
 
 // VisionConfig governs the standalone vision describer used by remote
-// gateways for inbound photos and by the vision_describe tool. Off by
-// default; provider must be "anthropic" today (more to come).
+// gateways for inbound photos and by the vision_describe tool. It is wired
+// whenever credentials are available; provider must be "anthropic" today.
 //
 // Without an api_key here, ANTHROPIC_API_KEY or an [[providers]] entry of
 // type "anthropic" with an api_key supplies the credentials.
 type VisionConfig struct {
+	// Enabled is kept for config compatibility and is not consulted: every
+	// bootstrapped config.toml carries enabled = false, so honouring it would
+	// switch captions off for everyone. Set provider = "off" to stop photos
+	// being sent to the vision model.
 	Enabled  bool   `toml:"enabled"`
-	Provider string `toml:"provider"` // "anthropic"
+	Provider string `toml:"provider"` // "anthropic" (default) or "off"
 	APIKey   string `toml:"api_key"`  // falls back to ANTHROPIC_API_KEY
 	Model    string `toml:"model"`    // e.g. claude-sonnet-4-5-20250929
 	// TimeoutSec bounds one gateway image caption. Default 30.

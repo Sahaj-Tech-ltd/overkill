@@ -64,7 +64,11 @@ func buildVisionDescriber(cfg *config.Config) (vision.Describer, string) {
 	if cfg != nil {
 		vc = cfg.Vision
 	}
-	if p := strings.ToLower(strings.TrimSpace(vc.Provider)); p != "" && p != "anthropic" {
+	switch p := strings.ToLower(strings.TrimSpace(vc.Provider)); p {
+	case "", "anthropic":
+	case "off", "none":
+		return nil, "photo descriptions are turned off ([vision] provider = \"" + vc.Provider + "\")"
+	default:
 		return nil, "the configured vision provider \"" + vc.Provider + "\" is not supported (only anthropic is)"
 	}
 	key, baseURL := strings.TrimSpace(vc.APIKey), ""

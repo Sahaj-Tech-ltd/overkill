@@ -208,6 +208,9 @@ optional model. Without credentials the image is not read and the agent is
 told so ("it could not be read: no vision model is configured ..."), so it
 tells the sender it cannot see the image. Only the Anthropic provider is
 supported; another `[vision] provider` value produces the same honest note.
+Set `provider = "off"` to keep photos from being sent to a vision model even
+when an Anthropic key is available (the `enabled` key is not consulted: every
+bootstrapped config carries `enabled = false`).
 
 ```toml
 [vision]

@@ -130,4 +130,11 @@ func TestWireGatewaySafety_NoVisionKeyIsHonest(t *testing.T) {
 	if d, why := buildVisionDescriber(cfg); d != nil || !strings.Contains(why, "not supported") {
 		t.Fatalf("unsupported provider: describer %v, reason %q", d, why)
 	}
+
+	// provider = "off" is an explicit opt-out even when a key is available.
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+	cfg.Vision.Provider = "off"
+	if d, why := buildVisionDescriber(cfg); d != nil || !strings.Contains(why, "turned off") {
+		t.Fatalf("provider off: describer %v, reason %q", d, why)
+	}
 }
