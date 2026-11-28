@@ -1,6 +1,8 @@
 package api
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,4 +50,16 @@ func TestSessionPermissionsAndPrivilegeRPC(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "deny", entries[0].(map[string]interface{})["decision"])
 	assert.Equal(t, "unattended", entries[0].(map[string]interface{})["kind"])
+}
+
+// Reading the ledger of a chat that never recorded anything must not create
+// a sessions/<id> directory.
+func TestSessionPermissionsReadLeavesNoDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OVERKILL_HOME", home)
+	_, ts := newTestServer(t)
+	got := rpcResultMap(t, readRPCResponse(t, doRPC(t, ts, "session.permissions", map[string]string{"session_id": "never-used"})))
+	assert.Empty(t, got["entries"])
+	_, err := os.Stat(filepath.Join(home, "sessions", "never-used"))
+	assert.True(t, os.IsNotExist(err), "session.permissions created a directory: %v", err)
 }

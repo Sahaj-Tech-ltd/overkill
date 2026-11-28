@@ -71,6 +71,21 @@ func NewLedger(path string) (*Ledger, error) {
 	return l, nil
 }
 
+// ReadLedger loads a saved ledger for reading without creating its
+// directory (a missing file is an empty ledger). Readers such as the
+// session.permissions RPC and `overkill permissions` use it so looking up an
+// unknown session id leaves nothing behind on disk.
+func ReadLedger(path string) (*Ledger, error) {
+	if path == "" {
+		return nil, errors.New("ledger: path required")
+	}
+	l := &Ledger{path: path}
+	if err := l.load(); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
 func (l *Ledger) load() error {
 	f, err := os.Open(l.path)
 	if err != nil {

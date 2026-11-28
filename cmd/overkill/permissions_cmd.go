@@ -34,7 +34,7 @@ The desktop chat shows the same list under Permissions.`,
 		if err != nil {
 			return err
 		}
-		ledger, err := security.NewLedger(security.SessionLedgerPath(home, session))
+		ledger, err := security.ReadLedger(security.SessionLedgerPath(home, session))
 		if err != nil {
 			return err
 		}

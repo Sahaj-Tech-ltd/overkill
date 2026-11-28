@@ -5,3 +5,9 @@ package agent
 func (a *Agent) CheckToolApprovalForTest(toolName, args string) bool {
 	return a.checkToolApproval(toolName, args)
 }
+
+// PreToolScanForTest exposes the pre-execution scan (scanners plus the
+// escalation prompt) to other packages' tests.
+func (a *Agent) PreToolScanForTest(toolName, args string) (bool, string) {
+	return a.preToolScan(toolName, args)
+}

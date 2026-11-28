@@ -41,7 +41,13 @@ func (s *Server) wirePermissionSafety(a *agent.Agent, sessionID string) {
 	if !ask {
 		return
 	}
-	a.SetEscalation(func(ctx context.Context, req agent.EscalationRequest) agent.EscalationDecision {
+	a.SetEscalation(s.escalationPrompt(sessionID))
+}
+
+// escalationPrompt asks the chat's client (desktop approval dialog, TUI)
+// whether a blocked call may run, through the clarification channel.
+func (s *Server) escalationPrompt(sessionID string) agent.EscalationFunc {
+	return func(ctx context.Context, req agent.EscalationRequest) agent.EscalationDecision {
 		qctx, cancel := context.WithTimeout(ctx, approvalTimeout)
 		defer cancel()
 		detail := strings.TrimSpace(req.Args)
@@ -66,7 +72,7 @@ func (s *Server) wirePermissionSafety(a *agent.Agent, sessionID string) {
 			return agent.EscalateSession
 		}
 		return agent.EscalateDeny
-	})
+	}
 }
 
 // handleSessionPermissions serves session.permissions: the chat's recent
@@ -100,7 +106,7 @@ func (s *Server) handleSessionPermissions(_ context.Context, params []byte) (int
 		mode = string(a.PrivilegeMode())
 	} else if home, err := config.ConfigDir(); err == nil {
 		// Not loaded in this process: read the decisions saved on disk.
-		if ledger, lerr := security.NewLedger(security.SessionLedgerPath(home, p.SessionID)); lerr == nil {
+		if ledger, lerr := security.ReadLedger(security.SessionLedgerPath(home, p.SessionID)); lerr == nil {
 			entries = ledger.Recent(limit)
 		}
 	}
