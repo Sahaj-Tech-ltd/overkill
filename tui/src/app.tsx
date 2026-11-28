@@ -97,8 +97,14 @@ function useVersion(backend: ReturnType<typeof useBackend>["backend"]): string {
 
   useEffect(() => {
     backend
-      .call<{ version: number }>("health.check")
-      .then((result) => setVersion("v" + result.version))
+      .call<{ version: number; app_version?: string }>("health.check")
+      .then((result) => {
+        // Prefer the binary's release version; fall back to the config
+        // schema number for older backends that only report `version`.
+        const v = result.app_version || String(result.version);
+        // "1.4.0" -> "v1.4.0"; "dev" and "v1.4.0" stay as they are.
+        setVersion(/^\d/.test(v) ? "v" + v : v);
+      })
       .catch(() => {}); // use default "v3" if health check fails
   }, [backend]);
 

@@ -52,7 +52,8 @@ function explain(message) {
 }
 
 // Feature flags in <home>/features.toml (internal/features).
-const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.'};
+// Built-in flags (internal/features/builtin.go Builtins) plus any in features.toml.
+const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.', blast_radius: 'Before a plan, list the call sites of the symbols it changes; after edits, warn about references left unedited (Claude Code sessions).'};
 async function readFeatures(dir) {
   let text = ''; try { text = await fsp.readFile(path.join(dir, 'features.toml'), 'utf8'); } catch {}
   const found = {}; let current = '';

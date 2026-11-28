@@ -37,6 +37,8 @@ type Setting =
       label: string;
       type: "managedEnum";
       value: string;
+      /** Shown while editing, e.g. "number or unlimited". */
+      hint?: string;
       onChange: (v: string) => void;
     }
   | {
@@ -83,7 +85,11 @@ interface ConfigResponse {
   };
   thinking: {
     level: string;
+    /** Budget a request carries now (0 while thinking is off). */
     budget_tokens: number;
+    /** Configured override; null/absent = the level's default budget. */
+    budget_tokens_override?: number | null;
+    level_budget_tokens?: number;
   };
   system_prompt: string;
   security?: {
@@ -248,6 +254,10 @@ export function ConfigTab({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [scrollOffset, setScrollOffset] = useState(0);
 
+  // Inline editor for managedEnum rows: Enter opens it on the selected row,
+  // Enter saves through the row's onChange, Esc closes settings unsaved.
+  const [editing, setEditing] = useState<{ id: string; buffer: string } | null>(null);
+
   const changeSummaryRef = useRef<string[]>([]);
   const isDirtyRef = useRef(false);
 
@@ -373,7 +383,7 @@ export function ConfigTab({
     if (!config) return [];
     const agent = config.agent;
     const ui = config.ui;
-    const thinking = config.thinking ?? { level: "off", budget_tokens: 0 };
+    const thinking: ConfigResponse["thinking"] = config.thinking ?? { level: "off", budget_tokens: 0 };
     const security = config.security ?? {};
     const session = config.session ?? {};
     const gitSnapshots = config.git_snapshots ?? {};
@@ -386,6 +396,7 @@ export function ConfigTab({
     const settings: Setting[] = [
       {
         id: "agent.default_provider",
+        hint: "provider name",
         label: "Default provider",
         type: "managedEnum" as const,
         value: agent.default_provider ?? "",
@@ -397,6 +408,7 @@ export function ConfigTab({
       },
       {
         id: "agent.default_model",
+        hint: "model id",
         label: "Default model",
         type: "managedEnum" as const,
         value: agent.default_model ?? "",
@@ -408,6 +420,7 @@ export function ConfigTab({
       },
       {
         id: "agent.max_output_tokens",
+        hint: "number, or unlimited",
         label: "Max output tokens",
         type: "managedEnum" as const,
         value:
@@ -416,7 +429,8 @@ export function ConfigTab({
             : "unlimited",
         onChange: (v: string) => {
           const numVal: number | null =
-            v === "unlimited" ? null : parseInt(v, 10);
+            v.trim() === "" || v.trim() === "unlimited" ? null : parseInt(v, 10);
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Max output tokens: ${agent.max_output_tokens ?? "unlimited"} → ${v}`,
@@ -474,11 +488,49 @@ export function ConfigTab({
       {
         id: "thinking.budget_tokens",
         label: "Thinking budget",
-        type: "text" as const,
+        type: "managedEnum" as const,
+        hint: "tokens (1024 or more), or default",
         value:
-          thinking.budget_tokens != null
-            ? `${thinking.budget_tokens} tokens`
-            : "not set",
+          thinking.budget_tokens_override != null
+            ? `${thinking.budget_tokens_override} tokens`
+            : `default (${thinking.level_budget_tokens ?? thinking.budget_tokens ?? 0} tokens)`,
+        onChange: (v: string) => {
+          const trimmed = v.trim().toLowerCase();
+          const numVal: number | null =
+            trimmed === "" || trimmed.startsWith("default")
+              ? null
+              : parseInt(trimmed, 10);
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
+          const prevVal = thinking.budget_tokens_override ?? null;
+          isDirtyRef.current = true;
+          changeSummaryRef.current.push(
+            `Thinking budget: ${prevVal ?? "default"} → ${numVal ?? "default"}`,
+          );
+          setConfig((prev) => {
+            if (!prev) return prev;
+            const next = structuredClone(prev);
+            if (isRecord(next))
+              setNested(next, ["thinking", "budget_tokens_override"], numVal);
+            return next;
+          });
+          backend
+            .call<ConfigResponse>("config.update", {
+              patch: buildPatch(["thinking", "budget_tokens"], numVal),
+            })
+            .then((res) => {
+              if (res && isRecord(res) && res.thinking) setConfig(res);
+            })
+            .catch((err: unknown) => {
+              log.error("config.update (thinking.budget_tokens) failed:", err);
+              setConfig((prev) => {
+                if (!prev) return prev;
+                const next = structuredClone(prev);
+                if (isRecord(next))
+                  setNested(next, ["thinking", "budget_tokens_override"], prevVal);
+                return next;
+              });
+            });
+        },
       },
       {
         id: "ui.animations",
@@ -625,12 +677,15 @@ export function ConfigTab({
       })),
       {
         id: "cost.daily_limit",
+        hint: "dollars, or none",
         label: "Daily cost limit",
         type: "managedEnum" as const,
         value: cost.daily_limit != null ? `$${cost.daily_limit}` : "none",
         onChange: (v: string) => {
+          const t = v.trim();
           const numVal: number | null =
-            v === "none" ? null : parseInt(v.replace(/^\$/, ""), 10);
+            t === "" || t === "none" ? null : parseFloat(t.replace(/^\$/, ""));
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Daily cost limit: ${cost.daily_limit != null ? `$${cost.daily_limit}` : "none"} → ${v}`,
@@ -660,6 +715,7 @@ export function ConfigTab({
       },
       {
         id: "compaction.soft_trigger",
+        hint: "percent 0-100, or off",
         label: "Compaction soft trigger",
         type: "managedEnum" as const,
         value:
@@ -667,7 +723,9 @@ export function ConfigTab({
             ? `${compaction.soft_trigger}%`
             : "off",
         onChange: (v: string) => {
-          const numVal: number = v === "off" ? 0 : parseInt(v, 10);
+          const numVal: number =
+            v.trim() === "" || v.trim() === "off" ? 0 : parseInt(v, 10);
+          if (!Number.isFinite(numVal) || numVal < 0 || numVal > 100) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Compaction soft trigger: ${compaction.soft_trigger ?? 0}% → ${v}`,
@@ -701,6 +759,7 @@ export function ConfigTab({
       },
       {
         id: "compaction.hard_trigger",
+        hint: "percent 0-100, or off",
         label: "Compaction hard trigger",
         type: "managedEnum" as const,
         value:
@@ -708,7 +767,9 @@ export function ConfigTab({
             ? `${compaction.hard_trigger}%`
             : "off",
         onChange: (v: string) => {
-          const numVal: number = v === "off" ? 0 : parseInt(v, 10);
+          const numVal: number =
+            v.trim() === "" || v.trim() === "off" ? 0 : parseInt(v, 10);
+          if (!Number.isFinite(numVal) || numVal < 0 || numVal > 100) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Compaction hard trigger: ${compaction.hard_trigger ?? 0}% → ${v}`,
@@ -793,6 +854,26 @@ export function ConfigTab({
   useInput((input, key) => {
     if (!isFocused) return;
 
+    if (editing) {
+      if (key.return) {
+        const target = allSettings.find((s) => s.id === editing.id);
+        setEditing(null);
+        // An empty buffer cancels; type "none"/"unlimited"/"off"/"default"
+        // to clear a value.
+        const value = editing.buffer.trim();
+        if (target && target.type === "managedEnum" && value !== "") target.onChange(value);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setEditing({ ...editing, buffer: editing.buffer.slice(0, -1) });
+        return;
+      }
+      if (input && !key.ctrl && !key.meta && !key.upArrow && !key.downArrow) {
+        setEditing({ ...editing, buffer: editing.buffer + input });
+      }
+      return;
+    }
+
     // Printable chars in list mode → enter search mode
     if (!isSearchMode && input.length === 1 && input >= " " && input !== "/") {
       setIsSearchMode(true);
@@ -844,7 +925,7 @@ export function ConfigTab({
       const s = selected.setting;
 
       if (s.type === "managedEnum") {
-        // Phase 2 will open picker overlay
+        setEditing({ id: s.id, buffer: "" });
       } else if (s.type === "boolean") {
         s.onChange(!s.value);
       } else if (s.type === "enum") {
@@ -886,28 +967,6 @@ export function ConfigTab({
   ): React.JSX.Element => {
     const indent = "  ";
 
-    // Special: thinking.budget_tokens is display-only
-    if (setting.id === "thinking.budget_tokens" && config) {
-      return (
-        <Box key={setting.id} paddingX={1}>
-          <Text color={isSelected ? "cyan" : undefined}>
-            {isSelected ? "▸ " : indent}
-          </Text>
-          <Text color={isSelected ? "white" : undefined} bold={isSelected}>
-            {matchIndices.length > 0
-              ? highlightText(setting.label, matchIndices)
-              : setting.label}
-          </Text>
-          <Text dimColor>: </Text>
-          <Text>
-            {config.thinking?.budget_tokens != null
-              ? `${config.thinking.budget_tokens} tokens`
-              : "not set"}
-          </Text>
-        </Box>
-      );
-    }
-
     const renderValue = (): React.JSX.Element => {
       if (setting.type === "boolean") {
         return (
@@ -929,6 +988,15 @@ export function ConfigTab({
         return <Text dimColor>{setting.value}</Text>;
       }
       // managedEnum
+      if (editing && editing.id === setting.id) {
+        return (
+          <Box>
+            <Text color="cyan">{editing.buffer}</Text>
+            <Text color="cyan">▌</Text>
+            <Text dimColor>{` (${setting.hint ?? "value"} · Enter save)`}</Text>
+          </Box>
+        );
+      }
       return (
         <Box>
           <Text>{setting.value}</Text>
@@ -964,7 +1032,7 @@ export function ConfigTab({
   ) : (
     <Box paddingX={1} marginTop={0}>
       <Text dimColor>
-        ↑↓ navigate · Space toggle · ←→ cycle · / search · Enter select · Esc
+        ↑↓ navigate · Space toggle · ←→ cycle · / search · Enter edit · Esc
         close
       </Text>
     </Box>

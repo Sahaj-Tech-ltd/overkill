@@ -214,6 +214,9 @@ type Agent struct {
 	// thinkingLevel controls the model's extended thinking budget.
 	// Valid values: off, minimal, low, medium, high, x-high.
 	thinkingLevel string
+	// thinkingBudgetTokens overrides the level's token budget when > 0
+	// (config thinking.budget_tokens).
+	thinkingBudgetTokens int
 	// mode tracks the current plan/build mode. "plan" means
 	// analysis-only; "build" (default) allows execution.
 	mode string
@@ -472,6 +475,15 @@ func (a *Agent) SetSpeculation(e *speculation.Engine) {
 	a.speculation = e
 }
 
+// Speculation returns the idle-time speculation engine, or nil when none is
+// attached. The engine predicts the next request after a turn ends, so its
+// result is read after the turn stream has closed (RPC speculation.next).
+func (a *Agent) Speculation() *speculation.Engine {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.speculation
+}
+
 // SetCompletionAuditor wires the anti-lazy-LLM completion auditor.
 // Pass nil to disable. The auditor is invoked after Run() completes
 // in auto/build mode to verify the agent actually did what it claimed.
@@ -699,6 +711,24 @@ func (a *Agent) SetThinkingLevel(level string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.thinkingLevel = level
+}
+
+// SetThinkingBudgetTokens sets the thinking token budget override
+// (0 = use the level's default budget).
+func (a *Agent) SetThinkingBudgetTokens(n int) {
+	if n < 0 {
+		n = 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.thinkingBudgetTokens = n
+}
+
+// ThinkingBudgetTokens returns the thinking token budget override.
+func (a *Agent) ThinkingBudgetTokens() int {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.thinkingBudgetTokens
 }
 
 // ThinkingLevel returns the current thinking level setting.
@@ -2053,6 +2083,8 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 		MaxTokens:     a.maxTokens,
 		SystemPrompt:  prompt,
 		ThinkingLevel: thinkingLevel,
+
+		ThinkingBudgetTokens: a.ThinkingBudgetTokens(),
 	}
 }
 

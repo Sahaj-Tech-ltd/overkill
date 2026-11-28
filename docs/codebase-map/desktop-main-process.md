@@ -259,8 +259,8 @@ Columns: *API* is the `window.overkill` path. *Handler* is the registration line
 | `writeRules` | `desktop:rules:write` | main.cjs:723 | Write workspace CLAUDE.md / AGENTS.md | team.js:1556, team.js:1567 |
 | `overkillTools.call` | `desktop:tools:call` | main.cjs:345<br>ToolsClient.call (backend-tools.cjs:67) | Call one allow-listed Overkill tool via `overkill tools-mcp` (25 tools allowed) | team.js:3135 |
 | `overkillTools.list` | `desktop:tools:list` | main.cjs:351<br>ToolsClient.tools (backend-tools.cjs:61) | List all tools the tools-mcp server exposes | **never called** |
-| `overkillTools.readSoul` | `desktop:soul:read` | main.cjs:388 | Read ~/.overkill/memories/soul.md | team.js:3144 |
-| `overkillTools.writeSoul` | `desktop:soul:write` | main.cjs:389 | Write soul.md (<64 KB) | team.js:3146 |
+| `overkillTeam.soulRead` | `desktop:teamx:soulRead` | team-extras.cjs | Read memories/soul.md for the chosen config home (the old `overkillTools.readSoul` duplicate was removed) | team.js |
+| `overkillTeam.soulWrite` | `desktop:teamx:soulWrite` | team-extras.cjs | Write soul.md (<64 KB) for the chosen config home (replaces `overkillTools.writeSoul`) | team.js |
 | `importer.scan` | `desktop:import:scan` | main.cjs:386<br>importer.scan (importer.cjs:285) | Scan Hermes/OpenClaw/Claude Code/Codex/Cursor for memories, rules, skills | team.js:3736 |
 | `importer.apply` | `desktop:import:apply` | main.cjs:387<br>importer.apply (importer.cjs:363) | Copy selected items into OVERKILL_HOME (never overwrites) | team.js:3754 |
 | `hub.roles` | `desktop:hub:roles` | main.cjs:140<br>hub.roles (agent-hub.cjs:1075) | Providers, roles, role labels | team.js:87 |
@@ -434,10 +434,10 @@ Columns: *API* is the `window.overkill` path. *Handler* is the registration line
 | `cli.updateCheck` | `desktop:cli:updateCheck` | main.cjs:410<br>`overkill update --check` | Check for an Overkill update | team.js:3439 |
 | `cli.modulesCheck` | `desktop:cli:modulesCheck` | main.cjs:411<br>`overkill modules check` | Check modules | team.js:3439 |
 | `cli.usage` | `desktop:cli:usage` | main.cjs:477<br>`overkill usage --json --days <n>` | Go agent usage/cost (`overkill usage --json`) | **never called** |
-| `cli.features` | `desktop:cli:features` | main.cjs:412 | Feature flags from features.toml | team.js:3416 |
-| `cli.setFeature` | `desktop:cli:setFeature` | main.cjs:452 | Write a feature flag to features.toml | team.js:3419 |
-| `cli.configShow` | `desktop:cli:configShow` | main.cjs:470<br>`overkill config show` | Show Overkill config | team.js:3424 |
-| `cli.configSet` | `desktop:cli:configSet` | main.cjs:471 | Set one config key | team.js:3428 |
+| `overkillTeam.features` | `desktop:teamx:features` | team-extras.cjs | Feature flags from features.toml (built-ins incl. blast_radius); replaces `cli.features` | team.js |
+| `overkillTeam.setFeature` | `desktop:teamx:setFeature` | team-extras.cjs | Write a feature flag to features.toml; replaces `cli.setFeature` | team.js |
+| `overkillTeam.configShow` | `desktop:teamx:configShow` | team-extras.cjs<br>`overkill config show` | Show Overkill config; replaces `cli.configShow` | team.js |
+| `overkillTeam.configSet` | `desktop:teamx:configSet` | team-extras.cjs | Set one config key; replaces `cli.configSet` | team.js |
 | `cli.cronList` | `desktop:cli:cronList` | main.cjs:413<br>`overkill cron list --json` | List cron jobs (needs database) | team.js:3296 |
 | `cli.cronAdd` | `desktop:cli:cronAdd` | main.cjs:414 | Add a cron job | team.js:3305 |
 | `cli.cronAction` | `desktop:cli:cronAction` | main.cjs:425 | Pause/resume/remove a cron job | team.js:3300, team.js:3302 |

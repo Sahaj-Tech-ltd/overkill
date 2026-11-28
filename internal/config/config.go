@@ -154,6 +154,30 @@ type ThinkingConfig struct {
 	// off, minimal, low, medium, high, x-high.
 	// Default is "off" (no thinking tokens surfaced).
 	Level ThinkingLevel `toml:"level"`
+	// BudgetTokens overrides the token budget the level maps to (see
+	// ThinkingLevel.BudgetTokens) for providers that take a thinking token
+	// budget (Anthropic). 0 (the default) uses the level's budget. It has no
+	// effect while Level is "off". Settable from the TUI settings
+	// (thinking.budget_tokens) and config.update.
+	BudgetTokens int `toml:"budget_tokens"`
+}
+
+// MinThinkingBudgetTokens is the smallest thinking budget Anthropic's API
+// accepts (it rejects budget_tokens below 1024). It is the provider's limit,
+// not a tunable, so a thinking.budget_tokens override below it is refused.
+const MinThinkingBudgetTokens = 1024
+
+// EffectiveBudgetTokens returns the thinking token budget a request should
+// carry: 0 when thinking is off, the BudgetTokens override when set, else the
+// level's default budget.
+func (c ThinkingConfig) EffectiveBudgetTokens() int {
+	if c.Level == "" || c.Level == ThinkingOff {
+		return 0
+	}
+	if c.BudgetTokens > 0 {
+		return c.BudgetTokens
+	}
+	return c.Level.BudgetTokens()
 }
 
 // OuroborosConfig governs the Ouroboros adversarial-review wall

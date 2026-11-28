@@ -24,6 +24,12 @@ const (
 	EventError
 	EventStatus
 	EventReasoning
+	// EventAdvisory carries an agent bus lifecycle event (red-team
+	// recommendation, reflexion, blocked tool call, budget warning, ...)
+	// to a streaming client. Phase holds the event kind, Content a one-line
+	// description and Metadata the bus payload. The agent never puts these
+	// on its own stream; the API server merges them in while a turn streams.
+	EventAdvisory
 )
 
 type StreamEvent struct {

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   reconcileUsage: input => ipcRenderer.invoke('desktop:usage:write',input),
   canvasState: input => ipcRenderer.invoke('desktop:canvas:state',input),
   saveCanvasSnapshot: input => ipcRenderer.invoke('desktop:canvas:saveSnapshot',input),
+  resetCanvas: input => ipcRenderer.invoke('desktop:canvas:reset',input),
   state: () => ipcRenderer.invoke('desktop:state'),
   saveSettings: settings => ipcRenderer.invoke('desktop:settings', settings),
   pickWorkspace: () => ipcRenderer.invoke('desktop:workspace'),
@@ -67,8 +68,10 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
   prompts: Object.freeze(Object.fromEntries(['list', 'save', 'remove'].map(name => [name, input => ipcRenderer.invoke(`desktop:prompts:${name}`, input)]))),
   git: Object.freeze(Object.fromEntries(['status', 'diff', 'discard', 'commit', 'pull', 'push', 'pr', 'draftMessage'].map(name => [name, input => ipcRenderer.invoke(`desktop:git:${name}`, input)]))),
   gitx: Object.freeze(Object.fromEntries(['graph', 'show', 'fileHistory', 'blame', 'prForCommit', 'files', 'branches', 'checkout', 'createBranch', 'deleteBranch', 'createTag', 'deleteTag', 'cherryPick', 'revert', 'reset', 'stashes', 'stashPush', 'stashApply', 'stashDrop', 'stashShow', 'lastAction', 'undo', 'rebasePlan', 'rebaseApply', 'worktrees', 'worktreeAdd', 'worktreeRemove', 'worktreePrune', 'worktreeSession', 'patchCreate', 'patchList', 'patchRead', 'patchApply', 'patchDelete', 'patchShare', 'explainCommit', 'explainBranch', 'draftPr', 'draftStashMessage', 'inbox', 'inboxPin', 'inboxSnooze', 'inboxWatch', 'inboxAgent', 'open'].map(name => [name, input => ipcRenderer.invoke(`desktop:gitx:${name}`, input)]))),
-  overkillTools: Object.freeze({call: input => ipcRenderer.invoke('desktop:tools:call', input), list: () => ipcRenderer.invoke('desktop:tools:list'), readSoul: () => ipcRenderer.invoke('desktop:soul:read'), writeSoul: text => ipcRenderer.invoke('desktop:soul:write', text)}),
-  cli: Object.freeze(Object.fromEntries(['repomap', 'extensions', 'toggleExtension', 'doctor', 'skillSearch', 'skillInstall', 'skillList', 'pluginList', 'pluginInstall', 'pluginRemove', 'pluginDoctor', 'updateCheck', 'modulesCheck', 'usage', 'features', 'setFeature', 'configShow', 'configSet', 'cronList', 'cronAdd', 'cronAction', 'cronRuns', 'syncStatus', 'syncPush', 'syncPull', 'journalSessions', 'journalReplay', 'journalNarrate', 'monitorScan'].map(name => [name, input => ipcRenderer.invoke(`desktop:cli:${name}`, input)]))),
+  // soul.md, feature flags, config show/set and focusWindow live on window.overkillTeam
+  // (team-extras.cjs, per config home), which the Team view uses.
+  overkillTools: Object.freeze({call: input => ipcRenderer.invoke('desktop:tools:call', input), list: () => ipcRenderer.invoke('desktop:tools:list')}),
+  cli: Object.freeze(Object.fromEntries(['repomap', 'extensions', 'toggleExtension', 'doctor', 'skillSearch', 'skillInstall', 'skillList', 'pluginList', 'pluginInstall', 'pluginRemove', 'pluginDoctor', 'updateCheck', 'modulesCheck', 'usage', 'cronList', 'cronAdd', 'cronAction', 'cronRuns', 'syncStatus', 'syncPush', 'syncPull', 'journalSessions', 'journalReplay', 'journalNarrate', 'monitorScan'].map(name => [name, input => ipcRenderer.invoke(`desktop:cli:${name}`, input)]))),
   codeintel: Object.freeze(Object.fromEntries(['status', 'reindex', 'search', 'symbol', 'refs', 'callers', 'slice', 'docsResolve', 'docsQuery'].map(name => [name, input => ipcRenderer.invoke(`desktop:codeintel:${name}`, input)]))),
   remote: Object.freeze(Object.fromEntries(['state', 'start', 'stop', 'links', 'rotate', 'revoke', 'push', 'setPush', 'testPush'].map(name => [name, input => ipcRenderer.invoke(`desktop:remote:${name}`, input)]))),
   voice: Object.freeze(Object.fromEntries(['state', 'start', 'listen', 'stop', 'speak', 'stopSpeaking', 'voices'].map(name => [name, input => ipcRenderer.invoke(`desktop:voice:${name}`, input)]))),
@@ -84,7 +87,7 @@ contextBridge.exposeInMainWorld('overkill', Object.freeze({
       return () => ipcRenderer.removeListener('desktop:terminal-event', listener);
     }]]))),
   orchestration: Object.freeze(Object.fromEntries(['status', 'latsStart', 'latsCancel', 'contractRun', 'contractCancel'].map(name => [name, input => ipcRenderer.invoke(`desktop:orch:${name}`, input)]))),
-  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'plugins', 'pluginToggle', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'snapshots', 'createSnapshot', 'restoreSnapshot', 'stashSave', 'stashList', 'stashPop', 'stashDrop', 'permissions', 'setPrivilege', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
+  chat: Object.freeze(Object.fromEntries(['mode', 'config', 'plugins', 'pluginToggle', 'thinking', 'models', 'selectModel', 'steer', 'undo', 'fork', 'usage', 'goal', 'checkpoints', 'restoreCheckpoint', 'snapshots', 'createSnapshot', 'restoreSnapshot', 'stashSave', 'stashList', 'stashPop', 'stashDrop', 'permissions', 'setPrivilege', 'pickPlan', 'setModel', 'goalPause', 'goalResume', 'goalClear', 'audit', 'speculation', 'memo', 'funFact', 'funQuote', 'personality', 'exclusives', 'setExclusive', 'openDoom'].map(name => [name, input => ipcRenderer.invoke(`desktop:chat:${name}`, input)]))),
   focusWindow: () => ipcRenderer.invoke('desktop:focusWindow'),
   onEvent: callback => {
     const listener = (_event, value) => callback(value);

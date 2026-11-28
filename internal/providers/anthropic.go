@@ -199,6 +199,9 @@ func (p *AnthropicProvider) buildRequestBody(req Request, stream bool) anthropic
 	// extended thinking block. off means no thinking block is sent.
 	if req.ThinkingLevel != "" && req.ThinkingLevel != "off" {
 		budget := thinkingBudgetTokens(req.ThinkingLevel)
+		if req.ThinkingBudgetTokens > 0 {
+			budget = req.ThinkingBudgetTokens
+		}
 		if budget > 0 {
 			// Anthropic requires max_tokens > budget_tokens.
 			// Ensure we don't exceed the model's context window.

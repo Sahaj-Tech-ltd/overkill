@@ -46,6 +46,8 @@ import (
 // Server is the JSON-RPC 2.0 HTTP server that wraps the existing internal
 // packages behind a clean API for the Ink TUI to consume.
 type Server struct {
+	// startedAt is when NewServer ran; health.check reports uptime from it.
+	startedAt             time.Time
 	flowQueue             *agent.FlowQueue
 	flowCancel            context.CancelFunc
 	flowDone              chan struct{}
@@ -329,6 +331,7 @@ func NewServer(sc ServerConfig) *Server {
 		extensionManager.AddBackend(extensions.NewMCPBackend(sc.Config.MCP, mcpMgr))
 	}
 	srv := &Server{
+		startedAt:             time.Now(),
 		flowQueue:             sc.FlowQueue,
 		dashboardGoalReader:   sc.DashboardGoalReader,
 		goalControls:          sc.GoalControls,
@@ -507,8 +510,17 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "coordination.reconciliation", "coordination.reconciliation.candidates", "coordination.reconcile":
 		resp.Result, resp.Error = s.handleUsageReconciliation(ctx, req.Method, req.Params)
+	// canvas.state: desktop canvas panel. canvas.reset: its Clear canvas
+	// button. canvas.apply has no UI caller on purpose: canvas JSONL is
+	// written by the agent's session-bound canvas tool, and this RPC is the
+	// same write for an embedding application.
 	case "canvas.state", "canvas.apply", "canvas.reset":
 		resp.Result, resp.Error = s.handleCanvas(ctx, req.Method, req.Params)
+	// coordination.callback.* and coordination.events are the application
+	// integration API for external receivers (signed webhooks and long-poll;
+	// docs/coordination-webhooks.md). Destinations come from operator config
+	// (OVERKILL_COORDINATION_CALLBACK_DESTINATIONS), never from a chat, so the
+	// desktop/TUI do not call them; their peer views use coordination.messages.
 	case "coordination.callback.rotate", "coordination.callback.subscribe", "coordination.callback.list", "coordination.callback.deliveries", "coordination.callback.cancel", "coordination.callback.retry":
 		resp.Result, resp.Error = s.handleCoordinationCallback(ctx, req.Method, req.Params)
 	case "coordination.review", "coordination.graph", "coordination.register", "coordination.peers", "coordination.messages", "coordination.send", "coordination.cancel", "coordination.events", "coordination.contract", "coordination.escalations", "coordination.usage", "coordination.message":
@@ -566,6 +578,10 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "models.list":
 		result, rpcErr := s.handleModelsList(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "health.check":
+		resp.Result, resp.Error = s.handleHealthCheck(ctx, req.Params)
+	case "speculation.next":
+		resp.Result, resp.Error = s.handleSpeculationNext(ctx, req.Params)
 	case "status.health":
 		result, rpcErr := s.handleStatusHealth(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -719,7 +735,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -820,7 +836,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -943,6 +959,11 @@ func streamEventType(evt agent.StreamEvent) string {
 		return "status"
 	case agent.EventReasoning:
 		return "reasoning"
+	case agent.EventAdvisory:
+		if streamedAdvisoryKinds[agent.EventKind(evt.Phase)] {
+			return evt.Phase
+		}
+		return "advisory"
 	default:
 		return "unknown"
 	}
@@ -959,6 +980,11 @@ func buildSSEData(evt agent.StreamEvent) map[string]interface{} {
 			data["content"] = evt.Content
 		}
 	case agent.EventReasoning:
+		if evt.Content != "" {
+			data["content"] = evt.Content
+		}
+	case agent.EventAdvisory:
+		data["kind"] = evt.Phase
 		if evt.Content != "" {
 			data["content"] = evt.Content
 		}

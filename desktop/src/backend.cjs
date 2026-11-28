@@ -51,8 +51,10 @@ async function* parseSSE(body) {
   if (buffer.trim() || data.length) throw new Error('Backend stream ended during an event.');
 }
 
-// SSE event types the chat renders. Advisory events (red team, reflexion,
-// speculation, self-evaluation) pass through if the backend ever streams them.
+// SSE event types the chat renders. The API server merges the agent's
+// advisory bus events into the turn stream (internal/api/stream_advisories.go):
+// red team, reflexion, speculation and self-evaluation by name, other
+// lifecycle notices as "advisory" with data.kind.
 const STREAM_EVENTS = ['text', 'tool_call', 'status', 'reasoning', 'error', 'done', 'red_team_recommended', 'reflexion', 'speculation_ready', 'self_evaluation', 'advisory'];
 class Backend {
   constructor({executable, postgresBin, home, onExit = () => {}, spawnProcess = spawn, writeConfig = atomicWrite, readConfig = file => fs.readFile(file, 'utf8')}) {
@@ -127,7 +129,9 @@ class Backend {
     const secrets = [this.secret, this.credentials?.token].filter(Boolean);
     return JSON.parse(JSON.stringify(value, (_key, item) => typeof item === 'string' ? secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), item) : item));
   }
-  // timeoutMs: for calls the backend bounds itself (plan.deep); default 30 s.
+  // timeoutMs: for calls the backend bounds itself (plan.deep) or that run
+  // longer than a normal call (session.audit runs the build and tests);
+  // default 30 s.
   async call(method, params, {timeoutMs = 30000} = {}) {
     const headers = this.headers();
     const result = await boundedJSON(await fetch(`${this.credentials.address}/rpc`, {method: 'POST', headers, body: JSON.stringify({jsonrpc: '2.0', id: crypto.randomUUID(), method, params}), signal: AbortSignal.timeout(timeoutMs)}));

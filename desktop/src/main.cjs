@@ -379,30 +379,10 @@ else {
     const daemonCalls = {state: () => daemon.state(), start: () => daemon.start(), stop: () => daemon.stop()};
     for (const [name, fn] of Object.entries(daemonCalls)) register(`desktop:daemon:${name}`, fn);
     const overkillHome = () => process.env.OVERKILL_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'overkill') : path.join(os.homedir(), '.overkill'));
-    // Built-in flags (internal/features/builtin.go) plus any in features.toml.
-    const FEATURE_INFO = {speculation: 'Predict the next action after each turn of Overkill’s own agent (one extra model call per turn).', impossible_probe: 'The daemon runs honesty probes against the configured model every 15 minutes.', blast_radius: 'Before a plan, list the call sites of the symbols it changes; after edits, warn about references left unedited (Claude Code sessions).'};
-    async function readFeatures() {
-      let text = ''; try { text = await fs.readFile(path.join(overkillHome(), 'features.toml'), 'utf8'); } catch {}
-      const found = {}; let current = '';
-      for (const line of text.split(/\r?\n/)) {
-        const section = /^\s*\[([a-z][a-z0-9_]*)\]\s*$/.exec(line); if (section) { current = section[1]; found[current] = found[current] || false; continue; }
-        const d = /^\s*default\s*=\s*(true|false)\s*$/.exec(line); if (current && d) found[current] = d[1] === 'true';
-      }
-      const names = [...new Set([...Object.keys(FEATURE_INFO), ...Object.keys(found)])];
-      return names.map(name => ({name, on: !!found[name], description: FEATURE_INFO[name] || ''}));
-    }
-    const soulFile = () => path.join(overkillHome(), 'memories', 'soul.md');
     hub.overkillHome = overkillHome();
     hub.journalDir = path.join(overkillHome(), 'journal');
     register('desktop:import:scan', () => importer.scan({home: os.homedir(), overkillHome: overkillHome()}));
     register('desktop:import:apply', input => importer.apply({items: Array.isArray(input?.items) ? input.items.map(String).slice(0, 500) : [], home: os.homedir(), overkillHome: overkillHome()}));
-    register('desktop:soul:read', async () => { try { return {text: await fs.readFile(soulFile(), 'utf8'), path: soulFile()}; } catch { return {text: '', path: soulFile()}; } });
-    register('desktop:soul:write', async text => {
-      if (typeof text !== 'string' || text.length > 65536) throw new Error('soul.md must be text under 64 KB.');
-      await fs.mkdir(path.dirname(soulFile()), {recursive: true});
-      await fs.writeFile(soulFile(), text, 'utf8');
-      return {ok: true};
-    });
     // Extensions, skill store, plugins, health checks and updates through the Overkill CLI.
     const ok = (args, options) => runOverkill(hub.overkillExecutable, args, {cwd: workspace || undefined, ...options});
     const word = (value, what, pattern = /^[A-Za-z0-9][A-Za-z0-9._@\/:-]{0,199}$/) => { const v = String(value || '').trim(); if (!pattern.test(v)) throw new Error(`Invalid ${what}.`); return v; };
@@ -420,7 +400,6 @@ else {
       pluginDoctor: async name => { const r = await ok(['plugin', 'doctor', word(name, 'plugin')]); return r.stdout + r.stderr; },
       updateCheck: async () => { const r = await ok(['update', '--check'], {timeoutMs: 60000, env: {OVERKILL_NO_UPDATE_CHECK: ''}}); return r.stdout + r.stderr; },
       modulesCheck: async () => { const r = await ok(['modules', 'check'], {timeoutMs: 120000}); return r.stdout + r.stderr; },
-      features: async () => readFeatures(),
       cronList: async () => lastJSON((await ok(['cron', 'list', '--json'], {timeoutMs: 30000})).stdout) || [],
       cronAdd: async input => {
         const schedule = String(input?.schedule || '').trim(), command = String(input?.command || '').trim(), name = String(input?.name || '').trim();
@@ -460,31 +439,9 @@ else {
       journalReplay: async id => { const r = await ok(['journal', 'replay', word(id, 'session'), '--snapshot', '--speed', '0'], {timeoutMs: 60000}); return r.stdout + r.stderr; },
       journalNarrate: async id => { const r = await ok(['journal', 'narrate', word(id, 'session')], {timeoutMs: 180000}); return r.stdout + r.stderr; },
       monitorScan: async id => { const r = await ok(id ? ['monitor', 'scan', word(id, 'session')] : ['monitor', 'scan-day'], {timeoutMs: 120000}); return r.stdout + r.stderr; },
-      setFeature: async input => {
-        const name = word(input?.name, 'feature', /^[a-z][a-z0-9_]{0,63}$/), on = input?.on === true;
-        const file = path.join(overkillHome(), 'features.toml');
-        let text = ''; try { text = await fs.readFile(file, 'utf8'); } catch {}
-        const lines = text ? text.split(/\r?\n/) : []; let at = lines.findIndex(l => l.trim() === `[${name}]`);
-        if (at < 0) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); lines.push(`[${name}]`, `default = ${on}`); }
-        else {
-          let end = at + 1; while (end < lines.length && !/^\s*\[/.test(lines[end])) end++;
-          const d = lines.slice(at + 1, end).findIndex(l => /^\s*default\s*=/.test(l));
-          if (d >= 0) lines[at + 1 + d] = `default = ${on}`; else lines.splice(at + 1, 0, `default = ${on}`);
-        }
-        await fs.mkdir(path.dirname(file), {recursive: true});
-        await fs.writeFile(file, lines.join('\n').replace(/\n*$/, '\n'), 'utf8');
-        return readFeatures();
-      },
       syncStatus: async () => { const r = await ok(['sync', 'status'], {timeoutMs: 60000}); return r.stdout + r.stderr; },
       syncPush: async () => { const r = await ok(['sync', 'push'], {timeoutMs: 300000}); return r.stdout + r.stderr; },
       syncPull: async () => { const r = await ok(['sync', 'pull'], {timeoutMs: 300000}); return r.stdout + r.stderr; },
-      configShow: async () => { const r = await ok(['config', 'show'], {timeoutMs: 30000}); return r.stdout; },
-      configSet: async input => {
-        const key = word(input?.key, 'setting', /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,6}$/);
-        const value = String(input?.value ?? '');
-        if (value.length > 4000 || /[\r\n]/.test(value)) throw new Error('Keep the value on one line, under 4,000 characters.');
-        const r = await ok(['config', 'set', key, value], {timeoutMs: 30000}); return (r.stdout + r.stderr).trim() || `Set ${key}.`;
-      },
       usage: async days => lastJSON((await ok(['usage', '--json', '--days', String(Math.max(1, Math.min(365, Number(days) || 30)))])).stdout),
     };
     for (const [name, fn] of Object.entries(cliCalls)) register(`desktop:cli:${name}`, fn);
@@ -493,6 +450,8 @@ else {
     const sendRemote = () => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'remote', state: remote.state()}); };
     remote.on('paired', sendRemote);
     remote.on('push-error', error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Push notification failed: ${error?.message || error}`}); });
+    // remote.json (pairing token, devices, push settings) failed to save.
+    remote.on('error-log', error => { if (window && !window.isDestroyed()) window.webContents.send('desktop:hub-event', {type: 'notice', text: `Phone remote settings were not saved: ${error?.message || error}`}); });
     const remoteCalls = {
       state: () => remote.state(),
       start: input => remote.start({host: input?.lan ? '0.0.0.0' : '127.0.0.1'}).then(r => { sendRemote(); return r; }),
@@ -843,6 +802,11 @@ else {
     register('desktop:canvas:state', input => {
       const value=validateCanvas(input); return backend.call('canvas.state',{session_id:value.sessionID});
     });
+    // Clear canvas button: canvas.reset empties the chat's saved surfaces.
+    register('desktop:canvas:reset', input => {
+      requireWorkAdmission();
+      const value=validateCanvas(input); return backend.call('canvas.reset',{session_id:value.sessionID});
+    });
     let exportingCanvas=false;
     register('desktop:canvas:saveSnapshot', async input => {
       requireWorkAdmission();
@@ -908,8 +872,6 @@ else {
       if (/[\r\n\0]/.test(file) || file.length > 4096) throw new Error('Choose a plan file with a simpler path.');
       return file;
     });
-    // Raise the window (the IDE bridge's "Ask Overkill" calls this).
-    register('desktop:focusWindow', () => { if (!window || window.isDestroyed()) return {focused: false}; if (window.isMinimized()) window.restore(); window.show(); window.focus(); return {focused: true}; });
     // Team view extras (team-extras.cjs): routines, procedures, alerts,
     // worktrees, auto-memory, config-home switch, ACP, doctor backup, share.
     {

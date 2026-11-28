@@ -46,6 +46,27 @@ test('context, compaction, usage and advisory text', () => {
   assert.deepEqual(tools.advisoryText('status', {phase: 'loop_detected', content: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'}), {key: 'loop_detected', text: 'Loop detector: you called shell with the same arguments 3 times this turn (ls).'});
   assert.equal(tools.advisoryText('status', {phase: 'loop_detected'}).key, 'loop_detected');
   assert.equal(tools.advisoryText('text', {content: 'x'}), null);
+  assert.deepEqual(tools.advisoryText('advisory', {kind: 'tool_call_blocked', content: 'Blocked bash: rm -rf /'}), {key: 'advisory:tool_call_blocked', text: 'Blocked bash: rm -rf /'});
+  assert.deepEqual(tools.advisoryText('advisory', {kind: 'Bad Kind!', content: 'x'}), {key: 'advisory', text: 'Advisory: x'});
+  assert.deepEqual(tools.advisoryText('speculation_ready', {kind: 'speculation_ready', content: 'Run the tests'}), {key: 'speculation_ready', text: 'Suggested next step: Run the tests'});
+});
+
+test('/audit parses start, plain-text run with flags and JSON claims', () => {
+  const tools = require('../src/chat-tools.js');
+  assert.deepEqual(tools.auditMessage('/audit start'), {action: 'snapshot'});
+  assert.deepEqual(tools.auditMessage('/audit run Added retries to the client --files a.go,b.go --tests'),
+    {action: 'run', claims: [{description: 'Added retries to the client', files: ['a.go', 'b.go'], tests_pass: true, build_pass: false}]});
+  assert.deepEqual(tools.auditMessage('/audit run [{"description":"x","files":["c.go"],"build_pass":true}]'),
+    {action: 'run', claims: [{description: 'x', files: ['c.go'], tests_pass: false, build_pass: true}]});
+  assert.match(tools.auditMessage('/audit').error, /audit start/);
+  assert.match(tools.auditMessage('/audit run').error, /Describe/);
+  assert.match(tools.auditMessage('/audit run [oops').error, /JSON/);
+  assert.equal(tools.auditMessage('/goal set x'), null);
+  assert.ok(tools.SLASH.some(item => item.command === '/audit start') && tools.SLASH.some(item => item.command === '/audit run'));
+  assert.equal(tools.auditSummary({captured: true, files: 12}), 'Audit baseline captured: 12 files. Run /audit run when the work is done.');
+  assert.equal(tools.auditSummary({passed: false, findings: [{severity: 'fail', claim: 'Added retries', actual: 'a.go unchanged'}, {severity: 'warn'}]}),
+    'Completion audit failed (1 failed, 1 warnings) — Added retries: a.go unchanged');
+  assert.equal(tools.auditSummary({passed: true, findings: [], diff_stat: ' 2 files changed, 10 insertions(+)'}), 'Completion audit passed (2 files changed, 10 insertions(+))');
 });
 
 test('planning and chat commands: /deepplan, /variant, /diff and model titles', () => {
