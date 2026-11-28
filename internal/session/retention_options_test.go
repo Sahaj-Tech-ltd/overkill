@@ -119,3 +119,17 @@ func TestArchiveToDirRejectsPathIDs(t *testing.T) {
 		t.Fatal("want error for path-like id")
 	}
 }
+
+func TestArchiveToDirCreatesMissingDirectory(t *testing.T) {
+	// session.archive_dir defaults to <data_dir>/session-archive, which does
+	// not exist before the first pass.
+	dir := filepath.Join(t.TempDir(), "data", "session-archive")
+	store := seedRetention(3)
+	deleted, err := EnforceMaxWith(context.Background(), store, 2, RetentionOptions{Archive: ArchiveToDir(dir)})
+	if err != nil || deleted != 1 {
+		t.Fatalf("deleted=%d err=%v", deleted, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.json")); err != nil {
+		t.Fatalf("archive not written: %v", err)
+	}
+}

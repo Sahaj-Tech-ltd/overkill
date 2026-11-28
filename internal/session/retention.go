@@ -21,7 +21,9 @@ type atomicRetentionStore interface {
 type RetentionOptions struct {
 	// Keep reports sessions that must not be pruned this pass, such as a
 	// session open in a client or running a turn. Kept sessions still count
-	// toward the cap; the pass prunes the next-oldest idle ones instead.
+	// toward the cap but are skipped, and no newer session is pruned in their
+	// place (that could remove the session just created), so the store can
+	// stay over the cap until a later pass finds them idle.
 	Keep func(id string) bool
 	// Archive receives each session, with its full message history, before
 	// it is deleted. An error stops the pass: the session is not deleted (on

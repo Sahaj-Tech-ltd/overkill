@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -25,6 +26,11 @@ func ArchiveToDir(dir string) func(context.Context, *Session) error {
 		data, err := json.MarshalIndent(s, "", "  ")
 		if err != nil {
 			return err
+		}
+		// The default <data_dir>/session-archive does not exist until the
+		// first pass needs it.
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create archive directory: %w", err)
 		}
 		return atomicfile.WriteFile(filepath.Join(dir, s.ID+".json"), data, 0o600)
 	}
