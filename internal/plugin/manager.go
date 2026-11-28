@@ -305,14 +305,13 @@ func (m *Manager) supervise(ctx context.Context, d Discovered, stop <-chan struc
 			client.SetStaticManifest(*d.StaticManifest)
 		}
 		err := client.Start(ctx)
-		select {
-		case <-stop:
-			// Disabled while starting: do not publish this client.
+		// Publish the client only while this supervisor still owns the
+		// slot: a disable (or Stop) that landed while the plugin was
+		// starting must not leave a running process behind it.
+		if !m.installClient(d.Name, client, stop) {
 			_ = client.Shutdown(context.Background())
 			return
-		default:
 		}
-		m.installClient(d.Name, client)
 		m.settle(d.Name)
 		m.changed()
 		if err != nil {
@@ -362,13 +361,22 @@ func (m *Manager) supervise(ctx context.Context, d Discovered, stop <-chan struc
 	}
 }
 
-func (m *Manager) installClient(name string, c *Client) {
+// installClient publishes c as name's client when the supervisor owning
+// stop still holds the plugin's slot (not disabled or stopped meanwhile).
+// It reports whether c was installed; the caller shuts c down otherwise.
+func (m *Manager) installClient(name string, c *Client, stop <-chan struct{}) bool {
 	m.mu.Lock()
-	if old, ok := m.clients[name]; ok && old != c {
-		_ = old.Shutdown(context.Background())
+	if m.stopped || m.running[name] != stop {
+		m.mu.Unlock()
+		return false
 	}
+	old, hadOld := m.clients[name]
 	m.clients[name] = c
 	m.mu.Unlock()
+	if hadOld && old != c {
+		_ = old.Shutdown(context.Background())
+	}
+	return true
 }
 
 func (m *Manager) bumpRestart(name string) {

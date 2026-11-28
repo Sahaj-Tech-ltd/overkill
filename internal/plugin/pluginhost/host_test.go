@@ -210,3 +210,60 @@ func TestConfigValueReturnsOnlyPlainValues(t *testing.T) {
 		}
 	}
 }
+
+func TestHostForwardsAgentEventsOffTheAgentGoroutine(t *testing.T) {
+	cfg := config.Default()
+	cfg.Plugins.Dir = t.TempDir()
+	host := New(cfg)
+	type fired struct {
+		name    string
+		payload map[string]any
+	}
+	got := make(chan fired, 16)
+	release := make(chan struct{})
+	host.fire = func(name string, payload any) {
+		<-release // a plugin that is not reading its stdin
+		got <- fired{name, payload.(map[string]any)}
+	}
+	if err := host.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer host.Stop()
+
+	done := make(chan struct{})
+	go func() {
+		host.forward("compact", map[string]any{"tokens_before": 10, "tokens_after": 4})
+		host.forward("error", map[string]any{"error": "boom"})
+		host.forward("pre_compact_done", map[string]any{})     // not a compaction event
+		host.forward("tool_call", map[string]any{"tool": "x"}) // tool hook
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("forward blocked the agent while the plugin was not reading")
+	}
+	close(release)
+	want := []string{plugin.EventCompact, plugin.EventError, plugin.EventToolCall}
+	for i, name := range want {
+		select {
+		case ev := <-got:
+			if ev.name != name {
+				t.Fatalf("event %d = %s, want %s", i, ev.name, name)
+			}
+			if name == plugin.EventCompact && ev.payload["tokens_after"] != 4 {
+				t.Fatalf("compact payload = %+v", ev.payload)
+			}
+			if name == plugin.EventError && ev.payload["kind"] != "error" {
+				t.Fatalf("error payload = %+v", ev.payload)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("event %s never delivered", name)
+		}
+	}
+	select {
+	case ev := <-got:
+		t.Fatalf("unexpected extra event %+v", ev)
+	case <-time.After(50 * time.Millisecond):
+	}
+}

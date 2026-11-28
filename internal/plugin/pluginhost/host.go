@@ -37,7 +37,26 @@ type Host struct {
 	onChange []func()
 	session  plugin.SessionInfo
 	started  bool
+
+	// Agent events are queued and delivered to plugins off the agent's
+	// goroutine: writing to a plugin's stdin can block when the plugin
+	// stops reading, and that must never stall a turn. A full queue drops
+	// the event (events are fire-and-forget).
+	events   chan hostEvent
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	// fire delivers one event (the manager's FireEvent; tests replace it).
+	fire func(event string, payload any)
 }
+
+type hostEvent struct {
+	name    string
+	payload map[string]any
+}
+
+// eventQueueSize bounds queued agent events per process. It is a buffer
+// size, not a policy value: overflow only drops fire-and-forget events.
+const eventQueueSize = 256
 
 // New builds a Host for cfg, or returns nil when plugins.enabled is false.
 // Nothing runs until Start.
@@ -52,8 +71,9 @@ func New(cfg *config.Config) *Host {
 	if root == "" {
 		root = plugin.DefaultPluginsDir()
 	}
-	h := &Host{cfg: cfg.Plugins, full: cfg, attached: map[*tools.Registry]bool{}}
+	h := &Host{cfg: cfg.Plugins, full: cfg, attached: map[*tools.Registry]bool{}, events: make(chan hostEvent, eventQueueSize), stopCh: make(chan struct{})}
 	h.m = plugin.NewManager(root, h, cfg.Plugins.Disabled)
+	h.fire = h.m.FireEvent
 	h.m.SetOptions(plugin.Options{
 		MaxRestarts:    cfg.Plugins.MaxRestartsOrDefault(),
 		ContextTimeout: cfg.Plugins.ContextTimeout(),
@@ -91,7 +111,37 @@ func (h *Host) Start(ctx context.Context) error {
 	}
 	h.started = true
 	h.mu.Unlock()
+	go h.deliver()
 	return h.m.Start(ctx)
+}
+
+// deliver sends queued agent events to subscribed plugins until Stop.
+func (h *Host) deliver() {
+	for {
+		select {
+		case <-h.stopCh:
+			return
+		case ev := <-h.events:
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("plugins: event %s delivery panic: %v", ev.name, r)
+					}
+				}()
+				h.fire(ev.name, ev.payload)
+			}()
+		}
+	}
+}
+
+// enqueue queues one plugin event without blocking.
+func (h *Host) enqueue(name string, payload map[string]any) {
+	select {
+	case <-h.stopCh:
+	case h.events <- hostEvent{name: name, payload: payload}:
+	default:
+		log.Printf("plugins: event queue full, dropped %s", name)
+	}
 }
 
 // WaitReady waits up to plugins.start_timeout_sec for every enabled plugin's
@@ -112,6 +162,7 @@ func (h *Host) Stop() {
 	if h == nil {
 		return
 	}
+	h.stopOnce.Do(func() { close(h.stopCh) })
 	h.m.Stop()
 }
 
@@ -250,35 +301,32 @@ func (h *Host) SessionSwitched(id, title string, messages int) {
 	h.session = plugin.SessionInfo{ID: id, Title: title, MessageCount: messages}
 	h.mu.Unlock()
 	if changed {
-		h.m.FireEvent(plugin.EventSessionSwitch, map[string]any{"session_id": id})
+		h.enqueue(plugin.EventSessionSwitch, map[string]any{"session_id": id})
 	}
 }
 
 // forward maps agent events onto the plugin event names.
 func (h *Host) forward(event string, payload map[string]any) {
+	with := func(key, value string) map[string]any {
+		out := map[string]any{key: value}
+		for k, v := range payload {
+			out[k] = v
+		}
+		return out
+	}
 	switch event {
 	case "user_message":
-		out := map[string]any{"role": "user"}
-		for k, v := range payload {
-			out[k] = v
-		}
-		h.m.FireEvent(plugin.EventChatMessage, out)
+		h.enqueue(plugin.EventChatMessage, with("role", "user"))
 	case "tool_call":
-		h.m.FireEvent(plugin.EventToolCall, payload)
+		h.enqueue(plugin.EventToolCall, with("kind", event))
 	case "agent_reply":
-		out := map[string]any{"role": "assistant"}
-		for k, v := range payload {
-			out[k] = v
-		}
-		h.m.FireEvent(plugin.EventChatMessage, out)
-	case "pre_compact_done":
-		h.m.FireEvent(plugin.EventCompact, payload)
-	case "recovery", "tool_call_blocked":
-		out := map[string]any{"kind": event}
-		for k, v := range payload {
-			out[k] = v
-		}
-		h.m.FireEvent(plugin.EventError, out)
+		h.enqueue(plugin.EventChatMessage, with("role", "assistant"))
+	case "compact":
+		// Agent.Compact emits "compact" for every compaction (manual,
+		// automatic and pre-emptive), with token counts before and after.
+		h.enqueue(plugin.EventCompact, with("kind", event))
+	case "error", "recovery", "tool_call_blocked", "auto_compact_failed", "pre_compact_failed":
+		h.enqueue(plugin.EventError, with("kind", event))
 	}
 }
 
