@@ -4,7 +4,8 @@
 // to its loopback WebSocket with the token, and then:
 // - sends the editor selection (debounced), diagnostics and the open files;
 // - opens files and shows proposed changes as diffs when the desktop asks,
-//   answering Accept/Reject from a notification;
+//   answering Accept/Reject from a notification; the proposed side is
+//   editable, and Accept sends back the text as it is in the editor;
 // - reconnects when the desktop restarts; a status-bar item shows the state.
 // Plain JavaScript, no build step, no dependencies.
 const fs = require('node:fs');
@@ -16,6 +17,9 @@ const {MiniWebSocket} = require('./ws-client.js');
 const PROTOCOL = 'overkill-ide.v1';
 const TOKEN_PREFIX = 'overkill-token.';
 const DIFF_SCHEME = 'overkill-diff';
+// The proposed side of a diff lives in a small writable in-memory file system,
+// so edits made in the diff view are part of what Accept sends back.
+const PROPOSED_SCHEME = 'overkill-proposed';
 const MAX_SELECTION = 64 * 1024;
 const MAX_DIAGNOSTICS = 500;
 const MAX_DIAGNOSTIC_FILES = 200;
@@ -59,6 +63,34 @@ function findLock(dir, folders) {
   return found.length ? found[0].lock : null;
 }
 
+// In-memory file system for the proposed side of open diffs. Only entries
+// showDiff created exist; writes update them (Ctrl+S or the save before a
+// diff tab closes), and nothing can be created, renamed or listed.
+function proposedFileSystem(store) {
+  const emitter = new vscode.EventEmitter();
+  const entry = uri => {
+    const e = store.get(uri.toString());
+    if (!e) throw vscode.FileSystemError.FileNotFound(uri);
+    return e;
+  };
+  return {
+    onDidChangeFile: emitter.event,
+    watch: () => ({dispose() {}}),
+    stat(uri) { const e = entry(uri); return {type: vscode.FileType.File, ctime: e.ctime, mtime: e.mtime, size: e.bytes.length}; },
+    readDirectory: () => [],
+    createDirectory(uri) { throw vscode.FileSystemError.NoPermissions(uri); },
+    readFile(uri) { return entry(uri).bytes; },
+    writeFile(uri, content) {
+      const e = store.get(uri.toString());
+      if (!e) throw vscode.FileSystemError.NoPermissions(uri);
+      e.bytes = Buffer.from(content); e.mtime = Date.now();
+      emitter.fire([{type: vscode.FileChangeType.Changed, uri}]);
+    },
+    delete(uri) { store.delete(uri.toString()); },
+    rename(uri) { throw vscode.FileSystemError.NoPermissions(uri); },
+  };
+}
+
 const toRange = r => ({start: {line: r.start.line, character: r.start.character}, end: {line: r.end.line, character: r.end.character}});
 const isFileDoc = doc => doc && doc.uri && doc.uri.scheme === 'file';
 
@@ -73,7 +105,8 @@ class OverkillClient {
     this.timers = new Map();
     this.dirtyDiagnostics = new Set();
     this.diffs = new Map(); // id -> {path, original, proposed, answered}
-    this.contents = new Map(); // virtual uri key -> text
+    this.contents = new Map(); // virtual uri key -> text (original side)
+    this.proposed = new Map(); // proposed uri key -> {bytes, ctime, mtime}
     this.disposed = false;
     this.watcher = null;
   }
@@ -98,6 +131,7 @@ class OverkillClient {
       provideTextDocumentContent(uri) { return self.contents.get(uri.toString()) ?? ''; },
     };
     sub(vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, this.provider));
+    sub(vscode.workspace.registerFileSystemProvider(PROPOSED_SCHEME, proposedFileSystem(this.proposed), {isCaseSensitive: true}));
 
     sub(vscode.commands.registerCommand('overkill.sendSelection', () => this.sendSelectionCommand()));
     sub(vscode.commands.registerCommand('overkill.askAboutFile', uri => this.askAboutFile(uri)));
@@ -277,15 +311,16 @@ class OverkillClient {
     await vscode.window.showTextDocument(doc, options);
   }
 
-  virtualUri(id, side, file) {
-    return vscode.Uri.from({scheme: DIFF_SCHEME, path: `/${path.basename(file)}`, query: `id=${encodeURIComponent(id)}&side=${side}`});
+  virtualUri(id, side, file, scheme = DIFF_SCHEME) {
+    return vscode.Uri.from({scheme, path: `/${path.basename(file)}`, query: `id=${encodeURIComponent(id)}&side=${side}`});
   }
 
   async showDiff(msg) {
     const {id, path: file} = msg;
     if (typeof id !== 'string' || typeof file !== 'string' || typeof msg.proposed !== 'string') return;
-    const right = this.virtualUri(id, 'proposed', file);
-    this.contents.set(right.toString(), msg.proposed);
+    const right = this.virtualUri(id, 'proposed', file, PROPOSED_SCHEME);
+    const now = Date.now();
+    this.proposed.set(right.toString(), {bytes: Buffer.from(msg.proposed, 'utf8'), ctime: now, mtime: now});
     let left;
     if (typeof msg.original === 'string') {
       left = this.virtualUri(id, 'original', file);
@@ -296,17 +331,27 @@ class OverkillClient {
       left = this.virtualUri(id, 'original', file);
       this.contents.set(left.toString(), '');
     }
-    const diff = {path: file, proposed: msg.proposed, answered: false, uris: [left, right]};
+    const diff = {path: file, proposed: msg.proposed, answered: false, uris: [left, right], right};
     this.diffs.set(id, diff);
     const name = path.basename(file);
     await vscode.commands.executeCommand('vscode.diff', left, right, msg.title || `Overkill: ${name}`, {preview: false});
-    const choice = await vscode.window.showInformationMessage(`Overkill proposes changes to ${name}.`, 'Accept', 'Reject');
+    const choice = await vscode.window.showInformationMessage(`Overkill proposes changes to ${name}. You can edit the right side before you accept.`, 'Accept', 'Reject');
     if (this.diffs.get(id) !== diff || diff.answered) return; // closed or answered meanwhile
     diff.answered = true;
     const accepted = choice === 'Accept';
-    this.send(accepted ? {type: 'diffResult', id, accepted: true, text: diff.proposed} : {type: 'diffResult', id, accepted: false});
+    this.send(accepted ? {type: 'diffResult', id, accepted: true, text: this.proposedText(diff)} : {type: 'diffResult', id, accepted: false});
     await this.closeDiffTabs([id]);
     this.dropDiff(id);
+  }
+
+  // The proposed side as it is now: the open editor's text (unsaved edits
+  // included), else what was last saved to the in-memory file.
+  proposedText(diff) {
+    const key = diff.right.toString();
+    const doc = (vscode.workspace.textDocuments || []).find(d => d.uri.toString() === key);
+    if (doc) return doc.getText();
+    const e = this.proposed.get(key);
+    return e ? Buffer.from(e.bytes).toString('utf8') : diff.proposed;
   }
 
   dropDiff(id) {
@@ -314,6 +359,7 @@ class OverkillClient {
     if (!d) return;
     this.diffs.delete(id);
     for (const u of d.uris) if (u.scheme === DIFF_SCHEME) this.contents.delete(u.toString());
+    this.proposed.delete(d.right.toString());
   }
 
   async closeDiffTabs(ids) {
@@ -324,8 +370,15 @@ class OverkillClient {
     for (const g of groups.all) {
       for (const t of g.tabs) {
         const m = t.input?.modified;
-        if (m?.scheme === DIFF_SCHEME && (!ids.length || [...want].some(w => `${m.query}&`.startsWith(w)))) tabs.push(t);
+        if (m?.scheme === PROPOSED_SCHEME && (!ids.length || [...want].some(w => `${m.query}&`.startsWith(w)))) tabs.push(t);
       }
+    }
+    // An edited proposed side is saved to the in-memory file first, so
+    // closing its tab does not ask to save.
+    for (const t of tabs) {
+      const key = t.input.modified.toString();
+      const doc = (vscode.workspace.textDocuments || []).find(d => d.uri.toString() === key);
+      if (doc?.isDirty) { try { await doc.save(); } catch {} }
     }
     if (tabs.length) { try { await groups.close(tabs); } catch {} }
   }
@@ -397,4 +450,4 @@ function deactivate() {
   client = null;
 }
 
-module.exports = {activate, deactivate, findLock, OverkillClient};
+module.exports = {activate, deactivate, findLock, OverkillClient, proposedFileSystem, PROPOSED_SCHEME};

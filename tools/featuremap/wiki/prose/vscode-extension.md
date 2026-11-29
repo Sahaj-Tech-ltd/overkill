@@ -49,7 +49,7 @@ Editor to desktop:
 Desktop to editor, handled in [[js:ide/vscode/extension.js#OverkillClient.onMessage]] ([[file:ide/vscode/extension.js#L257-L267]]):
 
 - `openFile` opens a file, optionally at a 1-based line ([[js:ide/vscode/extension.js#OverkillClient.openFile]]).
-- `showDiff` stores the proposed text (and the original, when sent) under virtual URIs, opens the editor's diff view, and asks Accept or Reject in a notification. Accept sends back the proposed text; Reject sends `accepted: false`. Either way the diff tabs close ([[js:ide/vscode/extension.js#OverkillClient.showDiff]], [[file:ide/vscode/extension.js#L284-L310]]).
+- `showDiff` keeps the original (when sent) under a read-only virtual URI and puts the proposed text in a small writable in-memory file system ([[js:ide/vscode/extension.js#proposedFileSystem]]), opens the editor's diff view, and asks Accept or Reject in a notification. The proposed side can be edited in the diff view. Accept sends back the proposed side as it is in the editor, unsaved edits included ([[js:ide/vscode/extension.js#OverkillClient.proposedText]]); Reject sends `accepted: false`. Either way an edited side is saved to memory and the diff tabs close, so no save prompt appears ([[js:ide/vscode/extension.js#OverkillClient.showDiff]], [[file:ide/vscode/extension.js#L318-L345]], [[file:ide/vscode/extension.js#L376-L382]]).
 - `closeDiffs` marks the given diffs (or all of them) answered and closes their tabs ([[js:ide/vscode/extension.js#OverkillClient.closeDiffs]]).
 
 ## How the desktop uses it
@@ -60,7 +60,7 @@ In the team window:
 
 - an `ask` event fills the composer of the selected session, with an `@selection` block for a selection or "About" for a file ([[file:desktop/src/team.js#L2019-L2035]]);
 - [[js:desktop/src/team.js#insertIdeSelection]] inserts the latest editor selection, if it is under 10 minutes old, into the composer ([[file:desktop/src/team.js#L2009-L2018]]);
-- each file a turn changed gets "Review in editor", which sends the file's before and after to the editor's diff view through [[js:desktop/src/ide-bridge.cjs#IdeBridge.showDiff]]. Accept keeps the change; Reject (or dismissing the notification) undoes the file ([[file:desktop/src/team.js#L1150-L1159]], [[file:desktop/src/main.cjs#L582-L588]]). The main process would write back edited text if the editor returned any, but the proposed side is a read-only virtual document and the extension always answers with the exact text it was sent ([[file:ide/vscode/extension.js#L307]]), so edits made in the diff view are never carried back and the "with your edits" message cannot appear. The desktop gives up on an unanswered diff after 30 minutes and closes it ([[file:desktop/src/ide-bridge.cjs#L59]], [[file:desktop/src/ide-bridge.cjs#L460-L481]]).
+- each file a turn changed gets "Review in editor", which sends the file's before and after to the editor's diff view through [[js:desktop/src/ide-bridge.cjs#IdeBridge.showDiff]]. Accept keeps the change; Reject (or dismissing the notification) undoes the file ([[file:desktop/src/team.js#L1150-L1159]], [[file:desktop/src/main.cjs#L582-L588]]). When the text the editor returns differs from the file, the main process writes it and the team window says the change was kept with your edits from the editor ([[file:ide/vscode/extension.js#L342]], [[file:desktop/src/team.js#L1155]]). The desktop gives up on an unanswered diff after 30 minutes and closes it ([[file:desktop/src/ide-bridge.cjs#L59]], [[file:desktop/src/ide-bridge.cjs#L460-L481]]).
 
 ## Tests and gaps
 

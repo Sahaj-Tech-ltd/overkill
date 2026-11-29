@@ -426,13 +426,17 @@ function makeVscode(workspace) {
     },
   });
   const ev = {selection: new Emitter(), active: new Emitter(), visible: new Emitter(), windowState: new Emitter(), diagnostics: new Emitter(), folders: new Emitter(), config: new Emitter()};
-  const calls = {commands: new Map(), executed: [], info: [], warn: [], shown: [], providers: new Map(), statusItems: []};
+  const calls = {commands: new Map(), executed: [], info: [], warn: [], shown: [], providers: new Map(), fsProviders: new Map(), statusItems: []};
   const diagnostics = new Map();
   const vscode = {
     version: '1.99.0',
     env: {appName: 'Visual Studio Code'},
     Uri, Position, Range, Selection,
     StatusBarAlignment: {Left: 1, Right: 2},
+    EventEmitter: Emitter,
+    FileType: {File: 1},
+    FileChangeType: {Changed: 1},
+    FileSystemError: {FileNotFound: u => Object.assign(new Error(`not found ${u}`), {code: 'FileNotFound'}), NoPermissions: u => Object.assign(new Error(`no permission ${u}`), {code: 'NoPermissions'})},
     DiagnosticSeverity: {Error: 0, Warning: 1, Information: 2, Hint: 3},
     infoAnswer: 'Accept',
     window: {
@@ -450,6 +454,8 @@ function makeVscode(workspace) {
       workspaceFolders: [{uri: Uri.file(workspace)}],
       getConfiguration() { return {get() { return undefined; }}; },
       registerTextDocumentContentProvider(scheme, provider) { calls.providers.set(scheme, provider); return {dispose() {}}; },
+      registerFileSystemProvider(scheme, provider) { calls.fsProviders.set(scheme, provider); return {dispose() {}}; },
+      textDocuments: [],
       async openTextDocument(uri) { return doc(uri.fsPath, 'l1\nl2\nl3\nl4\n'); },
       onDidChangeWorkspaceFolders: ev.folders.event, onDidChangeConfiguration: ev.config.event,
     },
@@ -541,10 +547,12 @@ for (const forceMini of [false, true]) {
         const [left, right, title] = diffCall.args;
         assert.equal(title, 'Bump x');
         assert.equal(left.scheme, 'overkill-diff');
+        assert.equal(right.scheme, 'overkill-proposed');
         assert.match(right.query, /^id=e1&side=proposed$/);
         assert.equal(calls.info.at(-1).items.join(','), 'Accept,Reject');
         // Answered diffs drop their virtual documents.
-        assert.equal(calls.providers.get('overkill-diff').provideTextDocumentContent(right), '');
+        assert.equal(calls.providers.get('overkill-diff').provideTextDocumentContent(left), '');
+        assert.throws(() => calls.fsProviders.get('overkill-proposed').readFile(right), /not found/);
 
         // showDiff: reject; the provider serves both sides while the diff is open.
         vscode.infoAnswer = 'Reject';
@@ -552,13 +560,26 @@ for (const forceMini of [false, true]) {
         const origInfo = vscode.window.showInformationMessage;
         vscode.window.showInformationMessage = async (...args) => {
           const [l, r] = calls.executed.at(-1).args;
-          served = [l, r].map(u => calls.providers.get('overkill-diff').provideTextDocumentContent(u));
+          served = [calls.providers.get('overkill-diff').provideTextDocumentContent(l), Buffer.from(calls.fsProviders.get('overkill-proposed').readFile(r)).toString()];
           return origInfo(...args);
         };
         const rejected = await t.bridge.showDiff({id: 'e2', path: file, original: 'a\n', proposed: 'b\n'});
         assert.deepEqual(rejected, {accepted: false, text: null});
         assert.deepEqual(served, ['a\n', 'b\n']);
         vscode.window.showInformationMessage = origInfo;
+
+        // showDiff: the user edits the proposed side in the diff view, then
+        // accepts; the edited text is what the desktop gets back.
+        vscode.infoAnswer = 'Accept';
+        vscode.window.showInformationMessage = async (...args) => {
+          const r = calls.executed.at(-1).args[1];
+          vscode.workspace.textDocuments.push({uri: r, isDirty: true, getText: () => 'const x = 3; // edited\n', async save() { this.isDirty = false; }});
+          return origInfo(...args);
+        };
+        const edited = await t.bridge.showDiff({id: 'e3', path: file, original: 'const x = 1;\n', proposed: 'const x = 2;\n'});
+        assert.deepEqual(edited, {accepted: true, text: 'const x = 3; // edited\n'});
+        vscode.window.showInformationMessage = origInfo;
+        vscode.workspace.textDocuments.length = 0;
 
         // Desktop restart: the extension reconnects to the new lock file.
         const lockDir = t.bridge.lockDir;
