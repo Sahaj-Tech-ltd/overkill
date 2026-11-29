@@ -12,13 +12,13 @@ These are the ways outside code plugs into a session, plus the per-session runti
 
 ## The session runtime
 
-[[go:internal/api.SessionRuntime]] holds everything one agent owns and no other session may share: its tool registry, its hook registry, its extensions manager, factories for evolution and history compaction, and a cleanup function ([[file:internal/api/runtime.go#L20-L45]]). [[go:internal/api.CanonicalSession]] validates the session id and resolves the workspace to an absolute real folder. It returns a deep copy, so factories cannot change persisted state ([[file:internal/api/runtime.go#L50-L83]]). The server calls a runtime's cleanup through [[go:internal/api.Server.discardSessionRuntime]] or [[go:internal/api.Server.closeSessionRuntimes]].
+[[go:internal/api.SessionRuntime]] holds everything one agent owns and no other session may share: its tool registry, its hook registry, its extensions manager, factories for evolution and history compaction, and a cleanup function. It also carries the session's orchestration service, git snapshots, auto-committer and side-question limits ([[file:internal/api/runtime.go#L22-L56]]). [[go:internal/api.CanonicalSession]] validates the session id and resolves the workspace to an absolute real folder. It returns a deep copy, so factories cannot change persisted state ([[file:internal/api/runtime.go#L61-L94]]). The server calls a runtime's cleanup through [[go:internal/api.Server.discardSessionRuntime]] or [[go:internal/api.Server.closeSessionRuntimes]].
 
 When no runtime factory supplies a compactor, [[go:internal/api.Server.sessionHistoryCompactor]] builds one from [[cfg:compaction]]. If that compactor has a memory store, it clones the tool registry before binding the DAG memory tools, so one chat's identity cannot leak into another ([[file:internal/api/compaction_runtime.go#L12-L46]]).
 
 ## MCP client and shield
 
-**Manager.** [[go:internal/mcp.NewManager]] copies [[cfg:mcp.servers]] and allows at most 64 servers. It normalizes each server's path policy and declares an [[go:internal/walls/mcpshield.Capability]] for it in a [[go:internal/walls/mcpshield.Policy]] ([[file:internal/mcp/manager.go#L64-L126]]). A server is trusted unless the trusted field ([[go:internal/config.MCPServer.Trusted]]) says otherwise. The API server creates the manager only when servers are configured ([[file:internal/api/server.go#L298-L301]]).
+**Manager.** [[go:internal/mcp.NewManager]] copies [[cfg:mcp.servers]] and allows at most 64 servers. It normalizes each server's path policy and declares an [[go:internal/walls/mcpshield.Capability]] for it in a [[go:internal/walls/mcpshield.Policy]] ([[file:internal/mcp/manager.go#L64-L126]]). A server is trusted unless the trusted field ([[go:internal/config.MCPServer.Trusted]]) says otherwise. The API server creates the manager only when servers are configured ([[file:internal/api/server.go#L316-L319]]).
 
 **Supervision.** [[go:internal/mcp.Manager.Start]] runs [[go:internal/mcp.Manager.supervise]] once per enabled server ([[file:internal/mcp/manager.go#L171-L252]]). Supervise:
 - starts the server with [[go:internal/mcp.NewClient]], in the server's path workspace ([[go:internal/config.MCPServer.PathWorkspace]]) when that is set;
@@ -41,13 +41,13 @@ The shield enforces the tool allow-list ([[go:internal/config.MCPServer.AllowedT
 
 Each script runs through [[go:internal/hooks.makeShellHook]]. Trust is checked again on every run. The event goes to the script as JSON on stdin with a 5-second timeout, and stderr is logged when the script fails ([[file:internal/hooks/file_loader.go#L107-L132]]). [[go:internal/hooks.Registry.Fire]] runs every hook for a point, recovers from panics and returns the first error ([[file:internal/hooks/registry.go#L70-L103]]).
 
-The shared runtime services in `cmd/overkill` load the folder for every session they bind, and a hooks folder that fails the trust check stops the session from being built ([[file:cmd/overkill/runtime_setup.go#L227-L230]]). In-process hooks share the same registry; for example, the API registers its drift check at [[event:after_turn]]. See [[feature:file-hooks]].
+The shared runtime services in `cmd/overkill` load the folder for every session they bind, and a hooks folder that fails the trust check stops the session from being built ([[file:cmd/overkill/runtime_setup.go#L222-L225]]). In-process hooks share the same registry; for example, the API registers its drift check at [[event:after_turn]]. See [[feature:file-hooks]].
 
 ## Extensions registry
 
-[[go:internal/extensions.Manager]] merges backends behind one list, enable and disable interface. [[go:internal/extensions.NewConfiguredManager]] adds four backends: skills, plugins (from [[cfg:plugins.dir]], with [[cfg:plugins.disabled]]), the hook files and configured MCP servers ([[file:internal/extensions/runtime_backends.go#L20-L38]]). When a session runtime brings no manager of its own, the API clones the server's manager and adds a live [[go:internal/extensions.HooksBackend]] over the session's hook registry. It always adds an [[go:internal/extensions.MCPBackend]] with supervised state ([[file:internal/api/handlers.go#L1344-L1357]]). The live hooks backend can toggle a hook by removing it from, or adding it back to, the session registry ([[file:internal/extensions/runtime_backends.go#L141-L171]]). Plugin, hook-file and MCP entries report toggling as unsupported.
+[[go:internal/extensions.Manager]] merges backends behind one list, enable and disable interface. [[go:internal/extensions.NewConfiguredManager]] adds four backends: skills, plugins (from [[cfg:plugins.dir]], with [[cfg:plugins.disabled]]), the hook files and configured MCP servers ([[file:internal/extensions/runtime_backends.go#L20-L38]]). When a session runtime brings no manager of its own, the API clones the server's manager and adds a live [[go:internal/extensions.HooksBackend]] over the session's hook registry. It always adds an [[go:internal/extensions.MCPBackend]] with supervised state ([[file:internal/api/handlers.go#L1435-L1448]]). The live hooks backend can toggle a hook by removing it from, or adding it back to, the session registry ([[file:internal/extensions/runtime_backends.go#L143-L173]]). Plugin, hook-file and MCP entries report toggling as unsupported.
 
-[[go:internal/api.Server.handleExtensions]] serves [[rpc:extensions.list]] and [[rpc:extensions.toggle]], using the session's manager when a session id is given ([[file:internal/api/extensions_handlers.go#L11-L72]]). [[cli:overkill extensions]] prints the same list ([[file:cmd/overkill/extensions_cmd.go#L11-L57]]). The desktop Extensions panel shells out to that command through [[preload:overkill.cli.extensions]] and [[preload:overkill.cli.toggleExtension]] ([[file:desktop/src/main.cjs#L405-L406]]). See [[feature:extensions-registry]].
+[[go:internal/api.Server.handleExtensions]] serves [[rpc:extensions.list]] and [[rpc:extensions.toggle]], using the session's manager when a session id is given ([[file:internal/api/extensions_handlers.go#L11-L72]]). [[cli:overkill extensions]] prints the same list ([[file:cmd/overkill/extensions_cmd.go#L11-L57]]). The desktop Extensions panel shells out to that command through [[preload:overkill.cli.extensions]] and [[preload:overkill.cli.toggleExtension]] ([[file:desktop/src/main.cjs#L390-L391]]). See [[feature:extensions-registry]].
 
 ## Plugins
 
@@ -61,11 +61,19 @@ The commands:
 - [[cli:overkill plugin doctor]] starts one client for a 10-second handshake and prints its manifest and tools ([[file:cmd/overkill/plugin_cmd.go#L119-L160]]);
 - [[cli:overkill plugin list]] and [[cli:overkill plugin remove]] manage the folder.
 
-The desktop reaches these through preload APIs such as [[preload:overkill.cli.pluginInstall]], which accepts only https URLs ([[file:desktop/src/main.cjs#L411-L414]]). The Go SDK's [[go:examples/plugins/sdk-go.Plugin.handle]] registers its tools, commands and subscriptions when it receives [[rpc:plugin.initialize]] ([[file:examples/plugins/sdk-go/sdk.go#L203-L215]]).
+The desktop reaches these through preload APIs such as [[preload:overkill.cli.pluginInstall]], which accepts only https URLs ([[file:desktop/src/main.cjs#L396-L399]]). The Go SDK's [[go:examples/plugins/sdk-go.Plugin.handle]] registers its tools, commands and subscriptions when it receives [[rpc:plugin.initialize]] ([[file:examples/plugins/sdk-go/sdk.go#L203-L215]]).
+
+### Running plugins
+
+[[go:internal/plugin/pluginhost.Host]] runs the installed plugins for one process and connects them to the runtime ([[file:internal/plugin/pluginhost/host.go#L1-L9]]). Plugin tools go into tool registries, plugin slash commands and context providers into agents, and agent events (tool calls, replies, compaction, errors, session switches) out to subscribed plugins. Events are queued and delivered off the agent's goroutine, so a plugin that stops reading cannot stall a turn; a full queue drops the event. [[go:internal/plugin/pluginhost.Host.AttachAgent]] installs the agent's external slash handler, which routes an unknown `/name` to a plugin command ([[file:internal/plugin/pluginhost/host.go#L281-L300]]).
+
+The runtime services build one host with [[go:internal/plugin/pluginhost.New]] unless [[cfg:plugins.enabled]] is false ([[file:cmd/overkill/runtime_setup.go#L87]]). The API server starts it with its background work and stops it on close, and keeps every live session's registry in sync ([[file:internal/api/plugins_runtime.go#L18-L37]]). One-shot runs and gateway commands use [[go:cmd/overkill.startCommandPlugins]], which waits up to [[cfg:plugins.start_timeout_sec]] so plugin tools exist on the first turn. The daemon's gateways share the daemon's host through [[go:cmd/overkill.attachSharedPlugins]]. [[go:internal/plugin.Manager.Start]] supervises each plugin and restarts a crashing one up to [[cfg:plugins.max_restarts]] times. Plugin context in the prompt is capped by [[cfg:plugins.context_max_chars]].
+
+[[rpc:plugins.status]] and [[rpc:plugins.toggle]] list the running plugins and turn one on or off. The desktop shows them under Extensions, Plugins, as "Running in Overkill", and plugin commands appear in the desktop slash hints and palette and in the TUI palette. See [[feature:plugins]] and [[feature:plugin-sdk-go]].
 
 ## Language servers
 
-The same runtime services start [[go:internal/lsp.NewManager]] with [[cfg:lsp.servers]] for the session workspace, on a context owned by the session ([[file:cmd/overkill/runtime_setup.go#L328-L340]]). Its tools are on [[page:agent-tools]].
+The same runtime services start [[go:internal/lsp.NewManager]] with [[cfg:lsp.servers]] for the session workspace, on a context owned by the session ([[file:cmd/overkill/runtime_setup.go#L338-L350]]). Its tools are on [[page:agent-tools]].
 
 ## Claude Code accounts
 
@@ -75,7 +83,7 @@ The same runtime services start [[go:internal/lsp.NewManager]] with [[cfg:lsp.se
 
 ## Known gaps
 
-- **Plugins never load into a session.** [[go:internal/plugin.NewManager]] has no production caller, so nothing a plugin registers reaches a session. Discovery serves only the CLI, doctor checks and the inventory, which is why [[feature:plugins]] is claim-contradicts. The SDK and reference plugins ([[feature:plugin-sdk-go]]) have no host that runs them.
+- **Plugins cannot call host tools.** A plugin's [[rpc:host.call_tool]] request checks the manifest permissions and then returns "not yet wired to host tool registry" ([[file:internal/plugin/client.go#L296]]).
 - **File hooks cannot veto.** [[go:internal/hooks.makeShellHook]] logs a failing script but returns no error. A before-tool-call script cannot stop a call, and Fire reports a file hook as failed only when the script is no longer trusted ([[file:internal/hooks/file_loader.go#L107-L132]]).
 - **Some updates do nothing.** The modules updater reports no update for Go-module and git sources, and its Go-module update is a no-op ([[file:internal/modules/modules.go#L201-L217]], [[file:internal/modules/modules.go#L461-L467]]). This is why [[feature:modules-updater]] is claim-partial.
 - **No default language servers.** [[go:internal/lsp.DefaultConfig]], which probes PATH for gopls, typescript-language-server and pyright, has no caller. Language servers start only when listed in [[cfg:lsp.servers]].

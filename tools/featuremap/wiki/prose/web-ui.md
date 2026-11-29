@@ -6,13 +6,13 @@ This page groups several pieces the graph clusters together.
 - **Its stores.** The durable canvas and the managed-workflow records live with it.
 - **Shell and approval code.** The PTY shell tool, the per-tool security scan, and the post-write verifier.
 - **The safety hook.** [[cli:overkill hook]] lets Claude Code and Codex reuse Overkill's scanners.
-- **Pairing.** The pairing endpoints and the [[cli:overkill pairing]] commands.
+- **Pairing.** The pairing endpoints and the [[cli:overkill pairing]] commands. They manage the same [[go:internal/security.PairingStore]] folder that the chat gateways check before they answer an unknown sender ([[file:cmd/overkill/web.go#L217]], [[go:cmd/overkill.wireGatewaySafety]]). [[page:gateways]] describes that check.
 
 ## Starting the web UI
 
-[[go:cmd/overkill.runWeb]] ([[file:cmd/overkill/web.go#L46-L234]]) is self-contained. It does not use the shared session runtime that serve, desktop and the TUI build. Instead it:
+[[go:cmd/overkill.runWeb]] ([[file:cmd/overkill/web.go#L47-L245]]) is self-contained. It does not use the shared session runtime that serve, desktop and the TUI build. Instead it:
 
-1. opens the Postgres named by the config's database URL or the DATABASE_URL variable, with no local-database option, and migrates it ([[file:cmd/overkill/web.go#L52-L68]]);
+1. opens the Postgres named by the config's database URL or the DATABASE_URL variable, with no local-database option, and migrates it ([[file:cmd/overkill/web.go#L53-L69]]);
 2. builds one provider from the configured default and one default tool registry for the current folder;
 3. builds a single [[go:internal/agent.Agent]] with the system prompt, a 30-step limit, and the command and injection scanners;
 4. fetches the model catalog for the picker;
@@ -52,9 +52,9 @@ The agent writes to the canvas with the [[tool:canvas]] tool. See [[feature:canv
 
 ## Shell, scanning and verification
 
-- [[tool:pty_shell]] ([[go:internal/tools.PTYShellTool.Execute]]) runs the bash validator chain and then the command scanner before it starts the command in a pseudo-terminal. A scanner error blocks the call ([[file:internal/tools/pty_shell.go#L85-L127]]). The terminal itself is [[go:internal/pty.Session]], a thin wrapper over the creack pty library ([[file:internal/pty/session.go#L36-L68]]).
-- Before every tool call, the agent loop runs [[go:internal/agent.Agent.preToolScan]] ([[file:internal/agent/tool_scan.go#L22-L58]]). It checks the protected-path gate first, using [[go:internal/agent.checkProtectedPaths]], which stops generic writes into Overkill's memories and journals. Then it checks the session safety policy, and last it runs each scanner on the command or path pulled out of the call by [[go:internal/agent.extractScanPayload]].
-- After writes, [[go:cmd/overkill.newVerifierAdapter]] builds the per-session post-write verifier ([[file:cmd/overkill/runtime_setup.go#L231-L232]]). Setting OVERKILL_NO_VERIFY to 1 turns it off. [[go:cmd/overkill.verifierAdapter.VerifyToolCall]] runs the verifier registered for each written file, confined to the session folder.
+- [[tool:pty_shell]] ([[go:internal/tools.PTYShellTool.Execute]]) runs the bash validator chain and then the command scanner before it starts the command in a pseudo-terminal. A scanner error blocks the call ([[file:internal/tools/pty_shell.go#L95-L135]]). The terminal itself is [[go:internal/pty.Session]], a thin wrapper over the creack pty library ([[file:internal/pty/session.go#L36-L68]]).
+- Before every tool call, the agent loop runs [[go:internal/agent.Agent.preToolScan]] ([[file:internal/agent/tool_scan.go#L22-L68]]). It checks the protected-path gate first, using [[go:internal/agent.checkProtectedPaths]], which stops generic writes into Overkill's memories and journals. Then it checks the session safety policy, and last it runs each scanner on the command or path pulled out of the call by [[go:internal/agent.extractScanPayload]].
+- After writes, [[go:cmd/overkill.newVerifierAdapter]] builds the per-session post-write verifier ([[file:cmd/overkill/runtime_setup.go#L226-L231]]). Setting OVERKILL_NO_VERIFY to 1 turns it off. [[go:cmd/overkill.verifierAdapter.VerifyToolCall]] runs the verifier registered for each written file, confined to the session folder.
 
 ## Safety hooks for other agents
 
@@ -64,14 +64,13 @@ The agent writes to the canvas with the [[tool:canvas]] tool. See [[feature:canv
 - it denies writes that [[go:internal/agent.ProtectedWriteReason]] protects;
 - it can add blast-radius context.
 
-[[go:cmd/overkill.hookPostTool]] warns about prompt-injection text in tool output and reports files broken by a write. The desktop toggle [[preload:overkill.hub.setSafetyHooks]] writes these hooks into the agent hub's settings ([[file:desktop/src/agent-hub.cjs#L1588]]). See [[feature:safety-hooks-claude-code]].
+[[go:cmd/overkill.hookPostTool]] warns about prompt-injection text in tool output and reports files broken by a write. The desktop toggle [[preload:overkill.hub.setSafetyHooks]] writes these hooks into the agent hub's settings ([[file:desktop/src/agent-hub.cjs#L1658]]). See [[feature:safety-hooks-claude-code]].
 
 ## Known gaps
 
-- **Pairing is never enforced.** [[cli:overkill pairing]] and [[http:ANY /api/pairing/pending]] manage a [[go:internal/security.PairingStore]], but no code sets the gateway dispatcher's pairing gate, so unknown senders are never challenged ([[feature:dm-pairing]] contradicts its claim).
-- **One agent for every session.** The web UI uses one agent and only renames it per request, so two browser sessions cannot run at the same time: the agent refuses a second concurrent turn. [[go:internal/agent.Agent.SetSessionID]] only changes the id, so every browser session also shares one conversation history ([[file:internal/agent/agent.go#L2104-L2108]]).
-- **No approvals.** [[go:cmd/overkill.runWeb]] sets neither an autonomy level nor an approval callback. With both missing, [[go:internal/agent.Agent.approvalCheck]] lets every medium- and high-risk call run, shell included ([[file:internal/agent/agent.go#L2721-L2726]]).
-- **No token means no auth on loopback.** When `--token`, OVERKILL_WEB_TOKEN and the web-token file are all empty, the configured token is empty. [[go:internal/web.Server.auth]] then compares an empty request token with it, and the two match ([[file:cmd/overkill/web.go#L168-L180]], [[file:internal/web/server.go#L182]]). [[go:internal/web.Server.Start]] refuses that only on non-loopback addresses.
+- **One agent for every session.** The web UI uses one agent and only renames it per request, so two browser sessions cannot run at the same time: the agent refuses a second concurrent turn. [[go:internal/agent.Agent.SetSessionID]] only changes the id, so every browser session also shares one conversation history ([[file:internal/agent/agent.go#L2181-L2185]]).
+- **No approvals.** [[go:cmd/overkill.runWeb]] sets neither an autonomy level nor an approval callback. With both missing, [[go:internal/agent.Agent.approvalCheck]] lets every medium- and high-risk call run, shell included ([[file:internal/agent/agent.go#L2845-L2850]]). The exceptions are calls the safety profile or the deploy-hours wall must ask about: with nobody to ask, those are refused ([[file:internal/agent/agent.go#L2838-L2844]]).
+- **No token means no auth on loopback.** When `--token`, OVERKILL_WEB_TOKEN and the web-token file are all empty, the configured token is empty. [[go:internal/web.Server.auth]] then compares an empty request token with it, and the two match ([[file:cmd/overkill/web.go#L179-L191]], [[file:internal/web/server.go#L182]]). [[go:internal/web.Server.Start]] refuses that only on non-loopback addresses.
 - **The model picker does nothing.** Its change handler is empty ([[file:internal/web/static/app.js#L462-L464]]).
 - **The browser opens only on Linux.** `--open` runs xdg-open, so it does nothing on Windows or macOS ([[go:cmd/overkill.openURL]]).
 - **`--no-auth` is not limited to localhost.** The flag help says "localhost only", but [[go:internal/web.Server.Start]] does not check the address when it is set.

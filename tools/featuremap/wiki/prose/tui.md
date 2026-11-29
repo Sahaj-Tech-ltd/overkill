@@ -25,7 +25,7 @@ Helpers wrap [[rpc:agent.undo]], [[rpc:agent.steer]], [[rpc:agent.fork]], [[rpc:
 
 ## The app shell
 
-[[js:tui/src/app.tsx#App]] ([[file:tui/src/app.tsx#L107-L404]]) first calls [[rpc:config.exists]]. If no config exists, it shows the onboarding [[ui:tui#Wizard]]; if the check fails, it assumes a config exists. Otherwise it lays out:
+[[js:tui/src/app.tsx#App]] ([[file:tui/src/app.tsx#L122-L505]]) first calls [[rpc:config.exists]]. If no config exists, it shows the onboarding [[ui:tui#Wizard]]; if the check fails, it assumes a config exists. Otherwise it lays out:
 - a [[ui:tui#ChatView]] on the left;
 - a [[ui:tui#Sidebar]] on the right, with tabs for todos, skills, sessions, agents (coordination), self-eval, tests, wizard and queue;
 - a [[ui:tui#StatusBar]] at the bottom with the folder, git branch and connection state.
@@ -38,15 +38,18 @@ The handlers call the API directly:
 - Tab cycles the thinking level through [[rpc:thinking.set_level]];
 - Shift+Tab flips plan and build mode through [[rpc:mode.set]].
 
-**Sending a message.** [[js:tui/src/hooks/use-chat.ts#useChat]] streams [[rpc:agent.send]] with the message and session id. It appends text deltas to a placeholder message, tracks reasoning time and status phases, and lists files touched by file-writing tool calls ([[file:tui/src/hooks/use-chat.ts#L337-L420]]). Cancel sends [[rpc:agent.abort]].
+**Sending a message.** [[js:tui/src/hooks/use-chat.ts#useChat]] streams [[rpc:agent.send]] with the message and session id. It appends text deltas to a placeholder message, tracks reasoning time and status phases, and lists files touched by file-writing tool calls ([[file:tui/src/hooks/use-chat.ts#L393-L498]]). Cancel sends [[rpc:agent.abort]].
 
 **Agent questions.** [[js:tui/src/hooks/use-clarify-poll.ts#useClarifyPoll]] polls [[rpc:clarify.poll]]. When the agent asks the user something, it opens the clarify dialog and answers through [[rpc:agent.answer]], with a cancel flag when dismissed ([[file:tui/src/hooks/use-clarify-poll.ts#L34-L60]]).
 
 ## Commands and keys
 
-[[js:tui/src/commands/builtin.ts#allCommands]] builds the palette entries from the app's current state ([[file:tui/src/commands/builtin.ts#L1-L100]]):
+[[js:tui/src/commands/builtin.ts#allCommands]] builds the palette entries from the app's current state ([[file:tui/src/commands/builtin.ts#L1-L213]]):
 - [[slash:tui:/dashboard]], [[slash:tui:/switch-model]], [[slash:tui:/new-session]], [[slash:tui:/switch-session]], [[slash:tui:/settings]] and [[slash:tui:/help]] open dialogs;
 - [[slash:tui:/estop]], [[slash:tui:/steer]], [[slash:tui:/fork]], [[slash:tui:/undo]], [[slash:tui:/retry]] and [[slash:tui:/quit]] act directly;
+- [[slash:tui:/standing-orders]], [[slash:tui:/harness-notes]], [[slash:tui:/introspection-status]], [[slash:tui:/introspection-regenerate]], [[slash:tui:/deep-plan]], [[slash:tui:/btw]], [[slash:tui:/btw-promote]], [[slash:tui:/btw-drop]], [[slash:tui:/snapshot]], [[slash:tui:/snapshots]] and [[slash:tui:/rollback]] send the matching chat command;
+- [[slash:tui:/variant]] and [[slash:tui:/diff]] first open [[js:tui/src/components/dialogs/slash-input-dialog.tsx#SlashInputDialog]] to ask for the models and prompt, or the path, then send the command;
+- [[slash:tui:/stash-list]] and [[slash:tui:/stash-pop]] use the draft stash, which Ctrl+S and a typed /stash also reach without going to the agent ([[js:tui/src/lib/stash-command.ts#runStashCommand]]);
 - there is one entry per theme.
 
 See [[feature:tui-command-palette]] and [[feature:history-undo-retry]].
@@ -63,11 +66,18 @@ Keys go through [[js:tui/src/context/KeybindingContext.tsx#KeybindingProvider]].
 
 [[js:tui/src/hooks/use-theme.ts#useTheme]] reads a shared theme store. The store starts from OVERKILL_THEME, which the Go launcher set from the terminal probe. It then loads the saved theme through the config.theme RPC, but applies it only when OVERKILL_THEME was not set. Choosing a theme saves it through the same RPC ([[file:tui/src/themes/store.ts#L1-L42]]).
 
-[[ui:tui#DashboardCard]] fetches the goal and plan from [[http:GET /api/goal]] and [[http:GET /api/plan]] through [[js:tui/src/backend/client.ts#BackendClient.get]] ([[file:tui/src/components/dashboard/api.ts#L32-L39]], [[feature:tui-dashboard]]). [[ui:tui#SettingsPanel]] has Status (from [[rpc:status.health]]), Config, System and Usage tabs, and opens on Config ([[file:tui/src/components/settings/SettingsPanel.tsx#L192-L205]]). The Config tab edits keys through [[rpc:config.get]] and [[rpc:config.update]] ([[feature:tui-settings-panel]]).
+[[ui:tui#DashboardCard]] fetches the goal and plan from [[http:GET /api/goal]] and [[http:GET /api/plan]] through [[js:tui/src/backend/client.ts#BackendClient.get]] ([[file:tui/src/components/dashboard/api.ts#L32-L39]], [[feature:tui-dashboard]]). [[ui:tui#SettingsPanel]] has six tabs and opens on Config ([[file:tui/src/components/settings/SettingsPanel.tsx#L238-L258]]):
+
+- **Status** asks [[rpc:health.check]] and falls back to [[rpc:status.health]] on an older backend ([[file:tui/src/components/settings/SettingsPanel.tsx#L46-L47]]).
+- **Config** edits keys through [[rpc:config.get]] and [[rpc:config.update]] ([[feature:tui-settings-panel]]). Its rows are switches, pick lists, typed values and read-only text ([[file:tui/src/components/settings/ConfigTab.tsx#L17-L49]]). The Docker sandbox row is a switch only where Docker can run it, and otherwise shows why. The deploy-hours wall and loop detection have switches too ([[file:tui/src/components/settings/ConfigTab.tsx#L559-L590]]).
+- **System** and **Usage** show the system prompt and usage.
+- **Features** and **Extensions** are lists of switches loaded from [[rpc:features.list]] and [[rpc:extensions.list]], toggled with Space ([[ui:tui#ToggleListTab]], [[ui:tui#FeaturesTab]], [[ui:tui#ExtensionsTab]]).
+
+The app shows the binary's version from [[rpc:health.check]] ([[file:tui/src/app.tsx#L98-L109]]).
 
 ## Known gaps
 
-- **Edits through fs are not listed.** The chat hook recognizes file edits only for a fixed list of tool names, such as patch, write_file and edit_file ([[file:tui/src/hooks/use-chat.ts#L47-L58]]). Overkill's own [[tool:fs]] tool is not on the list, so files it writes never appear in the chat view's file change list.
+- **Edits through fs are not listed.** The chat hook recognizes file edits only for a fixed list of tool names, such as patch, write_file and edit_file ([[file:tui/src/hooks/use-chat.ts#L52-L63]]). Overkill's own [[tool:fs]] tool is not on the list, so files it writes never appear in the chat view's file change list.
 - **The subagent panel is never shown.** [[js:tui/src/components/sidebar/subagent-panel.tsx#SubagentPanel]] exists but is not among the sidebar panels the app renders, so [[rpc:agent.subagents]] has no visible caller.
 - **Unused client and registry code.** [[js:tui/src/backend/client.ts#BackendClient.stream]] uses [[http:GET /sse]] and has no caller. The registration functions in [[file:tui/src/commands/registry.ts]] have no callers, and only its command context type is imported, because the palette takes its list from [[js:tui/src/commands/builtin.ts#allCommands]].
 - **A saved theme loses to the terminal probe.** The launcher sets OVERKILL_THEME whenever the background probe succeeds ([[file:cmd/overkill/tui.go#L33-L39]]), and the store then ignores the theme loaded from the config, so a saved theme applies at startup only when the probe fails.

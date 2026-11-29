@@ -44,7 +44,7 @@
       <div class="hero-copy">
         <div class="eyebrow"><span class="dot"></span>open source · frontier harness · 32 exclusives</div>
         <h1 class="hero-h">The frontier AI harness that <span class="accent">has a personality</span> and lets you vibecode from bed.</h1>
-        <p class="hero-sub">Overkill remembers you, learns your style, reaches you on <span class="hl">every platform you use</span>, and calls you out when you're about to ship something dumb at 2am.</p>
+        <p class="hero-sub">Overkill remembers you, learns your style, reaches you on <span class="hl">the chat apps you already use</span>, and calls you out when you're about to ship something dumb at 2am.</p>
         <div class="cta-row">
           <div class="install-cta">
             <div class="cmd"><span class="prompt">$</span><code id="hero-cmd">curl -fsSL https://overkill.my/install | sh</code></div>
@@ -94,7 +94,7 @@
         <div class="pnum">/01</div>
         <div>
           <h3>It remembers you. Actually.</h3>
-          <p>Not session state, real memory. It tracks how you work, your beats, the time you rage-typed a commit message in all caps. The longer you use it, the better it knows how to work with you. Two-layer personality model: knows the difference between "he's always like this" and "he's having a week."</p>
+          <p>Not session state, real memory. It tracks how you work, your beats, the time you rage-typed a commit message in all caps. The longer you use it, the better it knows how to work with you. Two-layer style model: a per-turn layer that steers each reply, and a baseline layer. The rule that moves the baseline after 5 sessions in a row agree is written but not called yet. It aims to know the difference between "he's always like this" and "he's having a week."</p>
         </div>
         <div class="aside">It remembers you shipped that bug last Tuesday. <b>It will mention it.</b> Out loud. In front of nobody, thankfully.</div>
       </div>
@@ -103,7 +103,7 @@
         <div class="pnum">/02</div>
         <div>
           <h3>It has a personality. You just talk to it.</h3>
-          <p>No soul file, no system prompt engineering. Just talk to it and it <b>gets your vibe</b>, direct when you're in flow, dry about failures, quiet when you're heads-down. A colleague, not a servant. Memo the elephant shows up when it's thinking. It cracks jokes. It has fun facts.</p>
+          <p>No soul file to write (SOUL.md is optional), no system prompt engineering. Just talk to it and it <b>gets your vibe</b>, direct when you're in flow, dry about failures, quiet when you're heads-down. A colleague, not a servant. Memo the elephant shows up when it's thinking. It cracks jokes. It has fun facts.</p>
         </div>
         <div class="aside">Tell it how you want it to behave. <b>It'll actually do it.</b> No 600-word config that gets ignored by turn three. <a href="/memo" style="color:var(--accent)">Meet Memo →</a></div>
       </div>
@@ -112,7 +112,7 @@
         <div class="pnum">/03</div>
         <div>
           <h3>It reaches you everywhere.</h3>
-          <p>Telegram, Slack, Discord, WhatsApp, Signal, Matrix, Mattermost, Feishu. Start a task in the terminal, get the update on your phone, approve the deploy from a grocery store line. One agent, one session, any surface.</p>
+          <p>Telegram, Slack, Discord, WhatsApp, Signal, Matrix, Mattermost, Feishu. Each chat gets its own session, and /attach moves a chat onto another one. Pair your phone with the desktop app by QR code: it streams your sessions over your LAN or Tailscale, pushes a notice when a tool needs approval, and lets you approve the deploy from a grocery store line.</p>
         </div>
         <div class="aside">The agent doesn't care how you talk to it. <b>It just shows up where you are.</b></div>
       </div>
@@ -121,7 +121,7 @@
         <div class="pnum">/04</div>
         <div>
           <h3>It's not afraid to say no.</h3>
-          <p>Three walls of quality gates. Ouroboros red-teams your code. The architecture wall catches drift. At 11:48pm, it refuses to push auth changes without asking. A coding partner, not a yes-man.</p>
+          <p>Quality walls that push back. Once you set a review model, Ouroboros hands your code to it with orders to find what breaks. The drift detector flags it when the repo stops matching your plan. At 11:48pm, the deploy-hours wall makes it ask before it pushes to main or edits auth code. A coding partner, not a yes-man.</p>
         </div>
         <div class="aside">"I don't push auth changes late at night without asking." <b>An agent with boundaries.</b></div>
       </div>
@@ -155,38 +155,38 @@
     <div class="wrap">
       <div class="seclabel"><span class="num">03</span><span>only in overkill</span></div>
       <h2 style="margin-top:20px;"><span class="accent">32 features</span> no other coding harness has.</h2>
-      <p class="demo-sub" style="margin-bottom:40px;">Re-checked in November 2026 against 13 harnesses, from Claude Code and Codex to Hermes, OpenClaw and Cursor. <b>32 are still genuine exclusives.</b> Not "we do it better", "nobody else does it at all."</p>
+      <p class="demo-sub" style="margin-bottom:40px;">Re-checked in November 2026 against 13 harnesses, from Claude Code and Codex to Hermes, OpenClaw and Cursor. <b>32 rows remain; the exclusives page marks the three that fall short.</b> Not "we do it better", "nobody else does it at all."</p>
 
       <div class="ex-grid">
         <div class="ex-card">
           <div class="ex-icon">🧠</div>
           <h4>Situational Awareness</h4>
-          <p>Pre-action reflection classifies content type, checks your context, inventories available tools, and picks the best modality, TTS for dense research, minimal text for mobile, structured diffs for code. No agent on the market does this.</p>
+          <p>Before each turn, a reflection step classifies your message, checks which tools the session has, and adds a modality hint to the prompt: offer audio for dense research when a TTS tool exists, a minimal reply when you are venting, structured output with line references for code. None of the 13 harnesses we checked does this.</p>
         </div>
         <div class="ex-card">
           <div class="ex-icon">🐘</div>
           <h4>Memo Thinking Engine</h4>
-          <p>Context-matched thinking phrases with a personality. Not "thinking...", Memo the elephant says "Digging through your old commits for clues" or "Weighing two options, one's spicy." Fun module ships with jokes, Easter eggs, and movie quotes.</p>
+          <p>Context-matched thinking phrases with a personality. Not "thinking...", Memo the elephant says "Sniffing out the bug like a truffle pig" or "Charging toward deployment." The fun module adds cooking mode, fun facts, movie quotes and DOOM.</p>
         </div>
         <div class="ex-card">
           <div class="ex-icon">🧾</div>
           <h4>Paranoid by Default</h4>
-          <p>Every tool call leaves a hash-chained receipt, so you can prove what the agent did and in what order. A background probe slips it impossible tasks to catch reward hacking. Production deploys at 2am on a Friday wait for your explicit OK.</p>
+          <p>Every tool call appends a SHA-256 hash-chained receipt, so the order of calls cannot be edited without breaking the chain (kept in memory for now). An optional probe, off by default, sends the model impossible tasks every 15 minutes and logs any claim of success. Production deploys at 2am on a Friday wait for your explicit OK.</p>
         </div>
         <div class="ex-card">
           <div class="ex-icon">🛡️</div>
           <h4>3 Walls Quality Gates</h4>
-          <p>Ouroboros red-teams your code. Architecture wall catches drift. Test quality wall builds a regression bank. Every shipped bug becomes a permanent test. Same bug structurally cannot re-ship.</p>
+          <p>Wall 1: Ouroboros sends your code to a second review model told to find what breaks (off until you set one). Wall 2: the architecture wall is built but ships switched off. Wall 3: the regression bank keeps a test command for each fixed bug the agent records and re-runs them on request, and a test-quality check reviews the Go tests it writes.</p>
         </div>
         <div class="ex-card">
           <div class="ex-icon">💾</div>
           <h4>Dual-State Memory</h4>
-          <p>LCM-inspired hierarchical DAG with hot/cold paging, so long sessions do not drift into a summary of a summary. Postgres/pgvector with GPU-accelerated embeddings. Your 20-year colleague never forgets.</p>
+          <p>LCM-inspired hierarchical DAG of summaries in PostgreSQL, so long sessions do not drift into a summary of a summary, and the agent can expand a summary back to the original messages. Vector embeddings come from the Python bridge, on the GPU when there is one, and attach only in overkill run with the bridge address set. Paging old turns out to a cold archive is not wired yet.</p>
         </div>
         <div class="ex-card">
           <div class="ex-icon">🌳</div>
           <h4>Parallel Branches, First Wins</h4>
-          <p>LATS spawns several attempts in their own git worktrees. The first to pass wins and the rest are cancelled on the spot. A file tracker catches two sub-agents editing the same file before it becomes your problem.</p>
+          <p>/lats runs several child agents in parallel, each in its own git worktree. The first to finish with a positive score wins and the rest are cancelled on the spot. A file tracker raises a conflict when two sub-agents write the same file, or one overwrites a file the main agent read.</p>
         </div>
       </div>
 
@@ -215,11 +215,11 @@
         </div>
         <div class="tabpane" data-pane="curl">
           <div class="line"><span class="prompt">$</span><span>curl -fsSL https://overkill.my/install | sh</span></div>
-          <div class="line"><span class="cmt"># one command. downloads binary + clones repo + sets up TUI.</span></div>
+          <div class="line"><span class="cmt"># one command. installs the binary (go install, or a checksum-verified download) and sets up ~/.overkill.</span></div>
         </div>
         <div class="tabpane" data-pane="go">
           <div class="line"><span class="prompt">$</span><span>curl -fsSL https://overkill.my/install | sh</span></div>
-          <div class="line"><span class="cmt"># same install script — run it inside WSL. native Windows not supported.</span></div>
+          <div class="line"><span class="cmt"># same install script, run inside WSL. the repo also has install.ps1 for native Windows.</span></div>
         </div>
         <div class="tabpane" data-pane="source">
           <div class="line"><span class="prompt">$</span><span>git clone https://github.com/Sahaj-Tech-ltd/overkill &amp;&amp; cd overkill</span></div>
@@ -229,7 +229,7 @@
         </div>
       </div>
 
-      <p class="install-note">First launch runs an onboarding wizard. <b>Pick a provider, paste a key, pick a theme, start talking.</b> It learns your vibe from how you talk to it. Done in under a minute.</p>
+      <p class="install-note">First launch runs an onboarding wizard. <b>Pick a provider, paste a key, pick a model, start talking.</b> Voice, vision and a chat gateway are optional steps. It learns your vibe from how you talk to it. Done in under a minute.</p>
     </div>
   </section>
 
@@ -259,14 +259,14 @@
       <h2 class="install-h" style="margin-top:22px;">Start a task in the terminal. <span class="accent">Get the result on your phone.</span></h2>
       <div class="gw-grid">
         <div class="gw"><div class="gmark">Telegram</div><div class="gtxt">start a task, get the diff on your phone.</div><div class="gidx">/01</div></div>
-        <div class="gw"><div class="gmark">Slack</div><div class="gtxt">a thread per task. react to approve.</div><div class="gidx">/02</div></div>
+        <div class="gw"><div class="gmark">Slack</div><div class="gtxt">a session per thread. replies stay in the thread.</div><div class="gidx">/02</div></div>
         <div class="gw"><div class="gmark">Discord</div><div class="gtxt">your server, your agent.</div><div class="gidx">/03</div></div>
         <div class="gw"><div class="gmark">WhatsApp</div><div class="gtxt">push to prod from the grocery line.</div><div class="gidx">/04</div></div>
         <div class="gw"><div class="gmark">Signal</div><div class="gtxt">for when it's serious.</div><div class="gidx">/05</div></div>
         <div class="gw"><div class="gmark">Matrix</div><div class="gtxt">self-hosted. your keys, your rules.</div><div class="gidx">/06</div></div>
         <div class="gw"><div class="gmark">Mattermost</div><div class="gtxt">your team's platform. zero friction.</div><div class="gidx">/07</div></div>
-        <div class="gw"><div class="gmark">Feishu</div><div class="gtxt">Lark/Feishu native. docs + chat.</div><div class="gidx">/08</div></div>
-        <div class="gw"><div class="gmark">iMessage</div><div class="gtxt">blue bubbles, real commits.</div><div class="gidx">/09</div></div>
+        <div class="gw"><div class="gmark">Feishu</div><div class="gtxt">Lark/Feishu bot over verified webhooks. chat only.</div><div class="gidx">/08</div></div>
+        <div class="gw"><div class="gmark">iMessage</div><div class="gtxt">via a BlueBubbles server on your Mac. real commits.</div><div class="gidx">/09</div></div>
         <div class="gw"><div class="gmark">SMS</div><div class="gtxt">Twilio bridge. works on a flip phone.</div><div class="gidx">/10</div></div>
       </div>
     </div>
@@ -278,7 +278,7 @@
       <div class="oss-main">
         <div class="seclabel" style="color:#9a927c;"><span class="num">07</span><span>open source</span></div>
         <h2 style="margin-top:24px;">The <em>only</em> frontier coding harness that's <span class="accent">fully open source.</span></h2>
-        <p>Amp Code? Closed. Claude Code? Closed. <b>Overkill is MIT/Apache-2.0.</b> Read every line. Fork it. Ship it as your own. No black box, no telemetry you didn't ask for, no "contact sales." It's a binary, a config file, and you.</p>
+        <p>Amp Code? Closed. Claude Code? Closed. <b>Overkill is MIT/Apache-2.0.</b> The one exception is the embedded DOOM player, js-dos, which ships under GPL-2.0 with its license file. Read every line. Fork it. Ship it as your own. No black box, no telemetry you didn't ask for, no "contact sales." It's a binary, a config file, and you.</p>
         <p style="margin-top:16px;">32 exclusive features. 10 gateways. 104+ providers. 100K+ lines of Go + TypeScript + Python. <b>One repo. All yours.</b></p>
         <div class="lic"><span>MIT</span><span>Apache-2.0</span></div>
         <div style="margin-top:30px;"><a class="btn" href="https://github.com/Sahaj-Tech-ltd/overkill" target="_blank" rel="noopener">View on GitHub →</a></div>

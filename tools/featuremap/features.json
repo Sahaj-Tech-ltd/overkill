@@ -67,7 +67,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 67,
+     "line": 75,
      "quote": "ID: \"situational.modality\""
     },
     {
@@ -684,7 +684,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 64,
+     "line": 72,
      "quote": "ID: \"personality.beats\""
     },
     {
@@ -1005,7 +1005,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 58,
+     "line": 66,
      "quote": "ID: \"personality.caveman\""
     },
     {
@@ -1172,7 +1172,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 91,
+     "line": 103,
      "quote": "ID: \"speculative.segments\""
     },
     {
@@ -1434,7 +1434,7 @@
    "sources": [
     {
      "file": "desktop/src/preload.cjs",
-     "line": 92,
+     "line": 100,
      "quote": "alerts, worktrees, auto-memory, config-home switch, ACP server, doctor"
     }
    ],
@@ -1507,7 +1507,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 78,
+     "line": 88,
      "quote": "ID: \"orchestration.contracts\""
     },
     {
@@ -1548,7 +1548,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 56,
+     "line": 64,
      "quote": "ID: \"personality.cooking\""
     },
     {
@@ -1965,7 +1965,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 87,
+     "line": 98,
      "quote": "ID: \"diagnostics.credit\""
     },
     {
@@ -2465,12 +2465,12 @@
    "sources": [
     {
      "file": "desktop/src/index.html",
-     "line": 42,
+     "line": 45,
      "quote": "32 things nobody else has."
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 19,
+     "line": 23,
      "quote": "Exclusive is one row of website/exclusives.html as it stands in this"
     }
    ],
@@ -2556,12 +2556,12 @@
    "sources": [
     {
      "file": "desktop/src/index.html",
-     "line": 61,
+     "line": 64,
      "quote": "DOOM 1993 · shareware"
     },
     {
      "file": "desktop/src/index.html",
-     "line": 80,
+     "line": 83,
      "quote": "What Memo knows"
     }
    ],
@@ -2739,7 +2739,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 86,
+     "line": 97,
      "quote": "ID: \"diagnostics.escalator\""
     },
     {
@@ -2937,7 +2937,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 88,
+     "line": 99,
      "quote": "ID: \"diagnostics.drift\""
     },
     {
@@ -2976,7 +2976,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 84,
+     "line": 94,
      "quote": "ID: \"control.estop\""
     },
     {
@@ -3021,12 +3021,12 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 72,
+     "line": 82,
      "quote": "ID: \"security.encryption\""
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 72,
+     "line": 82,
      "quote": "no session-at-rest encryption exists."
     },
     {
@@ -3325,7 +3325,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 79,
+     "line": 89,
      "quote": "ID: \"orchestration.file_state\""
     },
     {
@@ -3414,7 +3414,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 57,
+     "line": 65,
      "quote": "ID: \"personality.frustration\""
     },
     {
@@ -3444,7 +3444,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 60,
+     "line": 68,
      "quote": "ID: \"personality.fun_facts\""
     },
     {
@@ -4293,7 +4293,7 @@
    "sources": [
     {
      "file": "desktop/src/chat-tools.js",
-     "line": 17,
+     "line": 20,
      "quote": "Set this chat’s goal"
     },
     {
@@ -4610,7 +4610,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 75,
+     "line": 85,
      "quote": "ID: \"security.impossible_bench\""
     },
     {
@@ -4650,7 +4650,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 71,
+     "line": 81,
      "quote": "ID: \"security.injection_scanner\""
     },
     {
@@ -4862,7 +4862,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 77,
+     "line": 87,
      "quote": "ID: \"orchestration.lats\""
     },
     {
@@ -5149,7 +5149,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 55,
+     "line": 63,
      "quote": "ID: \"personality.memo\""
     },
     {
@@ -5405,7 +5405,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 62,
+     "line": 70,
      "quote": "ID: \"personality.fingerprint\""
     },
     {
@@ -5609,7 +5609,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 63,
+     "line": 71,
      "quote": "ID: \"personality.movie_quotes\""
     },
     {
@@ -6187,7 +6187,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 80,
+     "line": 90,
      "quote": "ID: \"orchestration.playbooks\""
     },
     {
@@ -6488,7 +6488,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 92,
+     "line": 104,
      "quote": "ID: \"speculative.feature_flags\""
     },
     {
@@ -6540,7 +6540,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 73,
+     "line": 83,
      "quote": "ID: \"security.rewriter\""
     },
     {
@@ -6652,7 +6652,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 70,
+     "line": 80,
      "quote": "ID: \"security.receipts\""
     },
     {
@@ -6740,7 +6740,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 61,
+     "line": 69,
      "quote": "ID: \"personality.relationship\""
     },
     {
@@ -6915,7 +6915,7 @@
    "sources": [
     {
      "file": "desktop/src/chat-tools.js",
-     "line": 23,
+     "line": 43,
      "quote": "Play DOOM in its own window"
     },
     {
@@ -6925,7 +6925,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 59,
+     "line": 67,
      "quote": "ID: \"personality.doom\""
     },
     {
@@ -7175,7 +7175,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 82,
+     "line": 92,
      "quote": "ID: \"memory.seahorse\""
     },
     {
@@ -7568,7 +7568,7 @@
     },
     {
      "file": "docs/src/commands.md",
-     "line": 41,
+     "line": 70,
      "quote": "Share session as public URL"
     }
    ],
@@ -7634,7 +7634,7 @@
     },
     {
      "file": "docs/src/commands.md",
-     "line": 42,
+     "line": 71,
      "quote": "Push/pull session sync"
     }
    ],
@@ -7914,7 +7914,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 66,
+     "line": 74,
      "quote": "ID: \"situational.reflection\""
     },
     {
@@ -8118,7 +8118,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 90,
+     "line": 102,
      "quote": "ID: \"speculative.engine\""
     },
     {
@@ -8529,7 +8529,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 74,
+     "line": 84,
      "quote": "ID: \"security.test_walls\""
     },
     {
@@ -8664,7 +8664,7 @@
    "sources": [
     {
      "file": "internal/api/exclusives.go",
-     "line": 69,
+     "line": 77,
      "quote": "ID: \"security.ouroboros\""
     },
     {
@@ -9028,7 +9028,7 @@
     },
     {
      "file": "internal/api/exclusives.go",
-     "line": 94,
+     "line": 106,
      "quote": "ID: \"architecture.forethought\""
     },
     {
@@ -9180,7 +9180,7 @@
    "sources": [
     {
      "file": "docs/gateways.md",
-     "line": 149,
+     "line": 234,
      "quote": "`vision_describe` tool"
     },
     {

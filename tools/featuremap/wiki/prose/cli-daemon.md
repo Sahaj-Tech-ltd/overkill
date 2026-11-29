@@ -32,7 +32,7 @@ With no subcommand, the root command opens the setup wizard if no provider is co
 All three build the same runtime with [[go:cmd/overkill.newRuntimeServices]] and an [[go:internal/api.Server]]. What differs is around it.
 
 - **[[cli:overkill serve]]** ([[go:cmd/overkill.runServe]]) opens the configured Postgres, listens on the `--addr` address (default 127.0.0.1:7777, although the flag help calls it the ACP server address, [[file:cmd/overkill/serve_cmd.go#L98]]), starts any enabled gateway bots, and starts the completion-notify poller that delivers finished-task alerts to chat channels ([[file:cmd/overkill/serve_cmd.go#L36-L94]]). Its `--workers` flag is declared but never read ([[file:cmd/overkill/serve_cmd.go#L97]]).
-- **[[cli:overkill desktop-server]]** ([[go:cmd/overkill.runDesktopServer]]) is hidden and is run by the Electron app. [[js:desktop/src/backend.cjs#Backend.start]] spawns it with absolute `--postgres-bin` and `--data-dir` paths ([[file:desktop/src/backend.cjs#L79]]). The server:
+- **[[cli:overkill desktop-server]]** ([[go:cmd/overkill.runDesktopServer]]) is hidden and is run by the Electron app. [[js:desktop/src/backend.cjs#Backend.start]] spawns it with absolute `--postgres-bin` and `--data-dir` paths ([[file:desktop/src/backend.cjs#L86]]). The server:
   - removes the provider key variable from its environment so child processes cannot inherit it;
   - turns off gateways and sync auto-push;
   - starts a private PostgreSQL cluster through the local database manager and runs migrations;
@@ -41,11 +41,11 @@ All three build the same runtime with [[go:cmd/overkill.newRuntimeServices]] and
   [[go:cmd/overkill.serveDesktopAPI]] then prints exactly one JSON "ready" line with the address and bearer token on stdout ([[file:cmd/overkill/desktop_cmd.go#L156-L177]]), and [[js:desktop/src/backend.cjs#validateReady]] checks it. When the parent closes stdin, the server shuts down ([[go:cmd/overkill.ownDesktopInput]]).
 - **The TUI** builds its own in-process API server and launches the Ink frontend against it ([[file:cmd/overkill/tui.go#L70-L77]]).
 
-The desktop also reaches many CLI subcommands directly. The preload `cli` family ([[preload:overkill.cli.updateCheck]] and its siblings) is handled in the Electron main process, which runs the bundled binary. For example, it runs `update --check` with a 60-second timeout ([[file:desktop/src/main.cjs#L415]]).
+The desktop also reaches many CLI subcommands directly. The preload `cli` family ([[preload:overkill.cli.updateCheck]] and its siblings) is handled in the Electron main process, which runs the bundled binary. For example, it runs `update --check` with a 60-second timeout ([[file:desktop/src/main.cjs#L400]]).
 
 ## The daemon
 
-[[go:cmd/overkill.runDaemonStart]] ([[file:cmd/overkill/daemon.go#L121-L478]]) is the background host for scheduled work:
+[[go:cmd/overkill.runDaemonStart]] ([[file:cmd/overkill/daemon.go#L121-L479]]) is the background host for scheduled work:
 
 1. It refuses to start if the pidfile names a live process, and writes its own pidfile otherwise.
 2. It opens Postgres, persists the task ledger, builds shared runtime services, and starts a background API server that owns durable flow resumption.
@@ -74,7 +74,7 @@ See [[feature:daemon-lifecycle]].
 
 ## Delegated children
 
-[[go:internal/childruntime.Factory.Build]] turns a sub-agent worker config into a runner. [[go:internal/childruntime.runner.Run]] uses a fixed task prompt styled by the personality level ([[file:internal/childruntime/runtime.go#L154]]), wraps the provider to meter usage, and records every tool call. Two factories exist in `cmd/overkill`: the normal delegate setup, which passes the skill registry, and a read-only audit setup, which passes none ([[file:cmd/overkill/child_runtime_setup.go#L15]], [[file:cmd/overkill/audit_setup.go#L22]]).
+[[go:internal/childruntime.Factory.Build]] turns a sub-agent worker config into a runner. [[go:internal/childruntime.runner.Run]] uses a fixed task prompt styled by the personality level ([[file:internal/childruntime/runtime.go#L159]]), wraps the provider to meter usage, and records every tool call. Two factories exist in `cmd/overkill`. The normal one, [[go:cmd/overkill.childFactory]], passes the skill registry, the instructions and the personality, and configures each child agent with the same safety walls as its parent: the deploy-hours wall, the loop detector and alerts ([[file:cmd/overkill/orchestration_setup.go#L27-L39]]). LATS branches and contract drivers use it too. The read-only audit setup passes none of this ([[file:cmd/overkill/audit_setup.go#L22]]).
 
 ## Maintenance commands
 
@@ -86,6 +86,6 @@ See [[feature:daemon-lifecycle]].
 
 ## Known gaps
 
-- **The daemon job queue is unused.** [[go:internal/daemon.JobStore]] and [[go:internal/daemon.Worker]] are built only in tests. The ACP server has job routes, but [[cli:overkill acp serve]] builds its config without a job store ([[file:cmd/overkill/acp_cmd.go#L81-L91]]), and the routes are registered only when one is set ([[file:internal/acp/server.go#L231]]).
+- **The daemon job queue serves only ACP.** [[cli:overkill acp serve]] builds a [[go:internal/daemon.JobStore]] and a [[go:internal/daemon.Worker]] with [[cfg:acp.job_workers]] workers (default 1), so the ACP server registers its job routes ([[file:cmd/overkill/acp_cmd.go#L82-L101]], [[file:internal/acp/server.go#L231-L233]]). [[go:cmd/overkill.acpJobRunner]] runs each job as one turn in a fresh session. The daemon itself does not use the queue, and no app has a jobs view.
 - **No frontend runs some commands.** [[feature:pre-push-check]] and [[feature:session-snapshots-export]] are reached only from the CLI. [[cli:overkill check]] runs no tests, and push never calls it, so nothing gates a push.
 - **Fewer alert producers than claimed.** Only behaviour-monitor findings and finished tasks write alerts ([[feature:alerts]] is claim-partial).

@@ -1,6 +1,6 @@
 ## What this subsystem is
 
-Overkill's database-backed stores (sessions, cron, goals, gateway state, memory, correction learning and more) run on PostgreSQL through the lib pq driver. Many other stores are plain files under the Overkill home, among them the journal, tags, playbooks, plans and standing orders ([[file:cmd/overkill/runtime_setup.go#L90-L112]], [[file:cmd/overkill/runtime_setup.go#L310-L313]]). This page covers how a command finds or starts that database, how the shared tables are migrated, and how the desktop app gives automation features a database of their own. The pieces are:
+Overkill's database-backed stores (sessions, cron, goals, gateway state, memory, correction learning and more) run on PostgreSQL through the lib pq driver. Many other stores are plain files under the Overkill home, among them the journal, tags, playbooks, plans and standing orders ([[file:cmd/overkill/runtime_setup.go#L95-L117]], [[file:cmd/overkill/runtime_setup.go#L320-L323]]). This page covers how a command finds or starts that database, how the shared tables are migrated, and how the desktop app gives automation features a database of their own. The pieces are:
 
 - `internal/runtimedb`: resolves the configuration and owns the pool, plus an optional private PostgreSQL process;
 - `internal/localdb`: starts and stops a private PostgreSQL cluster from binaries already on disk;
@@ -22,7 +22,7 @@ See [[feature:managed-local-database]] and [[feature:database-migration-safety]]
    - otherwise it connects with [[go:internal/db.OpenContext]] under a 10-second deadline and runs [[go:internal/db.Migrate]].
 4. **Close.** [[go:internal/runtimedb.Owner.Close]] closes the pool before stopping PostgreSQL, with a 12-second shutdown budget ([[file:internal/runtimedb/database.go#L97-L117]]).
 
-Which commands require a database differs: serve, tui and the daemon pass required, and so does the cron store opener. Run, audit, procedures and tools-mcp do not ([[file:cmd/overkill/serve_cmd.go#L44]], [[file:cmd/overkill/tui.go#L53]], [[file:cmd/overkill/daemon.go#L140]], [[file:cmd/overkill/cron_cmd.go#L170]], [[file:cmd/overkill/run.go#L152]]). [[go:internal/config.Config.Warnings]] warns when no URL is set and the local cluster is off ([[file:internal/config/validate.go#L194-L196]]).
+Which commands require a database differs: serve, tui and the daemon pass required, and so does the cron store opener. Run, audit, procedures and tools-mcp do not ([[file:cmd/overkill/serve_cmd.go#L44]], [[file:cmd/overkill/tui.go#L53]], [[file:cmd/overkill/daemon.go#L140]], [[file:cmd/overkill/cron_cmd.go#L170]], [[file:cmd/overkill/run.go#L150]]). [[go:internal/config.Config.Warnings]] warns when no URL is set and the local cluster is off ([[file:internal/config/validate.go#L210-L212]]).
 
 ## Pool and migrations
 
@@ -44,7 +44,7 @@ Migrate hands its two tables to [[go:internal/dbschema.Bootstrap]], which applie
 
 ## Desktop: two databases
 
-**Backend.** The desktop backend runs the hidden [[cli:overkill desktop-server]] with a bundled native PostgreSQL and a postgres folder in the home ([[file:desktop/src/backend.cjs#L79]]). [[go:cmd/overkill.runDesktopServer]] drives [[go:internal/localdb.Manager]] directly rather than through runtimedb, then migrates and opens the session store ([[file:cmd/overkill/desktop_cmd.go#L62-L127]]).
+**Backend.** The desktop backend runs the hidden [[cli:overkill desktop-server]] with a bundled native PostgreSQL and a postgres folder in the home ([[file:desktop/src/backend.cjs#L86]]). [[go:cmd/overkill.runDesktopServer]] drives [[go:internal/localdb.Manager]] directly rather than through runtimedb, then migrates and opens the session store ([[file:cmd/overkill/desktop_cmd.go#L62-L127]]).
 
 **Automation.** Cron, the daemon and the other automation features get a second database: a Docker container managed by [[js:desktop/src/database.cjs#LocalDatabase]] ([[file:desktop/src/database.cjs#L1-L6]]).
 - [[js:desktop/src/database.cjs#LocalDatabase.start]] runs the postgres:16 image with pull disabled, a loopback-only port, a random password and a fresh volume. It then polls pg_isready and a select 1 for up to 90 seconds.
@@ -53,7 +53,7 @@ Migrate hands its two tables to [[go:internal/dbschema.Bootstrap]], which applie
 - [[js:desktop/src/database.cjs#LocalDatabase.apply]] sets or clears DATABASE_URL in the environment Overkill's own child processes get.
 - [[js:desktop/src/database.cjs#LocalDatabase.pull]] downloads the image, only on a click.
 
-The main process registers [[ipc:desktop:db:state]], [[ipc:desktop:db:start]], [[ipc:desktop:db:stop]], [[ipc:desktop:db:pull]], [[ipc:desktop:db:useExternal]] and [[ipc:desktop:db:forget]]. It closes the tool-server pool whenever the URL changes, and stops the daemon before stopping the database ([[file:desktop/src/main.cjs#L360-L372]]). The renderer reaches them through preload APIs such as [[preload:overkill.database.forget]]. The Setup tab of the automation panel shows the state and offers download, set up, start, stop, "use your own PostgreSQL" and forget ([[file:desktop/src/team.js#L3323-L3337]]).
+The main process registers [[ipc:desktop:db:state]], [[ipc:desktop:db:start]], [[ipc:desktop:db:stop]], [[ipc:desktop:db:pull]], [[ipc:desktop:db:useExternal]] and [[ipc:desktop:db:forget]]. It closes the tool-server pool whenever the URL changes, and stops the daemon before stopping the database ([[file:desktop/src/main.cjs#L366-L378]]). The renderer reaches them through preload APIs such as [[preload:overkill.database.forget]]. The Setup tab of the automation panel shows the state and offers download, set up, start, stop, "use your own PostgreSQL" and forget ([[file:desktop/src/team.js#L3353-L3367]]).
 
 ## Tests
 
@@ -63,5 +63,5 @@ The main process registers [[ipc:desktop:db:state]], [[ipc:desktop:db:start]], [
 
 - **Not every store uses the locked migration path.** Some stores still run a plain CREATE TABLE IF NOT EXISTS with no advisory lock, for example the automation alarm store ([[file:internal/automation/alarm_store.go#L77-L82]]). This is why [[feature:database-migration-safety]] is claim-partial.
 - **Two desktop databases.** The desktop backend and the desktop's automation features use different PostgreSQL servers: the bundled native cluster and the Docker container. Data written by one is not visible to the other.
-- **The class shows as dead code.** [[js:desktop/src/database.cjs#LocalDatabase]] is listed as a dead-code candidate only because jsextract does not link the class to its constructor call in main.cjs ([[file:desktop/src/main.cjs#L41]], [[file:desktop/src/main.cjs#L360]]).
+- **The class shows as dead code.** [[js:desktop/src/database.cjs#LocalDatabase]] is listed as a dead-code candidate only because jsextract does not link the class to its constructor call in main.cjs ([[file:desktop/src/main.cjs#L41]], [[file:desktop/src/main.cjs#L366]]).
 - **Tests require an external server.** Integration tests need a PostgreSQL you set up yourself. Nothing in testpg starts one through localdb.

@@ -2,7 +2,7 @@ Overkill is one Go binary plus three JavaScript front ends: an Ink terminal UI i
 
 ## The Go binary
 
-[[go:cmd/overkill.main]] is short. [[go:cmd/overkill.setupLogging]] sends zerolog output to stderr at info level, and main then runs the root command under a context that is cancelled on Ctrl+C or SIGTERM. A non-nil error exits with code 1 ([[file:cmd/overkill/main.go#L13-L30]]). [[go:cmd/overkill.executeRootCommand]] runs [[go:cmd/overkill.rootCmd]] with that context and stops hot reload when it returns ([[file:cmd/overkill/hotreload_runtime.go#L71-L74]]).
+[[go:cmd/overkill.main]] is short. [[go:cmd/overkill.setupLogging]] sends zerolog output to stderr at info level, and main then runs the root command under a context that is cancelled on Ctrl+C or SIGTERM. A non-nil error exits with code 1 ([[file:cmd/overkill/main.go#L14-L32]]). [[go:cmd/overkill.executeRootCommand]] runs [[go:cmd/overkill.rootCmd]] with that context and stops hot reload when it returns ([[file:cmd/overkill/hotreload_runtime.go#L71-L74]]).
 
 Before any subcommand runs, the root command's PersistentPreRunE ([[file:cmd/overkill/root.go#L55-L182]]) does the following:
 
@@ -25,7 +25,7 @@ With no subcommand, the root's RunE opens the setup wizard ([[go:cmd/overkill.ru
 4. builds the shared runtime with [[go:cmd/overkill.newRuntimeServices]] and an API server;
 5. hands both to [[go:cmd/overkill.launchFrontend]], which starts the API server and waits up to ten seconds for it to be ready before starting the TUI ([[file:cmd/overkill/tui_launch.go#L140-L153]]).
 
-frontendCommand runs the built TUI with Node when a built entry exists. Otherwise it falls back to tsx on the TypeScript source, and asks you to run npm ci there when the dev dependencies are missing ([[file:cmd/overkill/tui_launch.go#L67-L108]]). launchFrontend passes the API URL, port and token to the child through environment variables ([[file:cmd/overkill/tui_launch.go#L155-L162]]). The TUI's own scripts (dev, start, build, typecheck and the build tests) are in [[file:tui/package.json#L9-L15]].
+frontendCommand runs the built TUI with Node when a built entry exists. Otherwise it falls back to tsx on the TypeScript source, and asks you to run npm ci there when the dev dependencies are missing ([[file:cmd/overkill/tui_launch.go#L67-L108]]). launchFrontend passes the API URL, port and token to the child through environment variables ([[file:cmd/overkill/tui_launch.go#L155-L162]]). The TUI's own scripts (dev, start, build, typecheck and the build tests) are in [[file:tui/package.json#L9-L16]].
 
 ## Other ways to run the agent
 

@@ -81,8 +81,11 @@ clusters them, and clusters under 80 symbols merge into their most-coupled neigh
 only names clusters. Each cluster takes the rule whose file patterns and feature categories match most of it. A
 second rule that scores at least 0.12 on the same cluster takes the units whose files match it better. A rule that
 fully matches at most 12 units pulls them onto its page, so `desktop/src/git-graph.*` joins Git features and
-`desktop/src/codeintel-panel.*` joins Code intelligence. A cluster that no rule matches is titled after its two
-biggest units. Each feature's home page is where most of its seeds live.
+`desktop/src/codeintel-panel.*` joins Code intelligence. Such a rule gets a page even when no cluster names it, as
+long as the units it fully matches hold at least 80 symbols: `internal/browser`, `internal/vision`, `internal/multimodal`
+and the media tools make Browser, media & vision, and `internal/doctor` with `internal/diagnostic` make Diagnostics &
+health, although both sit inside bigger clusters. A cluster that no rule matches is titled after its two biggest
+units. Each feature's home page is where most of its seeds live.
 
 **Each subsystem page** lists:
 

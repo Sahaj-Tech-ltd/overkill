@@ -16,27 +16,23 @@ Counts by page and rule, from the graph: exclusives.html has 32 table rows and 5
 
 ## From claim to feature
 
-The curated catalog [[file:tools/featuremap/features.json]] gives every feature a list of sources, each a file, line and quote. The mapping files add seeds, a claim check verdict and a note explaining it. A feature can be seeded with a claim id: [[feature:btw-side-branch]] is seeded only with its row in the live exclusives snapshot ([[file:tools/featuremap/mapping/part-4.json#L447-L461]]). A claim has no callers, so the chain search stops at once and the feature is flagged `??` with the stop reason "no caller". That is the honest result for a promise with nothing behind it.
+The curated catalog [[file:tools/featuremap/features.json]] gives every feature a list of sources, each a file, line and quote. The mapping files add seeds, a claim check verdict and a note explaining it. A feature can be seeded with a claim id: [[feature:btw-side-branch]] is seeded only with its row in the live exclusives snapshot ([[file:tools/featuremap/mapping/part-4.json#L447-L461]]). A claim has no callers, so the chain search stops at once and the feature is flagged `??` with the stop reason "no caller". For this feature that result is now out of date: /btw exists in code ([[go:internal/agent.Agent.SideQuestion]], see [[page:agent-loop]]), but the seed still points only at the claim.
 
-The 32 features with tier `exclusive` are the rows of the current exclusives page. The report lists them with implementation, claim check, UI status and best chain ([[file:tools/featuremap/report.mjs#L134-L136]]). Across those 32, the chains file gives:
+The 32 features with tier `exclusive` are the rows of the current exclusives page. The report lists them with implementation, claim check, UI status and best chain ([[file:tools/featuremap/report.mjs#L134-L136]]). The counts by claim check, UI status and implementation are in the generated report, not repeated here.
 
-- claim check: 10 match, 17 are partial, 5 contradict;
-- UI status: 20 confirmed, 8 generic, 1 derived, 1 via chat, 2 with no UI;
-- implementation: 22 real, 8 partial, 1 stub, 1 missing.
-
-The five that contradict the page are [[feature:contract-driven-autonomy]], [[feature:drift-detector]], [[feature:file-state-tracker]], [[feature:lats-parallel-branches]] and [[feature:time-based-deploy-blocking]]. The two without UI are `file-state-tracker` and `lats-parallel-branches`.
+The claim check verdicts are curated notes in the mapping files, written before the latest merges. Five of them say the code contradicts the page: [[feature:contract-driven-autonomy]], [[feature:drift-detector]], [[feature:file-state-tracker]], [[feature:lats-parallel-branches]] and [[feature:time-based-deploy-blocking]]. The code now has all five: contract runs and LATS races ([[page:planning-subagents]]), intent drift checks ([[page:learning-journal]]), file-state conflict detection, and the deploy-hours wall ([[page:walls-safety]]). Those verdicts stay wrong until the mapping notes are refreshed.
 
 ## The same list inside the app
 
-The backend keeps its own copy of the 32 rows. [[go:internal/api.exclusiveCatalogue]] lists them in page order, each with a check function that inspects the running server ([[file:internal/api/exclusives.go#L20-L55]]). [[go:internal/api.Server.exclusivesStatus]] runs every check and reports each row as `on`, `off`, `unwired` or `unavailable`, with a reason ([[file:internal/api/exclusives.go#L98-L118]]). It is served as [[rpc:exclusives.status]].
+The backend keeps its own copy of the page's rows. [[go:internal/api.exclusiveCatalogue]] lists them in page order, with the drift row split into intent drift and the behaviour baseline, then adds the Session Tools switches. Each row has a check function that inspects the running server ([[file:internal/api/exclusives.go#L58-L117]]). [[go:internal/api.Server.exclusivesStatus]] runs every check and reports each row as `on`, `off`, `unwired` or `unavailable`, with a reason ([[file:internal/api/exclusives.go#L124-L139]]). It is served as [[rpc:exclusives.status]].
 
-The desktop Exclusives view ([[ui:desktop#exclusives-view]]) fetches it through [[js:desktop/src/chat-controls.cjs#createChatCalls.exclusives]] in [[js:desktop/src/harness.js#create.refreshExclusives]]. Without a ready provider it falls back to a static catalog in the renderer ([[file:desktop/src/harness.js#L225-L238]], [[file:desktop/src/harness-core.js#L68]]).
+The desktop Exclusives view ([[ui:desktop#exclusives-view]]) fetches it through [[js:desktop/src/chat-controls.cjs#createChatCalls.exclusives]] in [[js:desktop/src/harness.js#create.refreshExclusives]]. Without a ready provider it falls back to a static catalog in the renderer ([[file:desktop/src/harness.js#L225-L238]], [[file:desktop/src/harness-core.js#L69]]).
 
-Some reasons in that table agree with the feature map's findings. For example, the credit row says the analyzer is in memory only and that no RPC exposes the lift report ([[file:internal/api/exclusives.go#L411-L417]]).
+Some reasons in that table agree with the feature map's findings. For example, the credit row says the analyzer is in memory only and that no RPC exposes the lift report ([[file:internal/api/exclusives.go#L462-L468]]).
 
 ## Pages in this unit
 
-[[feature:one-line-installer]] and [[feature:open-source-dual-license]] have their home here because their only graph node is a website claim. The installer scripts and the license files are not graph nodes. The installer claim is checked against `install.sh` and `install.ps1` at the repo root. Its feature page notes that the site's "clones repo + sets up TUI" wording is wrong: neither script clones the repository or sets up the TUI. The license claim matches the two license files at the repo root, with one exception: [[file:internal/shadows]] embeds a third-party js-dos bundle for DOOM, which carries its own GPL-2.0 license file ([[file:internal/shadows/LICENSE-js-dos-GPL-2.0.txt]]).
+[[feature:one-line-installer]] and [[feature:open-source-dual-license]] have their home here because their only graph node is a website claim. The installer scripts and the license files are not graph nodes. The installer claim is checked against `install.sh` and `install.ps1` at the repo root. The site's install comment now says the script installs the binary and sets up `~/.overkill`, which is what `install.sh` does. An older version said it "clones repo + sets up TUI"; neither script does that. The license claim matches the two license files at the repo root, with one exception: [[file:internal/shadows]] embeds a third-party js-dos bundle for DOOM, which carries its own GPL-2.0 license file ([[file:internal/shadows/LICENSE-js-dos-GPL-2.0.txt]]).
 
 ## Differences between the snapshots
 
@@ -48,4 +44,4 @@ The deployable exclusives page moves retired rows into a disclaimer. One of them
 
 - The dual-state memory card ([[site:index#32-features-no-other-coding-harness-has/dual-state-memory]]) promises hot and cold paging and GPU-accelerated embeddings. The cold archive is unwired, and embeddings only attach in `overkill run` with a database and the bridge address set; see [[page:context-memory]].
 - The gateway grid names 10 gateways ([[file:website/index.html#L258-L271]]). The gateway packages under [[file:internal/gateway]] cover these and more; see [[page:gateways]].
-- The parallel-branches card ([[site:index#32-features-no-other-coding-harness-has/parallel-branches-first-wins]]) corresponds to [[feature:lats-parallel-branches]], which contradicts its claim and has no UI.
+- The parallel-branches card ([[site:index#32-features-no-other-coding-harness-has/parallel-branches-first-wins]]) corresponds to [[feature:lats-parallel-branches]]. Its curated verdict still says it contradicts the claim and has no UI, but LATS races now run through [[rpc:lats.start]] and the desktop [[slash:desktop:/lats]] command; see [[page:planning-subagents]].

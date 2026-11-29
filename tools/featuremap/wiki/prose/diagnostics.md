@@ -18,11 +18,11 @@ The code here does two jobs.
 
 Some checks reach outside the machine. The provider check sends an HTTP GET to each provider's endpoint, does not follow redirects, and removes the key from any text it reports ([[go:internal/doctor/checks.RegisterProviders]], [[go:internal/doctor/checks.redactProbeText]]).
 
-The desktop shows the same report in its Health tab. The tab's render function ([[file:desktop/src/team.js#L3529-L3531]]) calls [[preload:overkill.cli.doctor]], and the Electron main process runs `doctor --json` on the bundled binary with a 180-second timeout ([[file:desktop/src/main.cjs#L407]]). The tab sorts checks by status, failures first ([[file:desktop/src/team.js#L3529-L3533]]).
+The desktop shows the same report in its Health tab. The tab's render function ([[file:desktop/src/team.js#L3607-L3609]]) calls [[preload:overkill.cli.doctor]], and the Electron main process runs `doctor --json` on the bundled binary with a 180-second timeout ([[file:desktop/src/main.cjs#L392]]). The tab sorts checks by status, failures first ([[file:desktop/src/team.js#L3607-L3611]]).
 
 ## The health registry
 
-[[go:internal/doctor/health.HealthCheck]] is a richer interface. A check can repair what it finds, and [[go:internal/doctor/health.Registry.RunDoctor]] then runs detect again to confirm the repair, with up to 8 checks in parallel ([[file:internal/doctor/health/health.go#L129-L227]]). Plugin-owned checks are skipped unless asked for. The daemon runs [[go:internal/doctor/health.RunDoctor]] once at start, in the background with a 30-second limit, and prints a count of findings when there are any ([[file:cmd/overkill/daemon.go#L172-L188]]).
+[[go:internal/doctor/health.HealthCheck]] is a richer interface. A check can repair what it finds, and [[go:internal/doctor/health.Registry.RunDoctor]] then runs detect again to confirm the repair, with up to 8 checks in parallel ([[file:internal/doctor/health/health.go#L129-L227]]). Plugin-owned checks are skipped unless asked for. The daemon runs [[go:internal/doctor/health.RunDoctor]] once at start, in the background with a 30-second limit, and prints a count of findings when there are any ([[file:cmd/overkill/daemon.go#L173-L189]]).
 
 ## The diagnostic ladder
 
@@ -30,23 +30,23 @@ The desktop shows the same report in its Health tab. The tab's render function (
 
 ### Automatic escalation inside the agent
 
-When a step fails, [[go:internal/agent.Agent.runAdmitted]] calls [[go:internal/agent.Agent.emitRecovery]] ([[file:internal/agent/agent.go#L1521]]). The streaming loop calls it too ([[file:internal/agent/stream.go#L319]]). A step returns an error only when the provider is missing, the budget check fails, the provider call fails or the context is cancelled. A failing tool does not count: its error goes back to the model as a tool result ([[file:internal/agent/react.go#L240-L247]]). So compile or test output from a tool never reaches the escalator. After the recovery report and the [[event:recovery]] event, emitRecovery asks the agent's escalator for a suggestion ([[file:internal/agent/agent.go#L1752-L1777]]):
+When a step fails, [[go:internal/agent.Agent.runAdmitted]] calls [[go:internal/agent.Agent.emitRecovery]] ([[file:internal/agent/agent.go#L1577]]). The streaming loop calls it too ([[file:internal/agent/stream.go#L350]]). A step returns an error only when the provider is missing, the budget check fails, the provider call fails or the context is cancelled. A failing tool does not count: its error goes back to the model as a tool result ([[file:internal/agent/react.go#L244-L251]]). So compile or test output from a tool never reaches the escalator. After the recovery report and the [[event:recovery]] event, emitRecovery asks the agent's escalator for a suggestion ([[file:internal/agent/agent.go#L1815-L1840]]):
 
 1. [[go:internal/agent.classifyForLadder]] sorts the error text into one of six classes by keyword: test, runtime, compile, lint, network or unknown ([[file:internal/agent/diagnostic_escalation.go#L87-L110]]).
 2. [[go:internal/agent.diagnosticEscalator.suggest]] keeps one ladder per class. On the first sighting, the ladder starts at the class's natural rung from [[go:internal/agent.initialTierFor]]; each later sighting climbs one rung. After 64 classes, new classes share an overflow ladder ([[file:internal/agent/diagnostic_escalation.go#L50-L82]]).
 3. The agent records the class so the next successful turn can count a recovery (only the blocking path counts it, and no learning recorder is installed; see [[page:agent-loop]] and [[page:skills]]), and emits [[event:diagnostic_suggestion]] with the rung, its description, the suggested command and whether the ladder is exhausted.
 
-The suggestion is advice only. Nothing runs the command. See [[feature:diagnostic-escalator]].
+The suggestion is advice only. Nothing runs the command, although the harness digest passes it back to the model (see below). See [[feature:diagnostic-escalator]].
 
 ### The diagnose tool
 
-[[tool:diagnose_next_tier]] ([[go:internal/tools.DiagnoseNextTierTool.Execute]]) is always registered by the tool factory ([[file:internal/tools/factory.go#L179]]). Given the rung the model just tried and an optional language, it returns the next rung, its description and a suggested command for that language. It reports exhausted when the current rung is the last one ([[file:internal/tools/diagnose.go#L43-L76]]). Dead-end avoidance is a separate tool, [[tool:failhypo_search]], which searches the store of failed hypotheses.
+[[tool:diagnose_next_tier]] ([[go:internal/tools.DiagnoseNextTierTool.Execute]]) is always registered by the tool factory ([[file:internal/tools/factory.go#L200]]). Given the rung the model just tried and an optional language, it returns the next rung, its description and a suggested command for that language. It reports exhausted when the current rung is the last one ([[file:internal/tools/diagnose.go#L43-L76]]). Dead-end avoidance is a separate tool, [[tool:failhypo_search]], which searches the store of failed hypotheses.
 
 ## How it reaches the UI
 
 - The desktop Health tab is the only direct UI for the doctor.
-- The escalator appears to users only as a line in the Exclusives list. [[go:internal/api.checkEscalator]] reports it as on and says whether [[tool:failhypo_search]] is registered ([[file:internal/api/exclusives.go#L401-L409]]). The list is fetched through [[rpc:exclusives.status]].
-- [[event:diagnostic_suggestion]] goes to the agent's event bus and the routine forwarder (see [[page:agent-loop]]). No desktop or TUI code listens for it.
+- The escalator appears to users only as a line in the Exclusives list. [[go:internal/api.checkEscalator]] reports it as on and says whether [[tool:failhypo_search]] is registered ([[file:internal/api/exclusives.go#L452-L460]]). The list is fetched through [[rpc:exclusives.status]].
+- [[event:diagnostic_suggestion]] goes to the agent's event bus and the routine forwarder (see [[page:agent-loop]]). It is also one of the default harness digest kinds, so while [[cfg:harness_digest.enabled]] is on the model sees the suggestion as a short note in its next request ([[file:internal/agent/harness_digest.go#L46-L60]]). No desktop or TUI code shows the event itself.
 
 ## Known gaps
 

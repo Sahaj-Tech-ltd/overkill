@@ -18,6 +18,8 @@
 // CLI, tool, event and config bridges between them, and a deterministic Louvain pass groups them. A title table
 // (TITLE_RULES) only names a cluster: each cluster takes the rule whose file patterns and feature categories match the
 // most of it, clusters naming the same rule share a page, and a cluster no rule matches is titled after its biggest units.
+// A narrow rule (one that fully matches at most SPECIFIC_UNITS units) pulls those units onto its page, and gets a page
+// of its own when no cluster names it but its units hold at least MIN_CLUSTER symbols.
 //
 // Prose is optional and gated. It may cite code only through markers ([[go:..]], [[js:..]], [[file:path#L1-L9]],
 // [[feature:..]], [[rpc:..]], ...), and every marker, backticked identifier, backticked path and path:line in the text
@@ -102,6 +104,7 @@ const TITLE_RULES = [
   { slug: 'web-ui', title: 'Web UI', section: 'interfaces', files: [/^internal\/web\//], cats: ['web'] },
   { slug: 'gateways', title: 'Chat gateways', section: 'interfaces', files: [/^internal\/(gateway|slack)\//, /gateway/], cats: ['gateways'] },
   { slug: 'vscode-extension', title: 'VS Code extension', section: 'interfaces', files: [/^ide\//], cats: ['ide'] },
+  { slug: 'acp-stdio', title: 'Editor agent (ACP over stdio)', section: 'interfaces', files: [/^internal\/acp\/stdio\//, /acp_stdio/], cats: [] },
   { slug: 'security-sandbox', title: 'Security, sandbox & audit', section: 'security', files: [/^internal\/(security|auth|audit|verify|halluscan)\//, /^internal\/tools\/bash\//], cats: ['security'] },
   { slug: 'walls-safety', title: 'Walls & safety monitors', section: 'security', files: [/^internal\/walls\//], cats: ['safety'] },
   { slug: 'skills', title: 'Skills', section: 'ext', files: [/^internal\/skills\//, /skill/], cats: [] },
@@ -379,9 +382,20 @@ const PAGES = []; // subsystem pages, in reading order
   // a specific rule (one whose patterns fully match at most SPECIFIC_UNITS units in the repo) pulls in every unit it
   // fully matches, from whichever page holds it: the desktop panel and CLI command of a backend feature join that
   // feature's page (git-graph.js -> Git features, codeintel-panel.js -> Code intelligence)
+  // A specific rule that no cluster named still gets its own page when the units it fully matches hold at least
+  // MIN_CLUSTER symbols: a small subsystem whose package is coupled into a bigger cluster (internal/browser into the
+  // tools cluster, internal/doctor into the config cluster) keeps a page instead of vanishing into its neighbour.
+  const clusterOfUnit = new Map(); CLUSTERS.forEach((c, ci) => { for (const u of c) clusterOfUnit.set(u, ci); });
   for (const r of TITLE_RULES) {
     const full = UNITS.filter(u => unitMatch(u, r) === 1);
-    if (!full.length || full.length > SPECIFIC_UNITS || !byRule.has(r.slug)) continue;
+    const fullSyms = full.reduce((t, u) => t + unitSize.get(u), 0);
+    if (ARGS.has('--diag')) process.stderr.write(`rule ${r.slug} page=${byRule.has(r.slug)} full=${full.length} syms=${fullSyms} :: ${full.slice(0, 14).map(u => u + '[' + unitSize.get(u) + ']').join(' ')}\n`);
+    if (!full.length || full.length > SPECIFIC_UNITS) continue;
+    if (!byRule.has(r.slug)) {
+      if (fullSyms < MIN_CLUSTER) continue;
+      const cis = [...new Set(full.map(u => clusterOfUnit.get(u)))].sort((a, b) => a - b);
+      byRule.set(r.slug, { rule: r, units: [], clusters: cis, scores: cis.map(ci => +titleScore(CLUSTERS[ci], r).toFixed(3)) });
+    }
     const fs_ = new Set(full);
     for (const [slug, e] of byRule) { if (slug === r.slug) continue; const keep = e.units.filter(u => !fs_.has(u)); if (keep.length !== e.units.length) { e.pulled = (e.pulled || 0) + e.units.length - keep.length; e.units = keep; } }
     const e = byRule.get(r.slug);

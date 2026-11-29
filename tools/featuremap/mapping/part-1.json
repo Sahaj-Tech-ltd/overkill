@@ -23,7 +23,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "monitor.Scan (internal/walls/monitor/monitor.go:85) runs circumvention, deception, uncertainty, reward-hacking, data-transfer and destructive detectors over journal entries; the daemon arms behaviorTickerStart (cmd/overkill/daemon.go:403) with behaviorTickInterval = 5*time.Minute (behavior_ticker.go:37). Desktop journal tab buttons run `overkill monitor scan|scan-day` (main.cjs:452).",
+      "claim_note": "monitor.Scan (internal/walls/monitor/monitor.go:85) runs circumvention, deception, uncertainty, reward-hacking, data-transfer and destructive detectors over journal entries; the daemon arms behaviorTickerStart (cmd/overkill/daemon.go:404) with behaviorTickInterval = 5*time.Minute (behavior_ticker.go:37). Desktop journal tab buttons run `overkill monitor scan|scan-day` (main.cjs:437).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/monitor.Scan",
@@ -40,8 +40,8 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.behaviorTickerStart",
           "file": "cmd/overkill/daemon.go",
-          "line": 403,
-          "note": "started from the daemon at daemon.go:403"
+          "line": 404,
+          "note": "started from the daemon at daemon.go:404"
         },
         {
           "node": "cli:overkill monitor scan",
@@ -52,14 +52,14 @@
         {
           "node": "js:desktop/src/main.cjs#cliCalls.monitorScan",
           "file": "desktop/src/main.cjs",
-          "line": 456,
+          "line": 441,
           "note": "desktop runs monitor scan / scan-day"
         },
         {
           "node": "ui:desktop#dyn:team.js:MEMORY_TABS[journal].render/button:Behaviour scan",
           "file": "desktop/src/team.js",
-          "line": 3257,
-          "note": "per-session Behaviour scan button (team.js:3256); the \"Scan today\" busyButton at team.js:3260 has no ui node"
+          "line": 3287,
+          "note": "per-session Behaviour scan button (team.js:3286); the \"Scan today\" busyButton at team.js:3290 has no ui node"
         }
       ],
       "history": [
@@ -72,6 +72,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:452 -> 456; evidence desktop/src/team.js:3256 -> 3257"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): cmd/overkill/daemon.go:403 -> 404; note daemon.go:403 -> 404; desktop/src/main.cjs:456 -> 441; desktop/src/team.js:3257 -> 3287; note team.js:3256 -> 3286; note team.js:3260 -> 3290; claim_note cmd/overkill/daemon.go:403 -> 404; claim_note main.cjs:452 -> 437"
         }
       ]
     },
@@ -100,7 +105,7 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "CheckpointFlow (internal/agent/flow.go:243) persists history/step on step-limit, cancel, deadline and estop exits (flow_continuation.go:69-75 tags halted_by_estop); the API server re-queues saved flows at start (api/flow_resume.go:16) and resumes them, capped by MaxResumes=3 (flow.go:105). Desktop flow-status shows and pauses continuations (flows.js:7-40). Work since the last checkpoint is lost on a hard crash. Checkpoints are written only on graceful exits: user cancel, e-stop, deadline and the step limit (stream.go:241-372, 828-850; agent.go:1497-1585). Nothing checkpoints during a turn, so a hard crash or kill persists nothing from the running turn; the claim of persistence on crash and automatic checkpoints is only partly true.",
+      "claim_note": "CheckpointFlow (internal/agent/flow.go:243) persists history/step on step-limit, cancel, deadline and estop exits (flow_continuation.go:69-75 tags halted_by_estop); the API server re-queues saved flows at start (api/flow_resume.go:16) and resumes them, capped by MaxResumes=3 (flow.go:105). Desktop flow-status shows and pauses continuations (flows.js:7-40). Work since the last checkpoint is lost on a hard crash. Checkpoints are written only on graceful exits: user cancel, e-stop, deadline and the step limit (stream.go:268-403, 882-904; agent.go:1553-1648). Nothing checkpoints during a turn, so a hard crash or kill persists nothing from the running turn; the claim of persistence on crash and automatic checkpoints is only partly true.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointFlow",
@@ -148,6 +153,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "kept checker claim_check partial: every CheckpointFlow path is an exit path (checkpointInterrupt/checkpointContextExit callers in stream.go:241-372, 828-834 and agent.go:1497-1585, checkpointRunExit flow_continuation.go:91-104). Added ui_expected ui:desktop#dyn:flows.js:create.sync/pause: the \"Pause continuation\" button that flows.js:28-36 renders inside #flow-status; it calls api.stop (agent.abort -> FlowQueue.PauseSession) and sync (api.flows -> flow.list, main.cjs:782). #flow-status itself is only a renders target"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): claim_note stream.go:241-372, 828-850 -> 268-403, 882-904; claim_note agent.go:1497-1585 -> 1553-1648"
         }
       ]
     },
@@ -170,7 +180,7 @@
       ],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "Lift and confidence buckets exist (credit.go:151-213) but Analyzer.Compute has no caller outside internal/credit; production only folds three coarse tags (tool_call/error/recovery) per turn (api/server.go:1059-1088, run.go:812ff) and no RPC or UI shows a lift report (exclusives.go:412 says so).",
+      "claim_note": "Lift and confidence buckets exist (credit.go:151-213) but Analyzer.Compute has no caller outside internal/credit; production only folds three coarse tags (tool_call/error/recovery) per turn (api/server.go:1135-1164, run.go:824ff) and no RPC or UI shows a lift report (exclusives.go:463 says so).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/credit.Analyzer.Compute",
@@ -187,13 +197,13 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.recordCreditTurn",
           "file": "internal/api/server.go",
-          "line": 1059,
+          "line": 1135,
           "note": "per-turn fold with only 3 action tags"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkCredit",
           "file": "internal/api/exclusives.go",
-          "line": 407,
+          "line": 458,
           "note": "exclusives status row admits no RPC exposes the report"
         }
       ],
@@ -207,6 +217,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "removed seed cmd/overkill.finalizeSession: it is the shared `overkill run` session teardown (journal summarizer, memory export, credit, drift; run.go:812-890) and stays a cli-repl seed; the CLI credit fold is a closure in it, and Analyzer.Fold/Store.SaveSession stay seeds, so entry chains still walk back through it. Added ui_expected ui:desktop#exclusives-refresh: the Refresh button (harness.js:287) calls exclusives.status, which runs checkCredit (exclusives.go:87, 407-413) and paints the row into exclusives-list (harness.js:229-241); exclusives-list is only a renders target, so no entry chain can end there"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/server.go:1059 -> 1135; internal/api/exclusives.go:407 -> 458; claim_note api/server.go:1059-1088 -> 1135-1164; claim_note run.go:812 -> 824; claim_note exclusives.go:412 -> 463"
         }
       ]
     },
@@ -230,7 +245,7 @@
       "ui_expected": [],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "Chats bind to session ids through SessionRouter (router.go:80-185) and /sessions /attach /follow /new /end are handled in dispatch.go:931-1001. But \"/follow tui\" resolves to the gateway process's own agent session (dispatch.go:594-597), not a separate TUI process, and the general dispatcher has no approval command (only the HTTP bridge has handleApprovalCommand, bridge.go:556), so \"approve on the phone\" is not implemented for chat gateways.",
+      "claim_note": "Chats bind to session ids through SessionRouter (router.go:80-185) and /sessions /attach /follow /new /end are handled in dispatch.go:966-1036. But \"/follow tui\" resolves to the gateway process's own agent session (dispatch.go:629-632), not a separate TUI process, and the general dispatcher has no approval command (only the HTTP bridge has handleApprovalCommand, bridge.go:556), so \"approve on the phone\" is not implemented for chat gateways.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.SessionRouter.Resolve",
@@ -241,19 +256,19 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.resolveSession",
           "file": "internal/gateway/dispatch.go",
-          "line": 594,
+          "line": 629,
           "note": "live session is d.Agent.SessionID() of the gateway agent"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.renderSessions",
           "file": "internal/gateway/dispatch.go",
-          "line": 1521,
+          "line": 1561,
           "note": "/sessions listing"
         },
         {
           "node": "slash:gateway:/attach",
           "file": "internal/gateway/dispatch.go",
-          "line": 915,
+          "line": 950,
           "note": "binds chat to an existing session id"
         }
       ],
@@ -262,6 +277,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/gateway/dispatch.go:594 -> 629; internal/gateway/dispatch.go:1521 -> 1561; internal/gateway/dispatch.go:915 -> 950; claim_note dispatch.go:931-1001 -> 966-1036; claim_note dispatch.go:594-597 -> 629-632"
         }
       ]
     },
@@ -274,36 +294,49 @@
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.DeepPlanner.generateDiagram",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.DeepPlanner.generatePlan",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.DeepPlanner.writeArtifacts",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.generateMermaidStatic"
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.generateMermaidStatic",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.RunDeepPlan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleDeepPlan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handlePlanDeep",
+        "rpc:plan.deep"
       ],
-      "ui_expected": [],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "DeepPlanner.Run (internal/agent/plan_agent.go:60) can write plan.md, architecture.mmd and HTML, but NewDeepPlanner has no caller anywhere; /plan only switches to safe mode and enables the spec driver (slash_commands.go:127-142), despite the gateway comment at dispatch.go:1361 saying it runs DeepPlanner.",
+      "ui_expected": [
+        "ui:desktop#composer",
+        "ui:desktop#dyn:renderer.js:runDeepPlan/button"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "/deepplan [folder] and /plan deep run RunDeepPlan (internal/agent/slash_inline.go:72-85, 100-115), which builds a DeepPlanner, and Run writes <home>/plans/<stem>-deep-plan.md, -architecture.mmd and -deep-plan.html (internal/agent/plan_agent.go:64, 611-649). The analysis is static (folders, entrypoints, dependencies, interfaces); no model is called, and the reply says so (slash_inline.go:139). Desktop: typing /deepplan in the composer calls runDeepPlan, preload deepPlan, IPC desktop:deepplan and the plan.deep RPC (desktop/src/renderer.js:171-172, 479-504; desktop/src/main.cjs:746; internal/api/plan_handlers.go:35-70), then shows Open buttons for the three files. The TUI palette entry sends /deepplan to the agent (tui/src/commands/builtin.ts:109-115). commands.deep_plan_timeout_sec bounds the run.",
       "evidence": [
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewDeepPlanner",
-          "file": "internal/agent/plan_agent.go",
-          "line": 50,
-          "note": "only constructor, no production caller"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.RunDeepPlan",
+          "file": "internal/agent/slash_inline.go",
+          "line": 100,
+          "note": "builds the DeepPlanner for the folder with the configured timeout"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.DeepPlanner.writeArtifacts",
           "file": "internal/agent/plan_agent.go",
-          "line": 522,
-          "note": "writes plan.md, .mmd and renders HTML"
+          "line": 611,
+          "note": "writes plan.md, the .mmd diagram and the rendered HTML"
         },
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleSlashCommand",
-          "file": "internal/agent/slash_commands.go",
-          "line": 127,
-          "note": "/plan does not invoke DeepPlanner"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handlePlanDeep",
+          "file": "internal/api/plan_handlers.go",
+          "line": 35,
+          "note": "plan.deep RPC for the desktop"
+        },
+        {
+          "node": "js:desktop/src/renderer.js#runDeepPlan",
+          "file": "desktop/src/renderer.js",
+          "line": 479,
+          "note": "calls api.deepPlan and adds Open HTML plan / plan.md / diagram buttons"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/pipeline.RenderPlanToFile",
           "file": "internal/pipeline/render.go",
           "line": 49,
-          "note": "shared HTML renderer: called by DeepPlanner.writeArtifacts (plan_agent.go:547) and by the pipeline executor (pipeline/executor.go:403); not a seed, because it put the dead planner on the pipeline tool chain"
+          "note": "shared HTML renderer used by writeArtifacts and by the pipeline executor; not a seed, so the planner does not borrow the pipeline tool chain"
         }
       ],
       "history": [
@@ -321,6 +354,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: NewDeepPlanner has no caller (plan_agent.go:50 only); RenderPlanToFile is shared with pipeline/executor.go:403; /plan only sets safe mode and the spec driver (slash_commands.go:127-142). ?? is right"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/planning-commands: /deepplan, /plan deep and the plan.deep RPC now run DeepPlanner. Added seeds RunDeepPlan, handleDeepPlan, handlePlanDeep and rpc:plan.deep; ui_expected is the desktop composer and the Open buttons runDeepPlan adds; implementation real, claim matches"
         }
       ]
     },
@@ -410,12 +448,12 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "Each agent error climbs a per-class ladder and emits diagnostic_suggestion (agent.go:1752-1777, diagnostic_escalation.go:50). The 10 tiers are verification checks from compile to hitl-bash (diagnostic/ladder.go:36-45), not retry -> dependency fix -> structural fix as claimed, and they are suggested, never executed. Dead-end avoidance is the separate failhypo_search tool over the failed-hypothesis store (tools/failhypo.go:1-9, registered at factory.go:321-323 with the store from runtime_setup.go:93), which the agent may call; nothing in desktop/ or tui/ listens for diagnostic_suggestion.",
+      "claim_note": "Each agent error climbs a per-class ladder and emits diagnostic_suggestion (agent.go:1815-1840, diagnostic_escalation.go:50). The 10 tiers are verification checks from compile to hitl-bash (diagnostic/ladder.go:36-45), not retry -> dependency fix -> structural fix as claimed, and they are suggested, never executed. Dead-end avoidance is the separate failhypo_search tool over the failed-hypothesis store (tools/failhypo.go:1-9, registered at factory.go:345-347 with the store from runtime_setup.go:98), which the agent may call; nothing in desktop/ or tui/ listens for diagnostic_suggestion.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.emitRecovery",
           "file": "internal/agent/agent.go",
-          "line": 1769,
+          "line": 1832,
           "note": "emits diagnostic_suggestion on each step error"
         },
         {
@@ -452,6 +490,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "kept checker claim_note (ladder.go:36-45 tiers compile..hitl-bash, failhypo_search registered at factory.go:321-322, emit at agent.go:1769). Added ui_expected ui:desktop#exclusives-refresh: Refresh (harness.js:287) -> exclusives.status -> checkEscalator row (exclusives.go:86, 397-405) painted into exclusives-list"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/agent/agent.go:1769 -> 1832; claim_note agent.go:1752-1777 -> 1815-1840; claim_note factory.go:321-323 -> 345-347; claim_note runtime_setup.go:93 -> 98"
         }
       ]
     },
@@ -469,7 +512,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "The diagram tool builds Mermaid from a description (tools/diagram.go:71 generateMermaid) and is registered with a nil renderer (factory.go:400), so output falls back to Mermaid wrapped in HTML (diagram.go:76).",
+      "claim_note": "The diagram tool builds Mermaid from a description (tools/diagram.go:71 generateMermaid) and is registered with a nil renderer (factory.go:424), so output falls back to Mermaid wrapped in HTML (diagram.go:76).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.DiagramTool.Execute",
@@ -486,7 +529,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDiagramTool",
           "file": "internal/tools/factory.go",
-          "line": 408,
+          "line": 432,
           "note": "registered with nil renderer in NewDefaultRegistry"
         }
       ],
@@ -500,6 +543,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:400 -> 408"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/tools/factory.go:408 -> 432; claim_note factory.go:400 -> 424"
         }
       ]
     },
@@ -524,7 +572,13 @@
         "http:ANY /api/pairing/pending",
         "http:ANY /api/pairing/approve",
         "http:ANY /api/pairing/deny",
-        "http:ANY /api/pairing/known"
+        "http:ANY /api/pairing/known",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireGatewaySafety",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newGatewayPairingGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.StorePairingGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.StorePairingGate.IsApproved",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.StorePairingGate.IssueChallenge",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Inbound.PairingSender"
       ],
       "ui_expected": [
         "ui:desktop#team-gw-pairing",
@@ -535,45 +589,51 @@
         "ui:desktop#dyn:team.js:renderPairing/button:Approve",
         "ui:desktop#dyn:team.js:renderPairing/button:Remove"
       ],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "The gate in Dispatcher.Handle only runs when d.Pairing != nil (dispatch.go:262), and no code assigns Dispatcher.Pairing; security.PairingStore.IssueChallenge takes three arguments (security/pairing.go:115) so it does not even satisfy gateway.PairingGate (pairing.go:10-12). Unknown senders are never challenged, so the CLI/desktop approve/list flows manage a store nothing writes to.",
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "wireGatewaySafety sets Dispatcher.Pairing to a StorePairingGate over <home>/pairing (cmd/overkill/gateway_safety.go:27, 45-56) in all seven dispatcher builders, and the API bridge sets its own gate (internal/api/bridge_adapter.go:52-56). Dispatcher.Handle drops blocked senders, answers only /help before pairing, and sends an unknown sender an 8-character code instead of handling the message (internal/gateway/dispatch.go:261-309; pairingCodeLen at internal/security/pairing.go:28). The gate keys on Inbound.SenderID (the platform account id) and falls back to From (internal/gateway/types.go:100-121). The owner approves in `overkill pairing`, the desktop Gateways panel (desktop/src/team.js:4130-4144, desktop/src/gateways.cjs:468-484) or the `overkill web` /api/pairing routes (internal/web/pairing.go:13-18). Partial: [gateways.pairing] channels can set a channel to \"open\", the HTTP bridge is open by default (internal/gateway/pairing.go:74-80), and the standalone `overkill slack` command does not use the dispatcher and has no pairing (docs/gateways.md:159-161).",
       "evidence": [
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Pairing",
-          "file": "internal/gateway/dispatch.go",
-          "line": 69,
-          "note": "field never assigned in any Dispatcher construction"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireGatewaySafety",
+          "file": "cmd/overkill/gateway_safety.go",
+          "line": 27,
+          "note": "Dispatcher.Pairing = newGatewayPairingGate(cfg, pairingDir())"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Handle",
           "file": "internal/gateway/dispatch.go",
-          "line": 262,
-          "note": "pairing gate guarded by d.Pairing != nil"
+          "line": 288,
+          "note": "unapproved sender gets a pairing code; the message is not handled"
         },
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PairingStore.IssueChallenge",
-          "file": "internal/security/pairing.go",
-          "line": 115,
-          "note": "8-char crypto/rand code, no production caller"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.StorePairingGate.IssueChallenge",
+          "file": "internal/gateway/pairing.go",
+          "line": 91,
+          "note": "adapts PairingStore.IssueChallenge(channel, sender, account) to the gate interface"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Inbound.PairingSender",
+          "file": "internal/gateway/types.go",
+          "line": 116,
+          "note": "SenderID first, display name only as a fallback"
         },
         {
           "node": "js:desktop/src/gateways.cjs#Gateways.pairing",
           "file": "desktop/src/gateways.cjs",
-          "line": 431,
+          "line": 468,
           "note": "desktop runs `overkill pairing list --json`"
         },
         {
           "node": "js:desktop/src/team.js#renderPairing",
           "file": "desktop/src/team.js",
-          "line": 4019,
-          "note": "renders pending/known senders"
+          "line": 4130,
+          "note": "pending, approved and blocked senders with Approve, Deny, Remove and Unblock"
         },
         {
           "node": "http:ANY /api/pairing/pending",
           "file": "internal/web/pairing.go",
           "line": 14,
-          "note": "`overkill web` serves /api/pairing/{pending,approve,deny,known} over the same store (web.go:206); no frontend in the repo calls them"
+          "note": "`overkill web` serves /api/pairing/{pending,approve,deny,known} over the same store (cmd/overkill/web.go:217); no frontend in the repo calls them"
         }
       ],
       "history": [
@@ -596,45 +656,80 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4018 -> 4019"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/gateways-safety: Dispatcher.Pairing is now assigned (wireGatewaySafety, API bridge) and keys on Inbound.SenderID. Added seeds for the gate wiring; ui_expected unchanged; implementation real; claim partial because some channels are open by design and standalone `overkill slack` has no pairing"
         }
       ]
     },
     {
       "id": "drift-detector",
       "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.CheckIntent",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.ExtractCommitments",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.GatherSources",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.AlertNewDivergences",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.NewIntentStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.intentState.checkIntentAsync",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.intentState.setEnabled",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkIntentDrift",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.driftCheckCmd",
+        "cli:overkill drift check",
+        "js:desktop/src/team-extras.cjs#createTeamExtras.calls.driftCheck",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Baseline.Compare",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Baseline.Fold",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Stats.ZScore",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Metric",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Store",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.funRuntime.checkDrift",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkDrift"
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkBehaviourDrift"
       ],
       "ui_expected": [
+        "ui:desktop#team-alerts-drift",
+        "ui:desktop#dyn:team.js:paintDrift/button:Accept current state as baseline",
         "ui:desktop#exclusives-list",
         "ui:desktop#exclusives-refresh"
       ],
       "implementation": "real",
-      "claim_check": "contradicts",
-      "claim_note": "The detector compares tool-calls-per-turn, error rate and session length against a z-score baseline (drift.go:44-220; api/fun_rpc.go:346-370); it never looks at planned versus actual codebase state, as exclusives.go:415 itself states.",
+      "claim_check": "matches",
+      "claim_note": "An intent detector now compares plan text with the repository. GatherSources reads the session goal and plan, enabled standing orders and AGENTS.md / CLAUDE.md (internal/drift/commitments.go:436), ExtractCommitments turns phrases such as \"no SQLite\" or \"Go + Postgres only\" into commitments (commitments.go:133), and CheckIntent compares them with the manifests, file types and new files against a stored baseline (internal/drift/intent.go:96). It runs after each turn through the drift.per-turn-check hook (internal/api/fun_rpc.go:408-421, checkIntentAsync at internal/api/intent_drift.go:55) and on demand with `overkill drift check` (cmd/overkill/drift_cmd.go:32-101); new divergences become intent_drift alerts (internal/drift/alerts.go:9). drift.intent_enabled applies to running sessions (internal/api/exclusives_config.go:108). Desktop: Alerts has Check plan drift and \"Accept current state as baseline\" (desktop/src/team.js:4654-4680, team-extras.cjs:363-368), and the Exclusives row diagnostics.drift has the switch (internal/api/exclusives.go:99). The detector is grammar-based, so long prose can produce literal readings. The behaviour baseline (tool calls, errors, session length) is a separate row (exclusives.go:100, checkDrift at fun_rpc.go:350).",
       "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.CheckIntent",
+          "file": "internal/drift/intent.go",
+          "line": 96,
+          "note": "commitments vs manifests, file types and new files, with a baseline"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.intentState.checkIntentAsync",
+          "file": "internal/api/intent_drift.go",
+          "line": 55,
+          "note": "per-turn check from the AfterTurn hook"
+        },
+        {
+          "node": "cli:overkill drift check",
+          "file": "cmd/overkill/drift_cmd.go",
+          "line": 32,
+          "note": "on-demand check, --alert and --rebaseline"
+        },
+        {
+          "node": "ui:desktop#team-alerts-drift",
+          "file": "desktop/src/index.html",
+          "line": 915,
+          "note": "Alerts: Check plan drift runs `overkill drift check` in the chat home"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkIntentDrift",
+          "file": "internal/api/exclusives.go",
+          "line": 493,
+          "note": "Exclusives row status; switch is drift.intent_enabled"
+        },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.funRuntime.checkDrift",
           "file": "internal/api/fun_rpc.go",
-          "line": 346,
-          "note": "per-turn behavioural metrics sample"
-        },
-        {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/drift.Baseline.Compare",
-          "file": "internal/drift/drift.go",
-          "line": 182,
-          "note": "z-score findings with threshold 2.0"
-        },
-        {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkDrift",
-          "file": "internal/api/exclusives.go",
-          "line": 415,
-          "note": "status text admits behavioural, not plan-vs-code drift"
+          "line": 350,
+          "note": "behaviour baseline: tool calls per turn, error rate, session length"
         }
       ],
       "history": [
@@ -647,6 +742,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "removed seed cmd/overkill.finalizeSession (shared session teardown, run.go:812-890; stays a cli-repl seed). The server path funRuntime.checkDrift (fun_rpc.go:346-375) and Baseline.Compare/Fold stay seeds. Added ui_expected ui:desktop#exclusives-refresh: Refresh (harness.js:287) -> exclusives.status -> checkDrift row with drift check count and last finding (exclusives.go:88, 417-) painted into exclusives-list"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/drift-honesty: added the plan-versus-codebase intent detector (internal/drift intent.go, commitments.go, alerts.go), `overkill drift check`, the per-turn check and the Alerts button. Replaced the missing seed api.checkDrift with api.checkIntentDrift and the intent seeds; ui_expected adds Check plan drift and Accept current state as baseline; implementation real, claim matches"
         }
       ]
     },
@@ -676,24 +776,24 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "rpc estop calls EStop on every session agent of that server and pauses queued flows (api/handlers.go:119-135); stream loops select on StopCh (stream.go:280,361,833). Sub-agents are not stopped explicitly (EStop has no other callers), the desktop button instead stops the whole owned backend process (main.cjs:842-857, stop-marker.cjs:9-14), the TUI palette calls estop then exits (tui/src/commands/builtin.ts:57-63), and the CLI signals processes (estop.go:47).",
+      "claim_note": "rpc estop calls EStop on every session agent of that server and pauses queued flows (api/handlers.go:120-136); stream loops select on StopCh (stream.go:308,392,887). Sub-agents are not stopped explicitly (EStop has no other callers), the desktop button instead stops the whole owned backend process (main.cjs:831-846, stop-marker.cjs:9-14), the TUI palette calls estop then exits (tui/src/commands/builtin.ts:57-63), and the CLI signals processes (estop.go:47).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleEStop",
           "file": "internal/api/handlers.go",
-          "line": 119,
+          "line": 120,
           "note": "EStop on all agents + flowQueue.PauseAll"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.EStop",
           "file": "internal/agent/agent.go",
-          "line": 819,
+          "line": 867,
           "note": "closes stopCh observed by stream loops"
         },
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:estop",
           "file": "desktop/src/main.cjs",
-          "line": 846,
+          "line": 835,
           "note": "desktop stop-all halts the owned backend"
         },
         {
@@ -719,6 +819,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:842 -> 846"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:119 -> 120; internal/agent/agent.go:819 -> 867; desktop/src/main.cjs:846 -> 835; claim_note api/handlers.go:119-135 -> 120-136; claim_note stream.go:280,361,833 -> 308,392,887; claim_note main.cjs:842-857 -> 831-846"
         }
       ]
     },
@@ -758,18 +863,18 @@
       "ui_expected": [],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "All listed commands are cases in Dispatcher.handleCommand (dispatch.go:915-1380, plus /bookmark and /snapshots). /snapshot /rollback /snapshots use the gateway checkpoints wired in gateway_recovery.go:150, so they do not \"always fail\" as docs/CODEBASE_MAP.md:46 says; /think toggles preambles (not the thinking level, dispatch.go:1345-1349), /plan and /build are forwarded to the agent, and /steer, /fork, /goal, /compact and /think are refused while a non-relay agent is busy (busyGuard, dispatch.go:1105-1350, 1486).",
+      "claim_note": "All listed commands are cases in Dispatcher.handleCommand (dispatch.go:950-1418, plus /bookmark and /snapshots). /snapshot /rollback /snapshots use the gateway checkpoints wired in gateway_recovery.go:150, so they do not \"always fail\" as docs/CODEBASE_MAP.md:46 says; /think toggles preambles (not the thinking level, dispatch.go:1380-1384), /plan and /build are forwarded to the agent, and /steer, /fork, /goal, /compact and /think are refused while a non-relay agent is busy (busyGuard, dispatch.go:1140-1385, 1526).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.handleCommand",
           "file": "internal/gateway/dispatch.go",
-          "line": 911,
+          "line": 946,
           "note": "command switch"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.busyGuard",
           "file": "internal/gateway/dispatch.go",
-          "line": 1486,
+          "line": 1526,
           "note": "rejects steer/fork/compact/think while busy"
         },
         {
@@ -800,6 +905,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker seeds: every listed command is a handleCommand case (dispatch.go:915-1380), busyGuard at 1105/1119/1153/1321/1350. Best output chain is not real (AgentSender.Stream -dispatch-> gatewaytest.Agent.Stream, a test fake at gatewaytest/fake.go:39; event:text then lands on the desktop chat stream); no frontend sends gateway slash commands, so the honest status is ??. Not fixable by seeds"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/gateway/dispatch.go:911 -> 946; internal/gateway/dispatch.go:1486 -> 1526; claim_note dispatch.go:915-1380 -> 950-1418; claim_note dispatch.go:1345-1349 -> 1380-1384; claim_note dispatch.go:1105-1350, 1486 -> 1140-1385, 1526"
         }
       ]
     },
@@ -839,8 +949,8 @@
         {
           "node": "ui:desktop#gw-*-enabled",
           "file": "desktop/src/team.js",
-          "line": 4015,
-          "note": "per-channel enable checkbox rendered from gateways.cjs CHANNELS (team.js:3980-4014)"
+          "line": 4121,
+          "note": "per-channel enable checkbox rendered from gateways.cjs CHANNELS (team.js:4086-4120)"
         }
       ],
       "history": [
@@ -863,6 +973,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:4014 -> 4015"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): desktop/src/team.js:4015 -> 4121; note team.js:3980-4014 -> 4086-4120"
         }
       ]
     },
@@ -898,7 +1013,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway/discord.Bot.mentionsSelf",
           "file": "internal/gateway/discord/bot.go",
-          "line": 469,
+          "line": 471,
           "note": "mention check"
         },
         {
@@ -911,7 +1026,7 @@
           "node": "ui:tui#StepGateway",
           "file": "tui/src/components/onboarding/wizard.tsx",
           "line": 119,
-          "note": "TUI onboarding gateway step (rendered by Wizard for step \"gateway\", use-onboarding.ts:50) takes Discord and Telegram tokens (step-gateway.tsx:29-30), tests them with gateway.test (step-gateway.tsx:122 -> handlers.go:896-900) and saves them through config.create (handlers.go:803-815)"
+          "note": "TUI onboarding gateway step (rendered by Wizard for step \"gateway\", use-onboarding.ts:50) takes Discord and Telegram tokens (step-gateway.tsx:29-30), tests them with gateway.test (step-gateway.tsx:122 -> handlers.go:986-990) and saves them through config.create (handlers.go:893-905)"
         }
       ],
       "history": [
@@ -934,6 +1049,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: StepGateway is rendered by the onboarding wizard (wizard.tsx:10, 117-121; use-onboarding.ts:50), offers Discord (step-gateway.tsx:29) and calls gateway.test (step-gateway.tsx:122 -> handlers.go:896-898); confirmed chain verified hop by hop"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/gateway/discord/bot.go:469 -> 471; note handlers.go:896-900 -> 986-990; note handlers.go:803-815 -> 893-905"
         }
       ]
     },
@@ -1106,7 +1226,7 @@
       "ui_expected": [],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "POST /v1/in, SSE /v1/out and /v1/health (bridge.go:186-188); bearer token compared in constant time (bridge.go:243-253) and an empty token is refused unless the listen address is loopback (bridge.go:178). Started by `overkill bridge` (bridge_cmd.go:168-181) and also by the API server itself when [gateways.bridge] enabled = true (api/server.go:399-405 -> startBridge server.go:1194 -> newAPIBridge, bridge_adapter.go:19-55, with bridgeAgent serving sessions from the server session store). The desktop regenerates its backend config.toml without a [gateways] section (backend.cjs:65, settings.cjs:181-), so no desktop or TUI control enables it; its derived status comes from runBridge -> buildSystemPrompt -> personality.language, which is not exposure.",
+      "claim_note": "POST /v1/in, SSE /v1/out and /v1/health (bridge.go:186-188); bearer token compared in constant time (bridge.go:243-253) and an empty token is refused unless the listen address is loopback (bridge.go:178). Started by `overkill bridge` (cmd/overkill/bridge_cmd.go:177-192) and also by the API server itself when [gateways.bridge] enabled = true (internal/api/server.go:424-429 -> startBridge, server.go:1270 -> newAPIBridge, internal/api/bridge_adapter.go:21-68, with bridgeAgent serving sessions from the server session store). The desktop regenerates its backend config.toml without a [gateways] section: Backend.start writes configTOML (desktop/src/backend.cjs:72, desktop/src/settings.cjs:208-), and the tables it carries over from the old file are only deploy_hours, loop_detection and security.sandbox (settings.cjs:192). So no desktop or TUI control enables it; its derived status comes from runBridge -> buildSystemPrompt -> personality.language, which is not exposure.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway/bridge.Bridge.authorized",
@@ -1123,7 +1243,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runBridge",
           "file": "cmd/overkill/bridge_cmd.go",
-          "line": 181,
+          "line": 192,
           "note": "only constructor call site"
         }
       ],
@@ -1137,6 +1257,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "added seeds api.Server.startBridge, api.Server.newAPIBridge, api.bridgeAgent.Stream and corrected claim_note: the API server auto-starts the bridge when gateways.bridge.enabled (server.go:399-405, bridge_adapter.go:19-55), so \"started only by overkill bridge\" was wrong. Kept the checker dispute: the derived status is the buildSystemPrompt config chain, not exposure; no seed change fixes it"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "the merges moved startBridge, newAPIBridge and the backend config write. Rewrote the claim_note line refs by hand and noted that the new carried tables do not include [gateways]; seeds and ui_expected unchanged. line numbers remapped for the merge shifts (base 21b7947 to the merged tree): cmd/overkill/bridge_cmd.go:181 -> 192"
         }
       ]
     },
@@ -1170,7 +1295,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "`overkill gateway` validates every section then startGatewaysWithAgent runs all channels on one Dispatcher (gateway_cmd.go:98-171); --relay swaps the agent for NewRelayAgent (gateway_cmd.go:157-163). The desktop Gateways dialog writes config.toml and spawns `overkill gateway --relay` (gateways.cjs:343-368) and answers turns from account sessions (gateways.cjs:315).",
+      "claim_note": "`overkill gateway` validates every section then startGatewaysWithAgent runs all channels on one Dispatcher (gateway_cmd.go:98-171); --relay swaps the agent for NewRelayAgent (gateway_cmd.go:157-163). The desktop Gateways dialog writes config.toml and spawns `overkill gateway --relay` (gateways.cjs:380-405) and answers turns from account sessions (gateways.cjs:352).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runGateway",
@@ -1187,14 +1312,14 @@
         {
           "node": "js:desktop/src/gateways.cjs#Gateways.start",
           "file": "desktop/src/gateways.cjs",
-          "line": 355,
+          "line": 392,
           "note": "spawns overkill gateway --relay (no invokes edge in graph)"
         },
         {
           "node": "ui:desktop#team-gw-toggle",
           "file": "desktop/src/index.html",
-          "line": 814,
-          "note": "start/stop button (team.js:4059-4068)"
+          "line": 822,
+          "note": "start/stop button (team.js:4175-4184)"
         }
       ],
       "history": [
@@ -1207,6 +1332,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:811 -> 814"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): desktop/src/gateways.cjs:355 -> 392; desktop/src/index.html:814 -> 822; note team.js:4059-4068 -> 4175-4184; claim_note gateways.cjs:343-368 -> 380-405; claim_note gateways.cjs:315 -> 352"
         }
       ]
     },
@@ -1618,7 +1748,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runSlack",
           "file": "cmd/overkill/slack.go",
-          "line": 42,
+          "line": 44,
           "note": "legacy standalone command"
         }
       ],
@@ -1642,6 +1772,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker seeds and claim (threadTS = msg.ThreadTimeStamp at gateway/slack/bot.go:183; legacy internal/slack keeps a session per thread, bot.go:203-215). The confirmed status rests on a false output chain (event:error joined to the ChildProcess error listener at gateways.cjs:362); not fixable by seeds"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): cmd/overkill/slack.go:42 -> 44"
         }
       ]
     },
@@ -1665,7 +1800,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Teams activities on /teams of the shared webhook listener (default 127.0.0.1:8789, config.go:450-454) must carry a Bot Framework JWT checked by Bot.verify (teams/bot.go:259).",
+      "claim_note": "Teams activities on /teams of the shared webhook listener (default 127.0.0.1:8789: webhook_listen at internal/config/config.go:596-600, DefaultWebhookListen at internal/config/chat_gateways.go:27) must carry a Bot Framework JWT checked by Bot.verify (teams/bot.go:259).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway/teams.Bot.verify",
@@ -1691,6 +1826,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "the merges moved the webhook_listen field in config.go. Rewrote the claim_note line ref by hand; seeds and ui_expected unchanged"
         }
       ]
     },
@@ -1715,7 +1855,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Run long-polls GetUpdates (telegram/bot.go:119) and handle skips chats not in allowedChats (bot.go:197); wired in gateway_wiring.go:42-44.",
+      "claim_note": "Run long-polls GetUpdates (telegram/bot.go:121) and handle skips chats not in allowedChats (bot.go:199); wired in gateway_wiring.go:42-44.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway/telegram.Client.GetUpdates",
@@ -1726,7 +1866,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway/telegram.Bot.handle",
           "file": "internal/gateway/telegram/bot.go",
-          "line": 197,
+          "line": 199,
           "note": "chat allowlist check"
         },
         {
@@ -1739,7 +1879,7 @@
           "node": "ui:tui#StepGateway",
           "file": "tui/src/components/onboarding/wizard.tsx",
           "line": 119,
-          "note": "TUI onboarding gateway step (rendered by Wizard for step \"gateway\", use-onboarding.ts:50) takes Discord and Telegram tokens (step-gateway.tsx:29-30), tests them with gateway.test (step-gateway.tsx:122 -> handlers.go:896-900) and saves them through config.create (handlers.go:803-815)"
+          "note": "TUI onboarding gateway step (rendered by Wizard for step \"gateway\", use-onboarding.ts:50) takes Discord and Telegram tokens (step-gateway.tsx:29-30), tests them with gateway.test (step-gateway.tsx:122 -> handlers.go:986-990) and saves them through config.create (handlers.go:893-905)"
         }
       ],
       "history": [
@@ -1762,6 +1902,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: StepGateway offers Telegram (step-gateway.tsx:30) and tests via gateway.test (handlers.go:899-900); GetUpdates long-poll at telegram/bot.go:119"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/gateway/telegram/bot.go:197 -> 199; note handlers.go:896-900 -> 986-990; note handlers.go:803-815 -> 893-905; claim_note telegram/bot.go:119 -> 121; claim_note bot.go:197 -> 199"
         }
       ]
     },
@@ -1823,34 +1968,54 @@
     {
       "id": "gateway-vision-captioning",
       "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireGatewaySafety",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.buildVisionDescriber",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.buildPrompt",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Vision",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.visionSem",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.VisionUnavailable",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.SetVisionConcurrency",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.InboundImage",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Inbound.Images"
       ],
-      "ui_expected": [],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "buildPrompt would prepend \"[image N attached by user - vision model says: ...]\" (dispatch.go:519-565), but no code assigns Dispatcher.Vision, so every image becomes the \"vision describer not configured; ignoring\" placeholder (dispatch.go:529-531). docs/gateways.md:146-148 already notes it is unwired.",
+      "ui_expected": [
+        "ui:desktop#team-gw-vision-key",
+        "ui:desktop#team-gw-vision-model",
+        "ui:desktop#team-gw-vision-clear",
+        "ui:desktop#team-gw-toggle"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "wireGatewaySafety sets Dispatcher.Vision from buildVisionDescriber (cmd/overkill/gateway_safety.go:23-39) in every dispatcher builder (bridge_cmd.go:176, daemon_gateways.go:97, discord_cmd.go:174, matrix_cmd.go:173, mattermost_cmd.go:174, signal_cmd.go:174, telegram_cmd.go:172); the API bridge uses ServerConfig.GatewayVision (internal/api/bridge_adapter.go:58-62). The key comes from [vision] api_key, then ANTHROPIC_API_KEY, then an Anthropic [[providers]] entry; provider = \"off\" opts out (gateway_safety.go:58-96). buildPrompt prepends \"[image N attached by user - vision model says: ...]\" for each photo, at most max_concurrent at once and timeout_sec each (internal/gateway/dispatch.go:546-600). Without a describer the prompt says the image could not be read and why (dispatch.go:560-566). The desktop Gateways panel Photos section stores the key and model (desktop/src/index.html:831-837, team.js:4080-4085) and Start gateways writes [vision] into the relay config.toml (Gateways.start, desktop/src/gateways.cjs:390, toToml at gateways.cjs:182).",
       "evidence": [
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Vision",
-          "file": "internal/gateway/dispatch.go",
-          "line": 43,
-          "note": "never assigned in cmd/ or internal/"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireGatewaySafety",
+          "file": "cmd/overkill/gateway_safety.go",
+          "line": 23,
+          "note": "assigns Dispatcher.Vision or VisionUnavailable, timeout_sec and max_concurrent"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.buildVisionDescriber",
+          "file": "cmd/overkill/gateway_safety.go",
+          "line": 62,
+          "note": "key from [vision] api_key, ANTHROPIC_API_KEY or an anthropic provider; provider = \"off\" opts out"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.buildPrompt",
           "file": "internal/gateway/dispatch.go",
-          "line": 529,
-          "note": "placeholder branch when Vision is nil"
+          "line": 546,
+          "note": "captions each attached image and prepends the caption"
         },
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/vision.Describer",
-          "file": "internal/vision/describer.go",
-          "line": 38,
-          "note": "shared describer interface: used by the vision_describe tool (tools/vision.go:169, built at runtime_setup.go:166-176 from [vision]) and multimodal; the gateway field Dispatcher.Vision of this type is never assigned"
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Vision",
+          "file": "internal/gateway/dispatch.go",
+          "line": 43,
+          "note": "set by wireGatewaySafety and by the API bridge (internal/api/bridge_adapter.go:59)"
+        },
+        {
+          "node": "ui:desktop#team-gw-vision-key",
+          "file": "desktop/src/index.html",
+          "line": 835,
+          "note": "Photos: Anthropic API key, saved sealed and written as [vision] api_key (gateways.cjs:182)"
         }
       ],
       "history": [
@@ -1868,6 +2033,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: Dispatcher.Vision is never assigned (only dispatch.go:43, 529, 547 mention it); buildPrompt (dispatch.go:519) is image-only; vision.Describer belongs to the vision_describe tool. ?? is right"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/gateways-safety: Dispatcher.Vision is now set by wireGatewaySafety in every gateway command and by the API bridge. Seeds now start at wireGatewaySafety and buildVisionDescriber (the old describer-less seeds stay); ui_expected is the desktop Gateways Photos section; implementation real, claim matches"
         }
       ]
     },
@@ -1947,7 +2117,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Cloud API webhook bot and whatsmeow paired-device bot both exist; `overkill whatsapp pair` streams the QR (whatsapp_cmd.go:119-157) and the desktop form has a Pair a phone button (team.js:4001-4003). docs/codebase-map/services-and-data.md:149 (\"desktop lists 17 channels but not WhatsApp\") is stale: gateways.cjs:127 defines it.",
+      "claim_note": "Cloud API webhook bot and whatsmeow paired-device bot both exist; `overkill whatsapp pair` streams the QR (whatsapp_cmd.go:119-157) and the desktop form has a Pair a phone button (team.js:4107-4109). docs/codebase-map/services-and-data.md:149 (\"desktop lists 17 channels but not WhatsApp\") is stale: gateways.cjs:127 defines it.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runWhatsappPair",
@@ -1970,7 +2140,7 @@
         {
           "node": "js:desktop/src/gateways.cjs#Gateways.pairWhatsApp",
           "file": "desktop/src/gateways.cjs",
-          "line": 396,
+          "line": 433,
           "note": "spawns overkill whatsapp pair (no invokes edge)"
         }
       ],
@@ -1979,6 +2149,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): desktop/src/gateways.cjs:396 -> 433; claim_note team.js:4001-4003 -> 4107-4109"
         }
       ]
     },
@@ -2001,12 +2176,12 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "GitTool.Execute handles status, diff, log, add, commit, push, reset and stash (tools/git.go:58-77), but push is a plain `git push` (git.go:70); ScanForSecrets/GeneratePushPreview (gitpreview.go:43-67) have no caller outside that file, so no secret scan runs on diffs. Since the feat/git-features merge, the read-only git_history/git_blame/git_show_commit/git_branch_summary/pr_inbox tools are separate (git-insight-agent-tools, factory.go:354-358); this git tool is unchanged and is still skipped by tools-mcp (cmd/overkill/tools_mcp_cmd.go:27).",
+      "claim_note": "GitTool.Execute handles status, diff, log, add, commit, push, reset and stash (tools/git.go:59-78), but push is a plain `git push` (git.go:71); ScanForSecrets/GeneratePushPreview (gitpreview.go:43-67) have no caller outside that file, so no secret scan runs on diffs. Since the feat/git-features merge, the read-only git_history/git_blame/git_show_commit/git_branch_summary/pr_inbox tools are separate (git-insight-agent-tools, factory.go:378-382); this git tool is unchanged and is still skipped by tools-mcp (cmd/overkill/tools_mcp_cmd.go:27).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitTool.Execute",
           "file": "internal/tools/git.go",
-          "line": 52,
+          "line": 53,
           "note": "eight actions"
         },
         {
@@ -2018,7 +2193,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewGitTool",
           "file": "internal/tools/factory.go",
-          "line": 160,
+          "line": 181,
           "note": "registered in NewDefaultRegistry"
         }
       ],
@@ -2037,6 +2212,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "claim_note: Since the feat/git-features merge, the read-only git_history/git_blame/git_show_commit/git_branch_summary/pr_inbox tools are separate (git-insight-agent-tools, factory.go:354-358); this git tool is unchanged and is still skipped by tools-mcp (cmd/overkill/tools_mcp_cmd.go:27)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/tools/git.go:52 -> 53; internal/tools/factory.go:160 -> 181; claim_note tools/git.go:58-77 -> 59-78; claim_note git.go:70 -> 71; claim_note factory.go:354-358 -> 378-382"
         }
       ]
     },
@@ -2064,7 +2244,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Ten browser_* tools are registered when a BrowserManager exists (factory.go:187-198, runtime_setup.go:351); text/markdown results pass through promptinject.Scan via annotateInjection (tools/browser.go:25-40).",
+      "claim_note": "Ten browser_* tools are registered when a BrowserManager exists (factory.go:208-219, runtime_setup.go:361); text/markdown results pass through promptinject.Scan via annotateInjection (tools/browser.go:25-40).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.annotateInjection",
@@ -2090,6 +2270,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): claim_note factory.go:187-198 -> 208-219; claim_note runtime_setup.go:351 -> 361"
         }
       ]
     },
@@ -2120,7 +2305,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "In auto mode Stream calls evaluateCompletion (stream.go:479), which runs SelfEvaluateLoop.runPhase and appends a revision request until the heuristic confidence policy accepts or defers (evaluation_runtime.go:53-113). self.eval.status reports post-write checks and confidence separately (runtime_status.go:62-106). README.md:46 (\"loop remains unavailable\") and the handleSelfEvalStatus comment (handlers.go:1035) are stale.",
+      "claim_note": "In auto mode Stream calls evaluateCompletion (stream.go:510), which runs SelfEvaluateLoop.runPhase and appends a revision request until the heuristic confidence policy accepts or defers (evaluation_runtime.go:53-113). self.eval.status reports post-write checks and confidence separately (runtime_status.go:62-106). README.md:46 (\"loop remains unavailable\") and the handleSelfEvalStatus comment (handlers.go:1125) are stale.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.evaluateSingleCompletion",
@@ -2152,6 +2337,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): claim_note stream.go:479 -> 510; claim_note handlers.go:1035 -> 1125"
         }
       ]
     },
@@ -2177,7 +2367,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "lsp.NewManager(cfg.LSP, workspace) and the adapter are wired per session (runtime_setup.go:331,349), registering hover/definition/references/symbols (factory.go:215-222); the manager routes by file extension (lsp/manager.go:215). No desktop/TUI setting edits lsp.servers. Unchanged by the feat/code-intel merge: symbol_lookup/find_references/find_callers are index- and SCIP-based (code-intel-agent-tools, scip-precise-navigation), not LSP, and coexist with these lsp_* tools.",
+      "claim_note": "lsp.NewManager(cfg.LSP, workspace) and the adapter are wired per session (cmd/overkill/runtime_setup.go:341, 359), registering hover/definition/references/symbols (internal/tools/factory.go:238-246); the manager routes by file extension (lsp/manager.go:215). No desktop/TUI setting edits lsp.servers. Unchanged by the feat/code-intel merge: symbol_lookup/find_references/find_callers are index- and SCIP-based (code-intel-agent-tools, scip-precise-navigation), not LSP, and coexist with these lsp_* tools.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/lsp.Manager.ClientForFile",
@@ -2194,7 +2384,7 @@
         {
           "node": "cfg:lsp.servers",
           "file": "internal/config/config.go",
-          "line": 595,
+          "line": 836,
           "note": "configured language servers"
         }
       ],
@@ -2208,6 +2398,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "claim_note: Unchanged by the feat/code-intel merge: symbol_lookup/find_references/find_callers are index- and SCIP-based (code-intel-agent-tools, scip-precise-navigation), not LSP, and coexist with these lsp_* tools."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "the merges moved the LSP tool registrations in factory.go. Rewrote the claim_note line refs by hand; seeds and ui_expected unchanged. line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/config/config.go:595 -> 836"
         }
       ]
     },
@@ -2226,7 +2421,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "send_message switches on telegram/discord/slack (tools/messaging/send.go:86-91) using [gateways] tokens, and is added to every session's extra tools (runtime_setup.go:358).",
+      "claim_note": "send_message switches on telegram/discord/slack (tools/messaging/send.go:86-91) using [gateways] tokens, and is added to every session's extra tools (runtime_setup.go:373).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/messaging.SendMessageTool.Execute",
@@ -2237,7 +2432,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
           "file": "cmd/overkill/runtime_setup.go",
-          "line": 358,
+          "line": 373,
           "note": "messaging.New(cfg.Gateways) added to session tools"
         }
       ],
@@ -2256,6 +2451,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: bindSession is the per-session runtime wiring (runtime_setup.go:358 holds messaging.New among others); send.go:84-93 switches telegram/discord/slack. The derived status comes from the config chain sendSlack -> gateways.slack.bot_token -> Config.credentialFields, not exposure; the real UI is the chat box (via_chat entry chains)"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): cmd/overkill/runtime_setup.go:358 -> 373; claim_note runtime_setup.go:358 -> 373"
         }
       ]
     },
@@ -2286,12 +2486,12 @@
       ],
       "implementation": "real",
       "claim_check": "partial",
-      "claim_note": "Desktop and TUI call agent.steer -> InjectSteer (api/handlers.go:1008-1033) and the queue is drained between tool iterations (react.go:249-265, stream.go:758). Gateway /steer goes through busyGuard (dispatch.go:1105, 1486-1497): with a real agent it is refused while the agent is busy, but under the desktop relay (`overkill gateway --relay`) RelayAgent/relaySession.IsBusy always return false (relay.go:140, 240) and relaySession.Steer posts /steer to the desktop (relay.go:213), which steers the running answer (gateways.cjs:289-294). Slash commands bypass the per-session busy queue (dispatch.go:293-296).",
+      "claim_note": "Desktop and TUI call agent.steer -> InjectSteer (api/handlers.go:1098-1123) and the queue is drained between tool iterations (react.go:253-269, stream.go:796). Gateway /steer goes through busyGuard (dispatch.go:1140, 1526-1537): with a real agent it is refused while the agent is busy, but under the desktop relay (`overkill gateway --relay`) RelayAgent/relaySession.IsBusy always return false (relay.go:140, 240) and relaySession.Steer posts /steer to the desktop (relay.go:213), which steers the running answer (gateways.cjs:326-331). Slash commands bypass the per-session busy queue (dispatch.go:320-323).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleAgentSteer",
           "file": "internal/api/handlers.go",
-          "line": 1008,
+          "line": 1098,
           "note": "RPC injects guidance"
         },
         {
@@ -2303,13 +2503,13 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.busyGuard",
           "file": "internal/gateway/dispatch.go",
-          "line": 1490,
+          "line": 1530,
           "note": "blocks gateway /steer while busy"
         },
         {
           "node": "js:desktop/src/renderer.js#steer",
           "file": "desktop/src/renderer.js",
-          "line": 669,
+          "line": 783,
           "note": "desktop steer box (only while running)"
         }
       ],
@@ -2328,6 +2528,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker claim_note: RelayAgent/relaySession.IsBusy return false (relay.go:140, 240), relaySession.Steer posts /steer (relay.go:213-214) and the desktop steers the running answer (gateways.cjs:290-294); slash commands bypass the busy queue (dispatch.go:292-295)"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:1008 -> 1098; internal/gateway/dispatch.go:1490 -> 1530; desktop/src/renderer.js:669 -> 783; claim_note api/handlers.go:1008-1033 -> 1098-1123; claim_note react.go:249-265 -> 253-269; claim_note stream.go:758 -> 796; claim_note dispatch.go:1105, 1486-1497 -> 1140, 1526-1537; claim_note gateways.cjs:289-294 -> 326-331; claim_note dispatch.go:293-296 -> 320-323"
         }
       ]
     },
@@ -2350,7 +2555,7 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "agent.fallback_models wraps the primary in NewFailoverProvider (config/provider_models.go:51-96) for desktop sessions (api/handlers.go:1275), `overkill run` and gateways (provider_fallbacks.go:14); recordFailure applies cooldowns per error class (providers/failover.go:103-121). Desktop writes the list as desktop/<model> (settings.cjs:186-187).",
+      "claim_note": "agent.fallback_models wraps the primary in NewFailoverProvider (config/provider_models.go:51-96) for desktop sessions (api/handlers.go:1366), `overkill run` and gateways (provider_fallbacks.go:14); recordFailure applies cooldowns per error class (providers/failover.go:103-121). Desktop writes the list as desktop/<model> (settings.cjs:213-214).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.Config.WithFallbacks",
@@ -2367,13 +2572,13 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
           "file": "internal/api/handlers.go",
-          "line": 1275,
+          "line": 1366,
           "note": "desktop sessions get fallbacks"
         },
         {
           "node": "js:desktop/src/settings.cjs#configTOML",
           "file": "desktop/src/settings.cjs",
-          "line": 187,
+          "line": 214,
           "note": "writes fallback_models"
         }
       ],
@@ -2387,6 +2592,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "slice sweep for host seeds: removed api.Server.createAgent (builds every session agent; the failover wrap is handlers.go:1275-1276), settings.cjs#configTOML (writes the whole desktop config.toml; fallback line at settings.cjs:185-187) and renderer.js#readBehaviour (reads every behaviour field, renderer.js:759-765). Config.WithFallbacks, cfg:agent.fallback_models and the providers.Failover* code stay; the config chain from cfg:agent.fallback_models to the settings form is found without them"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:1275 -> 1366; desktop/src/settings.cjs:187 -> 214; claim_note api/handlers.go:1275 -> 1366; claim_note settings.cjs:186-187 -> 213-214"
         }
       ]
     },
@@ -2439,7 +2649,7 @@
         {
           "node": "rpc:models.list",
           "file": "internal/api/server.go",
-          "line": 540,
+          "line": 578,
           "note": "feeds desktop chat-model and TUI ModelSwitcher"
         }
       ],
@@ -2448,6 +2658,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/server.go:540 -> 578"
         }
       ]
     },
@@ -2470,12 +2685,12 @@
       "ui_expected": [],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "Classifier and SmartRouter back `overkill route preview|family` (route_cmd.go:30,66). Delegated sub-agent tasks without an explicit model are routed per task: setupSubagentSystemForWorkspace wires manager.SetRouter(&routerAdapter{smartRouter}) (subagent_setup.go:37-74) and Manager.runChild calls RouteTask -> SmartRouter.Route on the task goal (subagent/manager.go:536-540, subagent_setup.go:109-120); built-in agent roles take CheapestModel (subagent_setup.go:46-48). Normal chat turns are never routed: Agent.SetModelRouter (agent.go:746) and routing.NewAgentAdapter (agent_adapter.go:20) have no caller, so the entry chain through ModelRouter.PickModel -> AgentAdapter.PickModel never runs.",
+      "claim_note": "Classifier and SmartRouter back `overkill route preview|family` (route_cmd.go:30,66). Delegated sub-agent tasks without an explicit model are routed per task: setupSubagentSystemForWorkspace wires manager.SetRouter(&routerAdapter{smartRouter}) (subagent_setup.go:37-74) and Manager.runChild calls RouteTask -> SmartRouter.Route on the task goal (subagent/manager.go:573-577, subagent_setup.go:115-126); built-in agent roles take CheapestModel (subagent_setup.go:46-48). Normal chat turns are never routed: Agent.SetModelRouter (agent.go:794) and routing.NewAgentAdapter (agent_adapter.go:20) have no caller, so the entry chain through ModelRouter.PickModel -> AgentAdapter.PickModel never runs.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetModelRouter",
           "file": "internal/agent/agent.go",
-          "line": 746,
+          "line": 794,
           "note": "per-turn router hook with no caller"
         },
         {
@@ -2501,6 +2716,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "added seeds cmd/overkill.routerAdapter and routerAdapter.RouteTask and corrected claim_note: SmartRouter.Route does pick a model per delegated sub-agent task (subagent_setup.go:74, 109-120; manager.go:536-540), not only CheapestModel. Kept AgentAdapter.PickModel/SetModelRouter as unwired feature code; the entry chain through ModelRouter.PickModel -dispatch-> AgentAdapter.PickModel is not real at runtime (no adapter is ever set), a chain-finder limit. partial/partial kept"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/agent/agent.go:746 -> 794; claim_note subagent/manager.go:536-540 -> 573-577; claim_note subagent_setup.go:109-120 -> 115-126; claim_note agent.go:746 -> 794"
         }
       ]
     },
@@ -2510,24 +2730,48 @@
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.RunVariants",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.runOneVariant",
         "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.computeVariantCost",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.VariantResult"
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.VariantResult",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleVariant",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ParseVariantArgs",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.FormatVariantReport"
       ],
-      "ui_expected": [],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "Agent.RunVariants (internal/agent/variants.go:55) runs a prompt on several models with cost, but nothing calls it and no /variant command exists in tui/src/commands or desktop/src/chat-tools.js, contrary to docs/src/commands.md:44.",
+      "ui_expected": [
+        "ui:desktop#composer",
+        "ui:tui#SlashInputDialog"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "/variant <models> -- <prompt> is handled by handleVariant (internal/agent/slash_inline.go:184-197): it parses the models, refuses more than commands.variant_max_models, and calls RunVariants (internal/agent/variants.go:55), which runs the prompt on each model with a per-model cost (variants.go:41). FormatVariantReport writes a summary table with cost, tokens and time, then one \"#### Variant N\" section per model (slash_inline.go:202). The desktop lays those sections out as columns (variantSections at desktop/src/chat-tools.js:101, renderVariants at desktop/src/renderer.js:464); /variant is in the desktop slash list (chat-tools.js:18). The TUI palette entry Compare Models opens a SlashInputDialog that sends /variant (tui/src/commands/builtin.ts:116-129). The reply is not saved to the chat history.",
       "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleVariant",
+          "file": "internal/agent/slash_inline.go",
+          "line": 184,
+          "note": "/variant entry: parse, cap, run, report"
+        },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.RunVariants",
           "file": "internal/agent/variants.go",
           "line": 55,
-          "note": "no caller"
+          "note": "runs the prompt on each model"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.computeVariantCost",
           "file": "internal/agent/variants.go",
           "line": 41,
           "note": "per-variant cost"
+        },
+        {
+          "node": "js:desktop/src/renderer.js#renderVariants",
+          "file": "desktop/src/renderer.js",
+          "line": 464,
+          "note": "one column per model in the desktop chat"
+        },
+        {
+          "node": "js:tui/src/commands/builtin.ts#allCommands[variant]",
+          "file": "tui/src/commands/builtin.ts",
+          "line": 116,
+          "note": "TUI palette Compare Models"
         }
       ],
       "history": [
@@ -2535,6 +2779,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/planning-commands: /variant now calls RunVariants. Added seeds handleVariant, ParseVariantArgs and FormatVariantReport; ui_expected is the desktop composer and the TUI SlashInputDialog; implementation real, claim matches"
         }
       ]
     },
@@ -2564,12 +2813,12 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "/plan sets safe (read-only) mode and enables the spec driver (slash_commands.go:127-142); /build switches to auto mode, loads an explicit or discovered Markdown plan and attaches it with self-evaluation (slash_commands.go:144-178), executed by beginLoadedPlan (autonomous_plan_runtime.go:64). Desktop Mode select offers Plan and Build (index.html:935, renderer.js:184-187).",
+      "claim_note": "/plan sets safe (read-only) mode and enables the spec driver (slash_commands.go:188-203); /build switches to auto mode, loads an explicit or discovered Markdown plan and attaches it with self-evaluation (slash_commands.go:205-239), executed by beginLoadedPlan (autonomous_plan_runtime.go:64). Desktop Mode select offers Plan and Build (index.html:953, renderer.js:202-205).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleSlashCommand",
           "file": "internal/agent/slash_commands.go",
-          "line": 127,
+          "line": 188,
           "note": "plan/build cases"
         },
         {
@@ -2587,7 +2836,7 @@
         {
           "node": "preload:overkill.chat.pickPlan",
           "file": "desktop/src/preload.cjs",
-          "line": 84,
+          "line": 90,
           "note": "Build mode file picker"
         }
       ],
@@ -2601,6 +2850,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/preload.cjs:82 -> 84"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/agent/slash_commands.go:127 -> 188; desktop/src/preload.cjs:84 -> 90 (line edited by the merge, matched by content); claim_note slash_commands.go:127-142 -> 188-203; claim_note slash_commands.go:144-178 -> 205-239; claim_note index.html:935 -> 953; claim_note renderer.js:184-187 -> 202-205"
         }
       ]
     },
@@ -2624,7 +2878,7 @@
       ],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "Secrets go to the OS vault via go-keyring NativeStore (credentials/store.go:19-23) from config.create (api/handlers.go:829-846) and `overkill setup` (setup.go:332). The device-code flow (auth.StartDeviceFlow/PollForToken, auth/auth.go:135-226) has no caller outside internal/auth, so there is no way to start an OAuth login; only a pre-stored token is read (providers/oauth.go:13). Neighbour, not this feature: the desktop Accounts dialog signs Claude Code and Codex accounts in through their own CLIs, including a device-code option (agent-hub.cjs:1101-1140, team.js:442-510, index.html:269); those accounts are external agents, and the flow never touches internal/auth or providers.ResolveOAuthAPIKey.",
+      "claim_note": "Secrets go to the OS vault via go-keyring NativeStore (credentials/store.go:19-23) from config.create (api/handlers.go:919-936) and `overkill setup` (cmd/overkill/setup.go:332). The device-code flow (auth.StartDeviceFlow/PollForToken, internal/auth/auth.go:135-224) has no caller outside internal/auth, so there is no way to start an OAuth login; only a pre-stored token is read (providers/oauth.go:13). Neighbour, not this feature: the desktop Accounts dialog signs Claude Code and Codex accounts in through their own CLIs, including a device-code option (desktop/src/agent-hub.cjs:1145-1209, desktop/src/team.js:450-520, desktop/src/index.html:269); those accounts are external agents, and the flow never touches internal/auth or providers.ResolveOAuthAPIKey.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/auth.StartDeviceFlow",
@@ -2641,7 +2895,7 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleConfigCreate",
           "file": "internal/api/handlers.go",
-          "line": 845,
+          "line": 935,
           "note": "onboarding save with credentials"
         },
         {
@@ -2666,6 +2920,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "removed host seeds rpc:config.create, api.Server.handleConfigCreate and tui use-onboarding.ts#useOnboarding: they are the onboarding config writer (handleConfigCreate also writes providers, TTS and gateways, handlers.go:754-846) and stay setup-wizards seeds; useOnboarding made the chain a trivial Wizard self-render. The vault half of the claim is still chained from SaveWithCredentials (handlers.go:843) back through config.create to the onboarding wizard"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "the merges moved the AgentHub login and the team.js sign-in handlers. Rewrote the claim_note line refs by hand; the device-code flow in internal/auth still has no caller; seeds and ui_expected unchanged. line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:845 -> 935"
         }
       ]
     },
@@ -2687,13 +2946,13 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "shell scans the raw command with security.CommandScanner (tools/shell.go:231-245), captures at most 1 MiB (shell.go:291) and runs through processrunner.Run, which kills the process group on Unix (process_unix.go:21-27) or a kill-on-close Job Object on Windows (process_windows.go:17-66); pty_shell runs in a pseudo-terminal (pty_shell.go:85).",
+      "claim_note": "shell runs the bash validator chain when security.bash_validators is on (refusing only injection syntax and leaving dangerous commands to the approval flow), then scans the raw command with security.CommandScanner (internal/tools/shell.go:255-282), captures at most 1 MiB (shell.go:341) and runs through processrunner.Run, which kills the process group on Unix (internal/processrunner/process_unix.go:17-30) or uses a kill-on-close Job Object on Windows (internal/processrunner/process_windows.go:19). pty_shell runs in a pseudo-terminal with the same validator chain (internal/tools/pty_shell.go:95-111, 182). When security.sandbox is on, both run inside the Docker sandbox (WithSandbox and WithPTYSandbox, internal/tools/factory.go:175, 185); that wall is the separate execution-sandbox feature.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ShellTool.Execute",
           "file": "internal/tools/shell.go",
-          "line": 215,
-          "note": "scanner + bounded capture"
+          "line": 242,
+          "note": "bash validators, scanner and bounded capture"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/processrunner.Run",
@@ -2704,8 +2963,8 @@
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PTYShellTool.Execute",
           "file": "internal/tools/pty_shell.go",
-          "line": 85,
-          "note": "interactive PTY"
+          "line": 95,
+          "note": "interactive PTY, same validator chain"
         }
       ],
       "history": [
@@ -2723,6 +2982,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "removed seeds security.NewCommandScanner and CommandScanner.Scan: they are the command-scanner feature (part-3) with 12 callers (api/handlers.go:1389, run.go:242, every standalone gateway command, tools/shell.go:102, pty_shell.go:53); the createAgent caller gave a false derived chain to the chat composer. ShellTool.scanner and ShellTool.Execute (shell.go:231-245) still reach the scanner. The shell tools are agent tools, so via_chat is the honest status"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/plugins-deadcode added the bash validator chain to shell and pty_shell and fix/safety-walls added the Docker sandbox option. Rewrote claim_note and evidence lines against the merged tree; seeds and ui_expected unchanged (the sandbox has its own feature, execution-sandbox)"
         }
       ]
     },
@@ -2740,30 +3004,30 @@
       "ui_expected": [],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "Works in `overkill run` (run.go:610 input.Classify -> runShellCommand) and gateways (dispatch.go:287 -> handleShellShortcut, sh -c with no command scanner). The desktop API installs a classifier (api/handlers.go:1521) but Agent.ClassifyInput is never called. The TUI test at tui/src/hooks/use-chat.ts:200 escapes its backslashes, so it reads \"start, a literal backslash, end of input, then more characters\" and can never match; \"$ ls\" is sent to the agent.",
+      "claim_note": "Works in `overkill run` (run.go:627 input.Classify -> runShellCommand) and gateways (dispatch.go:314 -> handleShellShortcut, sh -c with no command scanner). The desktop API installs a classifier (api/handlers.go:1643) but Agent.ClassifyInput is never called. The TUI test at tui/src/hooks/use-chat.ts:234 escapes its backslashes, so it reads \"start, a literal backslash, end of input, then more characters\" and can never match; \"$ ls\" is sent to the agent.",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
           "file": "cmd/overkill/run.go",
-          "line": 610,
+          "line": 627,
           "note": "interactive run routes KindShell to runShellCommand"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.handleShellShortcut",
           "file": "internal/gateway/dispatch.go",
-          "line": 849,
+          "line": 884,
           "note": "gateway $ shortcut runs sh -c"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.ClassifyInput",
           "file": "internal/agent/agent.go",
-          "line": 764,
+          "line": 812,
           "note": "no caller; desktop path inert"
         },
         {
           "node": "js:tui/src/hooks/use-chat.ts#useChat",
           "file": "tui/src/hooks/use-chat.ts",
-          "line": 200,
+          "line": 234,
           "note": "regex with doubled backslashes never matches"
         }
       ],
@@ -2782,6 +3046,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "resolved checker dispute: removed host seeds cmd/overkill.runAgent and cli:overkill run (the whole `overkill run` REPL, run.go:76-; the shortcut is 4 lines at run.go:610-614; both stay cli-repl seeds) and tui use-chat.ts#useChat (the whole TUI chat hook; the shortcut block at use-chat.ts:198-230 sits behind a regex that can never match, so it gave a false TUI chain). input.Classify, runShellCommand, the gateway reShellShortcut/handleShellShortcut (dispatch.go:283-289) and the unused Agent.SetInputClassifier/ClassifyInput stay. No desktop/TUI UI offers the shortcut"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): cmd/overkill/run.go:610 -> 627; internal/gateway/dispatch.go:849 -> 884; internal/agent/agent.go:764 -> 812; tui/src/hooks/use-chat.ts:200 -> 234; claim_note run.go:610 -> 627; claim_note dispatch.go:287 -> 314; claim_note api/handlers.go:1521 -> 1643; claim_note tui/src/hooks/use-chat.ts:200 -> 234"
         }
       ]
     },
@@ -2802,24 +3071,24 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "appendMarkerWithID always appends `; { __ovrk_e=$?; printf '<marker>:exit=%d:cwd=%s' ... }` (tools/shell.go:128-142); the last marker is parsed into ExitCode and Cwd and stripped from stdout (shell.go:301-321). The marker literal is __OVERKILL_DONE__ (shell.go:29).",
+      "claim_note": "appendMarkerWithID always appends `; { __ovrk_e=$?; printf '<marker>:exit=%d:cwd=%s' ... }` (tools/shell.go:155-169); the last marker is parsed into ExitCode and Cwd and stripped from stdout (shell.go:355-378). The marker literal is __OVERKILL_DONE__ (shell.go:31).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.appendMarkerWithID",
           "file": "internal/tools/shell.go",
-          "line": 128,
+          "line": 155,
           "note": "wraps every command"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.stripMarkerWithPattern",
           "file": "internal/tools/shell.go",
-          "line": 160,
+          "line": 187,
           "note": "parses exit and cwd"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ShellOutput.Cwd",
           "file": "internal/tools/shell.go",
-          "line": 92,
+          "line": 119,
           "note": "reported cwd"
         }
       ],
@@ -2828,6 +3097,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/tools/shell.go:128 -> 155; internal/tools/shell.go:160 -> 187; internal/tools/shell.go:92 -> 119; claim_note tools/shell.go:128-142 -> 155-169; claim_note shell.go:301-321 -> 355-378; claim_note shell.go:29 -> 31"
         }
       ]
     },
@@ -2856,18 +3130,18 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "thinking.set_level validates off|minimal|low|medium|high|x-high, saves config and applies to every agent (api/handlers.go:1673-1702); Anthropic gets a budget_tokens thinking block (anthropic.go:200-210) and OpenAI-style models get reasoning_effort (openai.go:258-265).",
+      "claim_note": "thinking.set_level validates off|minimal|low|medium|high|x-high, saves config and applies to every agent (api/handlers.go:1796-1825); Anthropic gets a budget_tokens thinking block (anthropic.go:200-213) and OpenAI-style models get reasoning_effort (openai.go:258-265).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleThinkingSetLevel",
           "file": "internal/api/handlers.go",
-          "line": 1673,
+          "line": 1796,
           "note": "persist + apply"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/providers.thinkingBudgetTokens",
           "file": "internal/providers/anthropic.go",
-          "line": 472,
+          "line": 475,
           "note": "Anthropic budget"
         },
         {
@@ -2879,7 +3153,7 @@
         {
           "node": "cfg:thinking.level",
           "file": "internal/config/config.go",
-          "line": 135,
+          "line": 157,
           "note": "written by desktop settings.cjs and TUI ConfigTab"
         }
       ],
@@ -2888,6 +3162,11 @@
           "round": "map",
           "by": "mapper-1",
           "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:1673 -> 1796; internal/providers/anthropic.go:472 -> 475; internal/config/config.go:135 -> 157; claim_note api/handlers.go:1673-1702 -> 1796-1825; claim_note anthropic.go:200-210 -> 200-213"
         }
       ]
     },
@@ -2907,24 +3186,24 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "Both tools default to estimateTimeout capped at 900 s (shell.go:247-255, pty_shell.go:128-133). On timeout shell keeps the captured stdout and sets TimedOut (shell.go:299-329); pty_shell returns res.out with TimedOut=true (pty_shell.go:217-220). A context cancel in pty_shell returns empty output (pty_shell.go:213-216).",
+      "claim_note": "Both tools default to estimateTimeout capped at 900 s (shell.go:281-289, pty_shell.go:136-141). On timeout shell keeps the captured stdout and sets TimedOut (shell.go:353-386); pty_shell returns res.out with TimedOut=true (pty_shell.go:236-239). A context cancel in pty_shell returns empty output (pty_shell.go:232-235).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.estimateTimeout",
           "file": "internal/tools/shell.go",
-          "line": 368,
+          "line": 425,
           "note": "default per-command timeout"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ShellTool.Execute",
           "file": "internal/tools/shell.go",
-          "line": 324,
+          "line": 381,
           "note": "partial output kept on DeadlineExceeded"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PTYShellTool.Execute",
           "file": "internal/tools/pty_shell.go",
-          "line": 219,
+          "line": 238,
           "note": "partial output on timer"
         }
       ],
@@ -2943,6 +3222,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with checker: Snapshot is shared with processrunner callers; shell keeps captured stdout and sets TimedOut on DeadlineExceeded (shell.go:323-329), pty_shell returns res.out with TimedOut (pty_shell.go:217-220), both capped at 900 s (shell.go:100, pty_shell.go:51). via_chat is right"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/tools/shell.go:368 -> 425; internal/tools/shell.go:324 -> 381; internal/tools/pty_shell.go:219 -> 238; claim_note shell.go:247-255 -> 281-289; claim_note pty_shell.go:128-133 -> 136-141; claim_note shell.go:299-329 -> 353-386; claim_note pty_shell.go:217-220 -> 236-239; claim_note pty_shell.go:213-216 -> 232-235"
         }
       ]
     },
@@ -2967,30 +3251,30 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "agent.abort cancels only that session's operation and pauses its queued continuations without latching future turns (api/handlers.go:138-170); the desktop Stop button and TUI Ctrl+C (chat-view.tsx:56, use-chat.ts:563-569) call it, gateways use /stop -> InterruptSession/Interrupt (dispatch.go:1046-1071).",
+      "claim_note": "agent.abort cancels only that session's operation and pauses its queued continuations without latching future turns (api/handlers.go:139-171); the desktop Stop button and TUI Ctrl+C (chat-view.tsx:61, use-chat.ts:665-671) call it, gateways use /stop -> InterruptSession/Interrupt (dispatch.go:1081-1106).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleAgentAbort",
           "file": "internal/api/handlers.go",
-          "line": 138,
+          "line": 139,
           "note": "per-session cancel"
         },
         {
           "node": "js:desktop/src/main.cjs#ipc:desktop:stop",
           "file": "desktop/src/main.cjs",
-          "line": 863,
+          "line": 852,
           "note": "desktop Stop response"
         },
         {
           "node": "js:tui/src/hooks/use-chat.ts#useChat",
           "file": "tui/src/hooks/use-chat.ts",
-          "line": 566,
+          "line": 668,
           "note": "cancelMessage calls agent.abort (closure has no own node)"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.Interrupt",
           "file": "internal/agent/agent.go",
-          "line": 838,
+          "line": 886,
           "note": "cancels the in-flight stream"
         }
       ],
@@ -3004,42 +3288,66 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/main.cjs:859 -> 863"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "line numbers remapped for the merge shifts (base 21b7947 to the merged tree): internal/api/handlers.go:138 -> 139; desktop/src/main.cjs:863 -> 852; tui/src/hooks/use-chat.ts:566 -> 668; internal/agent/agent.go:838 -> 886; claim_note api/handlers.go:138-170 -> 139-171; claim_note chat-view.tsx:56 -> 61; claim_note use-chat.ts:563-569 -> 665-671; claim_note dispatch.go:1046-1071 -> 1081-1106"
         }
       ]
     },
     {
       "id": "unified-diff-command",
       "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleDiff",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.FormatDiffReport",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitDiff",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitTool.diff",
+        "js:desktop/src/diff-view.js#sideBySide",
         "js:desktop/src/git-panel.cjs#GitPanel.diff",
         "preload:overkill.git.diff",
-        "ipc:desktop:git:diff",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitTool.diff"
+        "ipc:desktop:git:diff"
       ],
       "ui_expected": [
+        "ui:desktop#composer",
+        "ui:tui#SlashInputDialog",
+        "ui:desktop#dyn:markdown.js:codeBlock/toggle",
         "ui:desktop#team-git-diff",
         "ui:desktop#team-git-files"
       ],
-      "implementation": "partial",
-      "claim_check": "contradicts",
-      "claim_note": "No /diff command exists in tui/src/commands, desktop/src/chat-tools.js, the agent slash handler or `overkill run`, and nothing renders side-by-side. The nearest code is the desktop Git panel per-file unified diff (git-panel.cjs:54-66, team.js:2963) and the agent git tool diff action (tools/git.go:122).",
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "/diff [path] is handled by handleDiff (internal/agent/slash_inline.go:282-308), which calls tools.GitDiff (internal/tools/git_diff.go:86) for the working tree against HEAD, untracked files included, capped by commands.diff_max_bytes. The reply is a ```diff block. In the desktop chat, markdown.js colours it and adds a Side by side toggle (desktop/src/markdown.js:147-158) that uses diff-view.js sideBySide (desktop/src/diff-view.js:19); the graph has no edge for that call because markdown.js reaches it through window.overkillDiffView. The TUI palette entry Show Diff opens a SlashInputDialog that sends /diff with an optional path (tui/src/commands/builtin.ts:130-144). The desktop Git panel also shows a per-file unified diff (desktop/src/git-panel.cjs:54).",
       "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleDiff",
+          "file": "internal/agent/slash_inline.go",
+          "line": 282,
+          "note": "/diff entry: optional paths, GitDiff, FormatDiffReport"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitDiff",
+          "file": "internal/tools/git_diff.go",
+          "line": 86,
+          "note": "runs git without a shell; untracked files and a size cap"
+        },
+        {
+          "node": "ui:desktop#dyn:markdown.js:codeBlock/toggle",
+          "file": "desktop/src/markdown.js",
+          "line": 154,
+          "note": "Side by side / Unified toggle on diff blocks"
+        },
         {
           "node": "js:desktop/src/git-panel.cjs#GitPanel.diff",
           "file": "desktop/src/git-panel.cjs",
           "line": 54,
-          "note": "git diff HEAD -- <file>"
-        },
-        {
-          "node": "ui:desktop#team-git-diff",
-          "file": "desktop/src/index.html",
-          "line": 639,
-          "note": "diff box filled at team.js:2963"
+          "note": "Git panel: git diff HEAD -- <file>"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GitTool.diff",
           "file": "internal/tools/git.go",
-          "line": 122,
-          "note": "agent-side diff"
+          "line": 123,
+          "note": "agent git tool diff action, now with base and paths"
         }
       ],
       "history": [
@@ -3052,6 +3360,11 @@
           "round": "map-merged",
           "by": "mapper-merged",
           "change": "line numbers remapped for the merge line shifts: evidence desktop/src/index.html:636 -> 639"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "wired by fix/planning-commands: /diff [path] now exists (handleDiff -> tools.GitDiff) with a desktop Side by side toggle. Seeds now start at handleDiff and GitDiff (the Git panel seeds stay); ui_expected adds the desktop composer, the TUI SlashInputDialog and the diff toggle; implementation real, claim matches"
         }
       ]
     },
@@ -3109,18 +3422,18 @@
       ],
       "implementation": "real",
       "claim_check": "matches",
-      "claim_note": "fs handles read/write/edit/glob/mkdir/stat (tools/fs.go:56-67), patch applies a strict unified diff to one file (patch.go:1-24, 62), grep compiles a regexp over the workspace (grep.go:57); all registered in NewDefaultRegistry (factory.go:158-164).",
+      "claim_note": "fs handles read/write/edit/glob/mkdir/stat (internal/tools/fs.go:67-80), patch applies a strict unified diff to one file (patch.go:1-24, 63), grep compiles a regexp over the workspace (grep.go:57); all are registered in NewDefaultRegistry (internal/tools/factory.go:180-184). Since fix/orchestration-exclusives, fs and patch report reads and writes to an access observer, which defaults to ParentFileRecorder when a sub-agent manager exists (factory.go:176-180), so the file-state-tracker sees the parent agent's file access.",
       "evidence": [
         {
-          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FSTool.Execute",
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FSTool.dispatch",
           "file": "internal/tools/fs.go",
-          "line": 49,
+          "line": 67,
           "note": "six fs actions"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PatchTool.Execute",
           "file": "internal/tools/patch.go",
-          "line": 62,
+          "line": 63,
           "note": "unified diff apply"
         },
         {
@@ -3140,6 +3453,11 @@
           "round": "recheck",
           "by": "reviewer-3",
           "change": "no change; agreed with mapper: fs actions read/write/edit/glob/mkdir/stat (fs.go:56-66), registered in NewDefaultRegistry (factory.go:158-163)"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/orchestration-exclusives added an access observer to fs and patch. Rewrote the claim_note line refs by hand, added a sentence on the observer, and pointed the fs evidence at FSTool.dispatch; seeds and ui_expected unchanged"
         }
       ]
     }
