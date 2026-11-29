@@ -105,6 +105,8 @@ func TestAPISessionFactoryVerifierReachesExecutingAgent(t *testing.T) {
 	}))
 	defer provider.Close()
 	cfg := config.Default()
+	// The background model title would also reach this fixture provider.
+	cfg.Session.AutoTitle = false
 	cfg.Agent.DefaultProvider = "fixture"
 	cfg.Agent.DefaultModel = "gpt-4o-mini"
 	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", APIKey: "test-only", BaseURL: provider.URL}}
