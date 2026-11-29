@@ -12,14 +12,14 @@ Go ids drop the module path: `go:~/internal/api.X` is `go:github.com/Sahaj-Tech-
 | flagged ?? (no chain to any UI) | 18 |
 | flagged ??claimed (UI claimed, no chain) | 0 |
 | website exclusives | 32 |
-| graph nodes | 29953 |
-| graph edges | 124959 |
+| graph nodes | 29976 |
+| graph edges | 125010 |
 | hubs (not expanded by chain search) | 405 |
 | generic UI nodes (in the entry walks of more than 24 features) | 74 |
-| go/js symbols | 25152 |
-| symbols owned by a feature | 12274 |
+| go/js symbols | 25170 |
+| symbols owned by a feature | 12282 |
 | symbols shared (>25% of features) | 8825 |
-| orphan symbols | 4053 |
+| orphan symbols | 4063 |
 | packages/files with orphans | 381 |
 | mapping input errors | 0 |
 | mapping input warnings | 0 |
@@ -144,7 +144,7 @@ Partial implementations: 23 (listed in the viewer with the implementation filter
 | RPC methods called only from Go (no frontend caller) | 32 |
 | Config keys a frontend writes that no Go field reads | 6 |
 | Frontend config writes whose key is runtime data (not joinable) | 6 |
-| Go config keys no frontend writes (TOML only) | 253 |
+| Go config keys no frontend writes (TOML only) | 256 |
 | Events emitted but never listened to | 60 |
 | Events listened to but never emitted (many are Node/Electron/DOM events) | 101 |
 | Preload APIs no renderer code calls | 11 |
@@ -388,21 +388,21 @@ Groups counted above but not listed here are listed in the viewer (Bridges tab).
 | `desktop/src/team.js` | 213 | 920 | 23% |
 | `internal/providers` | 171 | 710 | 24% |
 | `internal/agent` | 138 | 1831 | 8% |
-| `internal/config` | 135 | 1027 | 13% |
+| `internal/config` | 135 | 1033 | 13% |
 | `internal/personality` | 133 | 439 | 30% |
 | `internal/journal` | 130 | 272 | 48% |
-| `cmd/overkill` | 83 | 1285 | 6% |
+| `cmd/overkill` | 83 | 1286 | 6% |
 | `internal/subagent` | 79 | 608 | 13% |
 | `desktop/src/main.cjs` | 73 | 358 | 20% |
 | `desktop/src/renderer.js` | 71 | 206 | 34% |
 | `internal/web/static/app.js` | 69 | 69 | 100% |
 | `internal/diagnostic` | 68 | 90 | 76% |
 | `desktop/src/agent-hub.cjs` | 65 | 336 | 19% |
+| `ide/vscode/extension.js` | 60 | 60 | 100% |
 | `internal/flows` | 60 | 60 | 100% |
 | `internal/gateway` | 57 | 343 | 17% |
 | `desktop/src/remote-runs.cjs` | 52 | 107 | 49% |
 | `internal/doctor` | 52 | 115 | 45% |
-| `ide/vscode/extension.js` | 49 | 49 | 100% |
 | `internal/compaction` | 47 | 138 | 34% |
 | `desktop/src/remote-page/app.js` | 42 | 42 | 100% |
 | `internal/learning` | 42 | 229 | 18% |
