@@ -19,7 +19,8 @@
         "tool:arch_read",
         "tool:glossary_read",
         "tool:glossary_add_term",
-        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls"
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.architectureWall"
       ],
       "ui_expected": [
         "ui:desktop#exclusives-list",
@@ -27,19 +28,19 @@
       ],
       "implementation": "partial",
       "claim_check": "partial",
-      "claim_note": "The only construction is walls.NewArchitectureWall(walls.ArchitectureConfig{}) (cmd/overkill/runtime_setup.go:100), so Enabled is false and Check returns \"Architecture wall disabled\" without scanning (internal/walls/architecture.go:125-135); LoadRules, EnsureArch, EnsureGlossary and loadArchSnippet have no callers. arch_read/glossary_read/glossary_add_term are registered per session (factory.go:364-368, runtime_setup.go:306), so the glossary writer works but no OVERKILL_ARCH.md writer runs. The desktop Exclusives row \"Test-quality walls\" reports whether the session has the architecture wall tool (internal/api/exclusives.go:335-336).",
+      "claim_note": "newRuntimeServices builds the wall from [architecture_wall] through architectureWall (cmd/overkill/runtime_setup.go:100, cmd/overkill/architecture_wall.go:14-28): enabled by default, strict_mode reports violations at block severity, and rules_file adds pipe-separated rules (relative to the Overkill home) through LoadRules. Check scans the files the agent passes to wall_architecture against the four built-in rules plus those (internal/walls/architecture.go:125-186). EnsureArch, EnsureGlossary and loadArchSnippet still have no callers, so no OVERKILL_ARCH.md is generated; arch_read/glossary_read/glossary_add_term are registered per session, so the glossary writer works. The desktop Exclusives row \"Test-quality walls\" lists the architecture wall tool when it is registered and enabled, and as missing when architecture_wall.enabled is false (internal/api/exclusives.go).",
       "evidence": [
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
           "file": "cmd/overkill/runtime_setup.go",
           "line": 100,
-          "note": "ArchitectureWall built with a zero config (Enabled=false) for every session"
+          "note": "ArchitectureWall built from cfg.ArchWall by architectureWall (enabled by default)"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.ArchitectureWall.Check",
           "file": "internal/walls/architecture.go",
           "line": 130,
-          "note": "disabled wall short-circuits to Passed=true 'Architecture wall disabled'"
+          "note": "with architecture_wall.enabled = false Check short-circuits to Passed=true 'Architecture wall disabled'"
         },
         {
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.builtinArchRules",
@@ -69,7 +70,13 @@
           "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls",
           "file": "internal/api/exclusives.go",
           "line": 335,
-          "note": "exclusives row reports the architecture wall tool as live (it is registered, though disabled)"
+          "note": "exclusives row lists the architecture wall tool as live when enabled, as missing when architecture_wall.enabled is false"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.architectureWall",
+          "file": "cmd/overkill/architecture_wall.go",
+          "line": 14,
+          "note": "reads enabled, strict_mode and rules_file from [architecture_wall]"
         }
       ],
       "history": [
@@ -97,6 +104,11 @@
           "round": "post-merge",
           "by": "mapper-post-merge",
           "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        },
+        {
+          "round": "post-merge",
+          "by": "architecture-wall-fix",
+          "change": "the wall is now built from [architecture_wall] (enabled by default, strict_mode, rules_file) instead of a zero config; claim_note, evidence and seeds updated. Still partial: no OVERKILL_ARCH.md generator runs."
         }
       ]
     },

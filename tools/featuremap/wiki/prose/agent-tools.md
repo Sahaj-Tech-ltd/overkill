@@ -62,7 +62,7 @@ In [[cli:overkill run]], [[tool:ask_user]] is the CLI's own [[go:cmd/overkill.cl
 
 ## Known gaps
 
-- **The architecture wall is off.** The runtime constructs it with an empty config, so [[tool:wall_architecture]] reports the wall as disabled ([[file:cmd/overkill/runtime_setup.go#L100]]). This is why [[feature:architecture-wall]] is claim-partial.
+- **The architecture wall is on by default.** The runtime builds it from [[cfg:architecture_wall.enabled]] and its sibling keys through [[go:cmd/overkill.architectureWall]] ([[file:cmd/overkill/runtime_setup.go#L100]]), so [[tool:wall_architecture]] checks the files it is given against the built-in rules plus any from the rules file. [[feature:architecture-wall]] stays claim-partial because no OVERKILL_ARCH.md generator runs.
 - **The regression bank forgets.** It is built on an in-memory store ([[file:cmd/overkill/runtime_setup.go#L101]]), so [[tool:regression_record]] entries are lost when the process exits.
 - **Two test tools are never registered.** [[tool:test_generate]] and [[tool:test_validate]] exist ([[go:internal/tools.NewSpiderTestTool]], [[go:internal/tools.NewSpiderValidateTool]]), but the factory notes they were removed, so they are dead code.
 - **The shell needs sh on Windows.** Outside the sandbox, the shell tool always runs sh, including on Windows, where it depends on a POSIX shell being on PATH.

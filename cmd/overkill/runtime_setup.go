@@ -97,7 +97,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 		LearningsQuerier:   plan.NewLearningsStore(filepath.Join(home, "learnings")),
 		FailHypoQuerier:    journal.NewFailedHypothesisStore(filepath.Join(home, "failed_hypotheses")),
 		MultimodalRegistry: multimodal.DefaultRegistry(nil),
-		ArchitectureWall:   walls.NewArchitectureWall(walls.ArchitectureConfig{}),
+		ArchitectureWall:   architectureWall(cfg.ArchWall, home),
 		RegressionBank:     walls.NewRegressionBank(walls.NewMemRegressionStore(), nil),
 		IntrospectDir:      filepath.Join(home, "introspection"), SkillExtractDir: filepath.Join(home, "skills"),
 		BrowserPolicy: tools.BrowserHostPolicy{Allowed: cfg.Browser.AllowedHosts, Blocked: cfg.Browser.BlockedHosts},

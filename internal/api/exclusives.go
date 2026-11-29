@@ -333,7 +333,11 @@ func checkTestWalls(s *Server, e *Exclusive) {
 		live = append(live, "regression bank tools (regression_record/list/verify)")
 	}
 	if arch, _ := s.sessionToolPresence("wall_architecture"); arch {
-		live = append(live, "architecture wall tool")
+		if s.cfg != nil && !s.cfg.ArchWall.IsEnabled() {
+			missing = append(missing, "architecture wall (architecture_wall.enabled is false, so wall_architecture answers \"Architecture wall disabled\")")
+		} else {
+			live = append(live, "architecture wall tool (built-in rules plus architecture_wall.rules_file)")
+		}
 	}
 	if s.mcpManager != nil {
 		live = append(live, "MCP shield on configured MCP servers")

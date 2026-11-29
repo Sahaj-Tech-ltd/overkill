@@ -80,41 +80,42 @@ type Config struct {
 	// sourcePath is immutable loaded-profile identity, never serialized.
 	sourcePath     string
 	secretBindings map[string]secretBinding
-	AutoMemory     AutoMemoryConfig    `toml:"auto_memory"`
-	Version        int                 `toml:"version"`
-	Agent          AgentConfig         `toml:"agent"`
-	Thinking       ThinkingConfig      `toml:"thinking"`
-	Providers      []ProviderConfig    `toml:"providers"`
-	TTS            TTSConfig           `toml:"tts"`
-	Personality    PersonalityConfig   `toml:"personality"`
-	Security       SecurityConfig      `toml:"security"`
-	Session        SessionConfig       `toml:"session"`
-	Cost           CostConfig          `toml:"cost"`
-	Compaction     CompactionConfig    `toml:"compaction"`
-	MCP            MCPConfig           `toml:"mcp"`
-	LSP            LSPConfig           `toml:"lsp"`
-	Skills         SkillsConfig        `toml:"skills"`
-	UI             UIConfig            `toml:"ui"`
-	Sync           SyncConfig          `toml:"sync"`
-	Share          ShareConfig         `toml:"share"`
-	ACP            ACPConfig           `toml:"acp"`
-	Plugins        PluginsConfig       `toml:"plugins"`
-	Slack          SlackConfig         `toml:"slack"`
-	Gateways       GatewayConfig       `toml:"gateways"`
-	Cron           CronConfig          `toml:"cron"`
-	Vision         VisionConfig        `toml:"vision"`
-	Browser        BrowserConfig       `toml:"browser"`
-	Rewriter       RewriterConfig      `toml:"rewriter"`
-	Ouroboros      OuroborosConfig     `toml:"ouroboros"`
-	TestQuality    TestQualityConfig   `toml:"test_quality"`
-	RedTeam        RedTeamConfig       `toml:"red_team"`
-	ImageGen       ImageGenConfig      `toml:"image_gen"`
-	MediaGen       MediaGenConfig      `toml:"media_gen"`
-	Delegate       DelegateConfig      `toml:"delegate"`
-	Drift          DriftConfig         `toml:"drift"`
-	Commands       CommandsConfig      `toml:"commands"`
-	DeployHours    DeployHoursConfig   `toml:"deploy_hours"`
-	LoopDetection  LoopDetectionConfig `toml:"loop_detection"`
+	AutoMemory     AutoMemoryConfig       `toml:"auto_memory"`
+	Version        int                    `toml:"version"`
+	Agent          AgentConfig            `toml:"agent"`
+	Thinking       ThinkingConfig         `toml:"thinking"`
+	Providers      []ProviderConfig       `toml:"providers"`
+	TTS            TTSConfig              `toml:"tts"`
+	Personality    PersonalityConfig      `toml:"personality"`
+	Security       SecurityConfig         `toml:"security"`
+	Session        SessionConfig          `toml:"session"`
+	Cost           CostConfig             `toml:"cost"`
+	Compaction     CompactionConfig       `toml:"compaction"`
+	MCP            MCPConfig              `toml:"mcp"`
+	LSP            LSPConfig              `toml:"lsp"`
+	Skills         SkillsConfig           `toml:"skills"`
+	UI             UIConfig               `toml:"ui"`
+	Sync           SyncConfig             `toml:"sync"`
+	Share          ShareConfig            `toml:"share"`
+	ACP            ACPConfig              `toml:"acp"`
+	Plugins        PluginsConfig          `toml:"plugins"`
+	Slack          SlackConfig            `toml:"slack"`
+	Gateways       GatewayConfig          `toml:"gateways"`
+	Cron           CronConfig             `toml:"cron"`
+	Vision         VisionConfig           `toml:"vision"`
+	Browser        BrowserConfig          `toml:"browser"`
+	Rewriter       RewriterConfig         `toml:"rewriter"`
+	Ouroboros      OuroborosConfig        `toml:"ouroboros"`
+	TestQuality    TestQualityConfig      `toml:"test_quality"`
+	ArchWall       ArchitectureWallConfig `toml:"architecture_wall"`
+	RedTeam        RedTeamConfig          `toml:"red_team"`
+	ImageGen       ImageGenConfig         `toml:"image_gen"`
+	MediaGen       MediaGenConfig         `toml:"media_gen"`
+	Delegate       DelegateConfig         `toml:"delegate"`
+	Drift          DriftConfig            `toml:"drift"`
+	Commands       CommandsConfig         `toml:"commands"`
+	DeployHours    DeployHoursConfig      `toml:"deploy_hours"`
+	LoopDetection  LoopDetectionConfig    `toml:"loop_detection"`
 
 	// Context engines (docs/context-engines.md).
 	Reflexion      ReflexionConfig      `toml:"reflexion"`
@@ -217,6 +218,24 @@ type TestQualityConfig struct {
 
 // IsEnabled reports test_quality.enabled (default true).
 func (c TestQualityConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
+
+// ArchitectureWallConfig is [architecture_wall]: the rule-based wall behind
+// the wall_architecture agent tool. It is advisory: the agent calls the tool
+// on files it changed and gets the rule violations back.
+type ArchitectureWallConfig struct {
+	// Enabled turns the wall on (default true; set false and the tool
+	// answers "Architecture wall disabled").
+	Enabled *bool `toml:"enabled,omitempty"`
+	// StrictMode reports violations at block severity instead of warning.
+	StrictMode bool `toml:"strict_mode,omitempty"`
+	// RulesFile adds rules to the built-in ones, one per line as
+	// "id | description | regex | info|warning|block" ("#" starts a
+	// comment). A relative path resolves against the Overkill home.
+	RulesFile string `toml:"rules_file,omitempty"`
+}
+
+// IsEnabled reports architecture_wall.enabled (default true).
+func (c ArchitectureWallConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // RedTeamConfig governs the red-team adversarial test generator
 // (master plan §6.5, Wall 1 extension). Unlike Ouroboros (which
