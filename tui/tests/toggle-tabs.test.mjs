@@ -38,7 +38,8 @@ test('Features tab lists flags and toggles one through features.set', async () =
   const { app, stdin, out } = mount(FeaturesTab, backend);
   try {
     await waitFor(() => out.text.includes('Predict the next action'));
-    stdin.write(' '); await pause(80);
+    stdin.write(' ');
+    await waitFor(() => calls.some((c) => c.method === 'features.set'));
     const set = calls.find((c) => c.method === 'features.set');
     assert.deepEqual(set.params, { name: 'speculation', enabled: true });
     await waitFor(() => out.text.includes('saved to features.toml'));
@@ -59,7 +60,8 @@ test('Extensions tab toggles by kind and id and explains fixed rows', async () =
   const { app, stdin, out } = mount(ExtensionsTab, backend);
   try {
     await waitFor(() => out.text.includes('mcp/fs'));
-    stdin.write(' '); await pause(80);
+    stdin.write(' ');
+    await waitFor(() => calls.some((c) => c.method === 'extensions.toggle'));
     assert.deepEqual(calls.find((c) => c.method === 'extensions.toggle').params, { kind: 'mcp', id: 'fs', enabled: false });
     stdin.write('\u001b[B'); await pause(40);
     stdin.write(' '); await pause(80);

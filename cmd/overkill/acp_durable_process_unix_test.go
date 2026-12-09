@@ -47,7 +47,11 @@ func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testi
 		peers[i] = item
 	}
 	binary := filepath.Join(t.TempDir(), "overkill")
-	build := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
+	// A cold build on a loaded -race runner outlives the scenario budget, so
+	// compile first with its own clock and time only the run below.
+	buildCtx, buildCancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer buildCancel()
+	build := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, string(output))
 	const token = "durable-acceptance-private-token"
