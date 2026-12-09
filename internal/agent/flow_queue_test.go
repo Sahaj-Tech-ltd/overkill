@@ -200,7 +200,10 @@ func TestDurableDeadlineAndExplicitCancelRemainDistinctRunAndStream(t *testing.T
 				var ctx context.Context
 				var cancel context.CancelFunc
 				if deadline {
-					ctx, cancel = context.WithTimeout(t.Context(), 50*time.Millisecond)
+					// Long enough that the provider is certainly entered before the
+					// deadline fires; 50ms lost that race on a loaded runner and the
+					// test failed with "provider did not start".
+					ctx, cancel = context.WithTimeout(t.Context(), 3*time.Second)
 				} else {
 					ctx, cancel = context.WithCancel(t.Context())
 				}
