@@ -15,14 +15,28 @@ MACHO = {bytes.fromhex(value) for value in (
     'feedface', 'cefaedfe', 'feedfacf', 'cffaedfe', 'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca')}
 
 
+DYLD_INFO = '/usr/bin/dyld_info'
+DYLD_QUERIES = ('-dependents', '-rpaths', '-platform')
+
+
+def dyld_info(path, flags):
+    result = subprocess.run([DYLD_INFO, *flags, str(path)],
+                            capture_output=True, text=True, timeout=15, check=True)
+    return result.stdout
+
+
 def inspect_binary(path):
     # Older Xcode tools omit rpaths from -dependents; request them explicitly.
-    result = subprocess.run(['/usr/bin/dyld_info', '-dependents', '-rpaths', '-platform', str(path)],
-                            capture_output=True, text=True, timeout=15, check=True)
+    # macOS 15's dyld_info takes one query per run and rejects the combined
+    # form with exit status 1, which failed every file in the inventory.
+    try:
+        stdout = dyld_info(path, DYLD_QUERIES)
+    except subprocess.CalledProcessError:
+        stdout = ''.join(dyld_info(path, [query]) for query in DYLD_QUERIES)
     architectures = {}
     current = None
     section = None
-    for line in result.stdout.splitlines():
+    for line in stdout.splitlines():
         header = re.search(r'\[([^]]+)\]:$', line)
         if header:
             current = architectures.setdefault(header[1], {'dependencies': [], 'rpaths': [], 'platforms': []})
