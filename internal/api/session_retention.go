@@ -100,7 +100,7 @@ func (s *Server) sessionInUse(id string) bool {
 		return true
 	}
 	s.admissionMu.Lock()
-	busy := s.sessionOperations[id]
+	busy := s.sessionOperations[id] != nil
 	s.admissionMu.Unlock()
 	return busy
 }

@@ -217,9 +217,11 @@ func (s *Server) generateTitle(ctx context.Context, sessionID string, a *agent.A
 	}
 	// The write replaces the whole session record, so it must not interleave
 	// with a turn, undo, retry or other session operation (they load and save
-	// the record too). When one is running the title waits and that
-	// operation's history save applies it (saveSessionState).
-	release, opErr := s.beginSessionOperation(sessionID)
+	// the record too). A background admission means a turn that arrives now
+	// waits for this write instead of being told the session is busy; when a
+	// turn already holds the session the title waits and that operation's
+	// history save applies it (saveSessionState).
+	release, opErr := s.beginBackgroundSessionOperation(sessionID)
 	if opErr != nil {
 		s.titles.setPending(sessionID, title)
 		return

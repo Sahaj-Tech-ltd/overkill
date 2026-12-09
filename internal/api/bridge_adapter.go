@@ -230,7 +230,7 @@ func (ba *bridgeAgent) EStop() {
 func (ba *bridgeAgent) IsBusy() bool {
 	sid := ba.SessionID()
 	ba.state.server.admissionMu.Lock()
-	busy := ba.state.server.sessionOperations[sid]
+	busy := ba.state.server.sessionOperations[sid] != nil
 	ba.state.server.admissionMu.Unlock()
 	if busy {
 		return true

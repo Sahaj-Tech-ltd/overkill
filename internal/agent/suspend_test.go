@@ -17,6 +17,21 @@ func openTestDB(t *testing.T) *sql.DB {
 	return database
 }
 
+// waitPendingSuspensions polls until want rows are visible for session, or the
+// deadline passes. The insert happens on the Approve goroutine, so a fixed
+// sleep races a loaded database and reads a short list.
+func waitPendingSuspensions(t *testing.T, db *sql.DB, session string, want int) ([]SuspendedCall, error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		calls, err := ListPendingSuspensions(db, session)
+		if err != nil || len(calls) >= want || time.Now().After(deadline) {
+			return calls, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func newTestApprover(t *testing.T, sessionID string) *SuspendedApprover {
 	t.Helper()
 	db := openTestDB(t)
@@ -155,7 +170,7 @@ func TestSuspendedApprover_ConcurrentCalls(t *testing.T) {
 
 	time.Sleep(40 * time.Millisecond)
 
-	calls, err := ListPendingSuspensions(approver.db, "sess-concurrent")
+	calls, err := waitPendingSuspensions(t, approver.db, "sess-concurrent", n)
 	require.NoError(t, err)
 	require.Len(t, calls, n)
 
@@ -192,14 +207,14 @@ func TestListPendingSuspensions_MultiSession(t *testing.T) {
 
 	time.Sleep(30 * time.Millisecond)
 
-	aList, err := ListPendingSuspensions(db, "sess-a")
+	aList, err := waitPendingSuspensions(t, db, "sess-a", 1)
 	require.NoError(t, err)
-	assert.Len(t, aList, 1)
+	require.Len(t, aList, 1, "session a keeps its own pending approval")
 	assert.Equal(t, "sess-a", aList[0].SessionID)
 
-	bList, err := ListPendingSuspensions(db, "sess-b")
+	bList, err := waitPendingSuspensions(t, db, "sess-b", 1)
 	require.NoError(t, err)
-	assert.Len(t, bList, 1)
+	require.Len(t, bList, 1, "session b keeps its own pending approval")
 	assert.Equal(t, "sess-b", bList[0].SessionID)
 
 	// Cleanup both so goroutines exit.

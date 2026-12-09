@@ -29,6 +29,7 @@ func TestLoadedPlanRPCDurability(t *testing.T) {
 	}))
 	defer provider.Close()
 	cfg := config.Default()
+	cfg.Session.AutoTitle = false // this test counts provider calls; a title call would add one
 	cfg.Agent.DefaultProvider, cfg.Agent.DefaultModel = "fixture", "gpt-4o-mini"
 	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", BaseURL: provider.URL, APIKey: "test-only"}}
 	s := NewServer(ServerConfig{Config: cfg, SessionStore: store})
