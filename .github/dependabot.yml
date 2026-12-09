@@ -7,6 +7,14 @@ updates:
     open-pull-requests-limit: 3
     labels:
       - dependencies
+    # chromedp v0.24 replaced its action API (generic Action[T], ByQuery and
+    # the old Run/Title/Location signatures are gone). internal/browser needs
+    # a migration first; until then a bump only breaks the build.
+    ignore:
+      - dependency-name: "github.com/chromedp/chromedp"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     groups:
       go-minor-patch:
         update-types:
