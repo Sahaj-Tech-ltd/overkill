@@ -1,0 +1,330 @@
+{
+  "slice": 0,
+  "by": "checker-1",
+  "verdicts": [
+    {
+      "id": "account-roles",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ROLES and labels (agent-hub.cjs:21-22), setRole (101), reviewerFor (2367-2371), leadOptions (1598-1600) and reviewer read-only (1239) checked. Chain: role-* select -> hub.setRole (team.js:300) is real."
+    },
+    {
+      "id": "ai-accounts-team-view",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "login (agent-hub.cjs:1108), ClaudeSession.start (454-455), CodexSession.start app-server (698-699) and AccountStore (61) checked. Chain: team-add-form submit -> hub.add (team.js:394-397) is real. Many *-open/tab ids stay unreached only because of extractor gaps."
+    },
+    {
+      "id": "ask-and-compare",
+      "verdict": "fixed",
+      "changes": "removed seeds preload:overkill.hub.send, preload:overkill.hub.start",
+      "reason": "Generic session APIs used by every composer. The feature is renderer-only (team.js:2500-2523, compareEvent 2468, compareColumns 2457). The chain ui team-compare-form -binds-> submit handler (team.js:2500) is real. Real/matches confirmed."
+    },
+    {
+      "id": "attachments",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "saveImage/imageType (attachments.cjs:11-36), addFiles (team.js:730), text inline (674), refusal (748) and validImages (agent-hub.cjs:136-147) checked. Chain: textarea paste (team.js:628) is real."
+    },
+    {
+      "id": "automation-panel",
+      "verdict": "fixed",
+      "changes": "added seeds showAutoTab, openAuto",
+      "reason": "AUTO_TABS renderers are reached only through the dynamic tab.render(pane) call (team.js:3443). Now confirmed: ui team-auto-open -binds-> on:team-auto-open:click -uses-> openAuto (team.js:3469). Daemon start (daemon.cjs:18), cron (main.cjs:414) and routines (team-extras.cjs:245) checked."
+    },
+    {
+      "id": "best-of-n",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "startBestOf 2-4 accounts (agent-hub.cjs:2471-2475) and pickBestOf merge (2514-2520) checked. Chain: Use this one -> hub.pickBestOf (team.js:1768) is real."
+    },
+    {
+      "id": "bot-group-chat",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "startRoom maxHops default 6 cap 12 (agent-hub.cjs:2202), mentions (2209) and the hop check (2243) checked. Chain: team-room-stop -> hub.stopRoom (team.js:3129) is real."
+    },
+    {
+      "id": "browser-pane",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "BrowserPane (browser-pane.cjs:31), capture (140), Ask for changes (team.js:4368-4372) and the URL appended on send (672) checked. Chain is real."
+    },
+    {
+      "id": "canvas",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "canvas_states migrate (canvas_store.go:32), overkill.canvas.v1 (canvas_model.go:14), canvas tool (tools/canvas.go:17, 83), canvas.* RPC (api/canvas_handlers.go:98) and desktop snapshot IPC (main.cjs:814-818) checked. Chain: canvas-save -> saveCanvasSnapshot (canvas-panel.js:29-33) is real. The browser panel (internal/web/static/canvas.js) is not extracted."
+    },
+    {
+      "id": "claude-code-plugins",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "pluginAction switch (agent-hub.cjs:1382-1391) and plugins (1368) checked. Chain: Install -> pluginRun -> hub.pluginAction (team.js:2273, 2246) is real."
+    },
+    {
+      "id": "codex-review",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "review (agent-hub.cjs:2352-2357), the reviewerFor fallback, sendFindings (2379) and auto-review in onSessionEvent capped at 2 rounds (2628-2631) checked. Seeding the large onSessionEvent dispatcher is acceptable because the logic is inline. Chain: Check with Codex -> runReview (team.js:573) is real."
+    },
+    {
+      "id": "config-home-switch",
+      "verdict": "fixed",
+      "changes": "added ui_expected ui:desktop#dyn:team.js:homePicker/select; corrected the claim_note",
+      "reason": "The mapper said the runtime select has no ui node, but ui:desktop#dyn:team.js:homePicker/select exists (team.js:4582) and binds the change handler. Now confirmed. homes/homeEnv (team-extras.cjs:194-221) checked."
+    },
+    {
+      "id": "debate-mode",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "rounds 1-6 default 2 (agent-hub.cjs:2179) and the summary phase (2263) checked. Chain: team-debate-stop -> hub.stopDebate (team.js:3156) is real."
+    },
+    {
+      "id": "default-modes-yolo",
+      "verdict": "fixed",
+      "changes": "removed seeds AgentHub.policies, AgentHub.writePolicies; claim_note notes the team-mode-* wildcard merge",
+      "reason": "policies.json read/write helpers are shared storage, also used by auto-resume (agent-hub.cjs:1891-1904) and account caps (2062-2076). The chain to ui:desktop#team-mode-* is real (team.js:1890-1893), but that node also stands for the per-session pickers (team.js:611). So index.html:186-187 team-mode-claude/codex stay unreached, and the status stays derived."
+    },
+    {
+      "id": "desktop-extensions",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Agree with partial: --permission execArgv only when sandboxAvailable (extensions.cjs:179, 309-310); no unsandboxed fallback on failure, but no sandbox when the runtime lacks the flag. Chain: Run -> extensions.run (team.js:2044-2045) is real."
+    },
+    {
+      "id": "dev-server-check",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "BrowserPane.check (browser-pane.cjs:103) and the auto loop at most 3 rounds (main.cjs:281-291) checked. Chain: team-devcheck-run -> devCheck.run (team.js:2317-2318) is real."
+    },
+    {
+      "id": "extensions-health-panel",
+      "verdict": "fixed",
+      "changes": "added seed showExtTab",
+      "reason": "EXT_TABS renderers are reached only through showExtTab (team.js:3628). Now confirmed via ui team-ext-tabs -binds-> keydown handler -uses-> showExtTab (team.js:3637-3642). doctor CLI call (main.cjs:403) checked."
+    },
+    {
+      "id": "fan-out",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "50 items, or 12 with worktrees (agent-hub.cjs:1947), and fanOutMarkdown (2030) checked. Chain: team-fanout-copy -> hub.fanOutMarkdown (team.js:2407) is real."
+    },
+    {
+      "id": "file-change-review",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "recordChanges (agent-hub.cjs:1713), undoChanges revert (1752) and rewindFiles (1699) checked. Chain: Undo restore -> hub.rewind (team.js:2565-2567) is real."
+    },
+    {
+      "id": "find-in-transcript",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Ctrl+F handler (team.js:2909) and openFind (2881) checked. Chain: close button -> closeFind (team.js:2887) is real."
+    },
+    {
+      "id": "loop-and-judge-goal",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "judgeGoal one-shot Haiku (agent-hub.cjs:2446-2447) and onGoalTurn follow-up (2464) checked. Chain: Stop loop -> hub.stopLoop (team.js:1713) is real."
+    },
+    {
+      "id": "machine-policy",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "policyPath (policy.cjs:41), loadPolicy missing/lockdown (104-111), allows (157) and the startSession check (agent-hub.cjs:1208) checked. The derived chain via team-extensions-folder -> deskExtAct -> paintDeskExt -> overkill.policy (team.js:2085, 2060, 2033) is real. team-extensions-policy is display-only (rendered at team.js:2034), so no entry chain can end at it."
+    },
+    {
+      "id": "memory-panel",
+      "verdict": "fixed",
+      "changes": "added seeds showMemoryTab, memCall, preload:overkillTeam.soulWrite; added evidence",
+      "reason": "It was claimed_only: every MEMORY_TABS[*].render seed is reached only by the dynamic tab.render(pane) call (team.js:3286). Now confirmed: ui team-memory-tabs -binds-> keydown handler -uses-> showMemoryTab (team.js:3293-3298). The tab list (team.js:3195-3276) matches the claim. The PANEL_TOOLS allowlist is at main.cjs:345."
+    },
+    {
+      "id": "named-bots",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "saveBot (agent-hub.cjs:1820) and the bot-<name> tools-mcp session (1071) checked. Chain: Start -> hub.startBot (team.js:3859) is real."
+    },
+    {
+      "id": "orchestrated-teams",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "startTeam mcp-bridge with bridge URL/token (team-orchestrator.cjs:137), teamTool (184), installTeams Object.assign (351) and mcpBridgeCmd (cmd/overkill/mcp_bridge_cmd.go:24) checked. The hubCalls.startTeam/stopTeam unresolved gap is confirmed (main.cjs:162-163). Chain: End team -> hub.stopTeam (team.js:1866) is real."
+    },
+    {
+      "id": "phone-remote-push",
+      "verdict": "fixed",
+      "changes": "claim_note: fixed the LAN toggle line reference",
+      "reason": "Agree with partial: no QR in the phone panel; the only QR is WhatsApp (team.js:3999-4083). The LAN toggle is index.html:716, read at team.js:3681, not 3679. The chain team-push-test -> testPush (team.js:3693) is real. ui:remote#* stays unreached because remote.cjs routes are not extracted."
+    },
+    {
+      "id": "pr-agent",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "pollPr conflict (pr-watch.cjs:346) and the trigger listener starting a session (main.cjs:245-251) checked. Chain: Check now calls prWatch.poll then prWatch.list on the same line (team.js:2340), so the invokes edge to prWatch.list is real."
+    },
+    {
+      "id": "question-plan-cards",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "AskUserQuestion/ExitPlanMode (agent-hub.cjs:556), Codex requestUserInput (850), renderQuestion (team.js:1636) and renderPlanReview (1674) checked. Chain: skip -> hub.answer (team.js:1667) is real."
+    },
+    {
+      "id": "remote-runs",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "nohup detach (remote-runs.cjs:145-147), SSH/E2B backends (269, 362), pollRun (640) and Modal unsupported (13) checked. Chain: Stop -> remoteRuns.stop (team.js:2131) is real."
+    },
+    {
+      "id": "remote-runtimes",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "runtimeLaunch (agent-hub.cjs:192) and testRuntime (1805) checked. Chain: Test -> hub.testRuntime (team.js:3813-3815) is real."
+    },
+    {
+      "id": "resume-after-usage-limit",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "scheduleResume reset+grace or retry (agent-hub.cjs:1903-1912), fireResume (1931) and the onSessionEvent trigger (2612-2613) checked. Chain: Cancel -> hub.cancelResume (team.js:1699) is real."
+    },
+    {
+      "id": "saved-prompts",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "NAME rule (prompts.cjs:9), save (34), expandPrompt $ARGUMENTS (team.js:2628) and the composer expansion (668-670) checked. Chain: Delete -> prompts.remove (team.js:2649-2651) is real."
+    },
+    {
+      "id": "scheduled-prompts",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "nextRun once/interval/daily (scheduler.cjs:13-25) and the fire listener (main.cjs:217-222) checked. The mapper's gap is confirmed: fire calls this.listeners('fire')[0] (scheduler.cjs:95-97), so there is no emits edge. Chain: Run now -> schedules.run (team.js:3040) is real."
+    },
+    {
+      "id": "security-scan",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "gitleaks --redact (security-scan.cjs:91), scan (81) and the reviewer handoff (agent-hub.cjs:1328-1332) checked. Chain: team-security-form -> hub.securityScan (team.js:2211-2217) is real."
+    },
+    {
+      "id": "session-handoff",
+      "verdict": "fixed",
+      "changes": "removed seeds preload:overkill.hub.start, paletteCommands",
+      "reason": "hub.start is generic. paletteCommands is the palette (team-command-palette) and only adds one entry here (team.js:2782). The chain Send to... (team.js:1277) -> openHandoff is real; handOff quotes into the target textarea (team.js:2429)."
+    },
+    {
+      "id": "session-limits",
+      "verdict": "fixed",
+      "changes": "removed seed Policy.cap",
+      "reason": "Policy.cap is the machine-policy cap lookup (machine-policy), also used for daily account caps (agent-hub.cjs:2107). trackSessionLimits interrupts at agent-hub.cjs:2423. The chain team-limits-form -> setSessionLimits (team.js:1745-1748) is real."
+    },
+    {
+      "id": "session-model-effort-pickers",
+      "verdict": "fixed",
+      "changes": "claim_note flags the false chain end",
+      "reason": "The derived chain ends at ui:desktop#team-add-role because the extractor mis-binds buildPanel.on:select:change (team.js:614, loop variable select) to the add-account role select. The real selects ui:desktop#team-mode-*/team-model-*/team-effort-* (team.js:611-613) have no binds edge. Seeds and claim (agent-hub.cjs:447-452, 681-697; renderOptions team.js:782) are correct."
+    },
+    {
+      "id": "side-by-side-view",
+      "verdict": "fixed",
+      "changes": "removed seed paletteCommands",
+      "reason": "paletteCommands belongs to team-command-palette and only adds the split entries (team.js:2722-2723). The chain Side by side button (team.js:590) -> toggleSplit (1052) is real."
+    },
+    {
+      "id": "source-control-panel",
+      "verdict": "fixed",
+      "changes": "removed seed AgentHub.oneShot",
+      "reason": "oneShot is a generic one-shot model call, also used by judgeGoal (agent-hub.cjs:2447) and at agent-hub.cjs:1854. gitCalls.draftMessage (main.cjs:323-327) stays. The chain team-git-pull -> git.pull (team.js:2999) is real."
+    },
+    {
+      "id": "subagent-activity-grouping",
+      "verdict": "fixed",
+      "changes": "removed seed summarize; claim_note notes the false derived chain",
+      "reason": "summarize is a generic input summariser (8 call sites in agent-hub.cjs). The derived chain via the Remote runs Transcript button is a real code path, but that view drops subagent events (team.js:2136), so it does not show this feature. Grouping is real: agent-hub.cjs:598-609 and team.js:1403-1422. The step list has no ui node (no id)."
+    },
+    {
+      "id": "team-command-palette",
+      "verdict": "fixed",
+      "changes": "removed seed openKeys; removed ui_expected team-keys, team-keys-open",
+      "reason": "team-keys is the separate Keyboard shortcuts dialog (index.html:340-357, Ctrl+/ at team.js:1581-1586), not the Ctrl+K palette (team.js:2906). The chain team-palette-open -> openPalette (team.js:1514) is real."
+    },
+    {
+      "id": "team-session-history",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "history (agent-hub.cjs:1423), updateHistory (1479) and resumeSession (1523) checked. Chain: history search input -> hub.historySearch (team.js:229-235) is real."
+    },
+    {
+      "id": "team-worktree-sessions",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "worktree on start (agent-hub.cjs:1213), Worktrees.create (worktrees.cjs:38) and mergeWorktree (agent-hub.cjs:2317) checked. Chain: team-worktree-remove -> hub.worktreeRemove (team.js:4129-4136) is real."
+    },
+    {
+      "id": "telemetry-export",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "onHubEvent (otel.cjs:120), toolSpan (152) and the /v1/traces endpoint (35) checked. Chain: team-telemetry-form -> telemetry.save (team.js:2114-2116) is real."
+    },
+    {
+      "id": "terminal-drawer",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Terminals.run (terminal.cjs:27), setTerminalOpen (team.js:4181) and the send button (4202) checked. Chain: team-terminal-form -> terminal.input (team.js:4263-4268) is real."
+    },
+    {
+      "id": "training-data-export",
+      "verdict": "fixed",
+      "changes": "added ui_expected ui:desktop#team-export-*",
+      "reason": "The format buttons are bound through the template team-export-${format} (team.js:4465), which only produces the wildcard node. Now confirmed via team-export-* -binds-> click handler -invokes-> hub.exportTrajectories (team.js:4466). redact (trajectories.cjs:23) and toRecord (91) checked."
+    },
+    {
+      "id": "transcript-export",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "transcriptMarkdown/Html (team.js:1287-1298), saveText dialog (main.cjs:730) and the /export slash (team.js:832) checked. Chain: Export -> exportTranscript (team.js:589) is real."
+    },
+    {
+      "id": "usage-limits-failover",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ledger (agent-hub.cjs:2280), checkCap (2110) and failover (2154) checked. Chain: failover select -> save -> hub.setPolicy (team.js:2609, 2602) is real."
+    },
+    {
+      "id": "voice-panel",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "normalizeWake (voice.cjs:35), speak (179) and converse (team.js:3702, 3763) checked. Chain: team-voice-toggle -> voice.listen (team.js:3781-3787) is real."
+    },
+    {
+      "id": "web-flows",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "web_task_flows migration (flow_store.go:31) and flowRoutes (flows.go:300-311) checked. No /api/flows caller in internal/web/static, desktop, tui or website (grep), and docs/web-flows.md says the browser client has no flow panel. ?? is correct."
+    },
+    {
+      "id": "web-ui",
+      "verdict": "fixed",
+      "changes": "claim_note flags the false derived chain",
+      "reason": "The derived chain joins desktop/src/remote-page/app.js:65 (the phone remote page; remote.cjs:429 serves its /api/sessions) to internal/web /api/sessions (server.go:108) through a path-only matches edge. The real client, internal/web/static/app.js:31, is not extracted. Implementation is real (server.go:95-118, auth 171)."
+    },
+    {
+      "id": "webhook-triggers",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "handle HMAC check (triggers.cjs:182) and runPrompt/runWorkflow (main.cjs:551-557) checked. The event:fire name-only join to the scheduler listener (main.cjs:217) is confirmed (triggers emits at triggers.cjs:221). Chain: New URL -> triggers.rotate (team.js:1963) is real."
+    },
+    {
+      "id": "workflows",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "exec_judge (workflows.cjs:594), exec_shell (687), validateWorkflow (82) and the run push (main.cjs:550) checked. Chain: Stop -> workflows.stop (team.js:1948) is real."
+    },
+    {
+      "id": "workspace-rules",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "rulesPath (main.cjs:706-708) and the read/write handlers (717-724) checked. Chain: team-rules-open -binds-> openRules (team.js:1550) is real."
+    }
+  ]
+}

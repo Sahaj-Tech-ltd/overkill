@@ -74,3 +74,21 @@ plugins:
 # Cross-compile release binaries for all platforms.
 release:
 	@bash scripts/release.sh $(VERSION)
+
+# Source-deterministic Go feature graph -> docs/featuremap/raw/go.json (offline; see tools/featuremap/goextract).
+.PHONY: featuremap-go
+featuremap-go:
+	cd tools/featuremap/goextract && GOFLAGS=-mod=mod GOPROXY=off GOWORK=off go run . -repo ../../.. -out ../../../docs/featuremap/raw/go.json
+
+# Source-deterministic frontend graph (desktop/, tui/, website/) -> docs/featuremap/raw/{desktop,tui,website}.json
+# (node built-ins only; --selfcheck verifies every source file lexes with balanced brackets).
+.PHONY: featuremap-js
+featuremap-js:
+	node tools/featuremap/jsextract.mjs --selfcheck
+	node tools/featuremap/jsextract.mjs
+
+# Whole feature map: Go extractor, JS extractor, then merge + bridges + chains + coverage
+# -> docs/featuremap/{graph,bridges,chains,coverage}.json (see docs/featuremap/README.md).
+.PHONY: featuremap
+featuremap:
+	node tools/featuremap/run.mjs

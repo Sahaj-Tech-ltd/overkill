@@ -8,14 +8,33 @@ import (
 )
 
 // GenerateTitle asks the provider for a short, descriptive session title
-// based on the current conversation history. Used by the TUI immediately
-// after the first user-assistant exchange to replace the placeholder
-// "session 2026-01-01 12:34" with something useful (master plan §4.6).
+// using the session model. See GenerateTitleWithModel.
+func (a *Agent) GenerateTitle(ctx context.Context) (string, error) {
+	return a.GenerateTitleWithModel(ctx, "")
+}
+
+// ProviderModels lists the models the agent's provider offers (nil without
+// a provider). The API's title worker picks a cheap title model from it.
+func (a *Agent) ProviderModels() []providers.Model {
+	a.mu.RLock()
+	p := a.provider
+	a.mu.RUnlock()
+	if p == nil {
+		return nil
+	}
+	return p.Models()
+}
+
+// GenerateTitleWithModel asks the provider for a short, descriptive session
+// title based on the first user-assistant exchange. The API server calls it
+// in the background after the first exchange (internal/api/session_titles.go)
+// to replace the truncated-first-message placeholder. An empty model uses
+// the session model.
 //
-// Best-effort: a provider error returns ("", err) and the caller falls
-// back to the placeholder. Capped at 80 output tokens and a single
-// completion call — this should not be a hot-path cost.
-func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error) {
+// Best-effort: a provider error returns ("", err) and the caller keeps the
+// placeholder. Capped at 80 output tokens and a single completion call —
+// this should not be a hot-path cost. The history is not modified.
+func (a *Agent) GenerateTitleWithModel(ctx context.Context, titleModel string) (title string, titleErr error) {
 	a.mu.RLock()
 	hist := make([]providers.Message, 0, len(a.history))
 	for _, m := range a.history {
@@ -27,6 +46,9 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 	model := a.model
 	provider := a.provider
 	a.mu.RUnlock()
+	if titleModel != "" {
+		model = titleModel
+	}
 
 	if provider == nil || len(hist) == 0 {
 		return "", nil
@@ -58,7 +80,7 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 		MaxTokens:    80,
 		SystemPrompt: "Output ONLY a 3-7 word title for this conversation. No quotes, no punctuation at the end, no preamble. Just the title.",
 	}
-	if err := checkGoalBudget(ctx); err != nil {
+	if err := checkModelCall(ctx); err != nil {
 		return "", err
 	}
 	resp, err := provider.Complete(ctx, req)
@@ -68,7 +90,7 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 	if err != nil {
 		return "", err
 	}
-	title = strings.TrimSpace(resp.Content)
+	title = firstTitleLine(resp.Content)
 	// Defensive cleanup: strip wrapping quotes / trailing period if the
 	// model ignored the instruction. Truncate to a hard 80-rune cap so
 	// we never persist a runaway title.
@@ -79,4 +101,23 @@ func (a *Agent) GenerateTitle(ctx context.Context) (title string, titleErr error
 		title = string(r[:80])
 	}
 	return title, nil
+}
+
+// firstTitleLine keeps the first non-empty line of a title reply and drops a
+// leading "Title:" label or Markdown emphasis, which some models add despite
+// the instruction.
+func firstTitleLine(reply string) string {
+	line := ""
+	for _, l := range strings.Split(reply, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			line = l
+			break
+		}
+	}
+	line = strings.TrimLeft(line, "#*_ ")
+	line = strings.TrimRight(line, "*_ ")
+	if lower := strings.ToLower(line); strings.HasPrefix(lower, "title:") {
+		line = strings.TrimSpace(line[len("title:"):])
+	}
+	return line
 }

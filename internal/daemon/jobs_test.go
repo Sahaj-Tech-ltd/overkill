@@ -237,3 +237,70 @@ func TestJobStore_List_sorted_descending(t *testing.T) {
 		}
 	}
 }
+
+func TestWorker_cancel_stops_running_job(t *testing.T) {
+	store, _ := NewJobStore(openTestDB(t))
+	ctx := context.Background()
+
+	started := make(chan struct{})
+	stopped := make(chan error, 1)
+	run := func(runCtx context.Context, _ Job) error {
+		close(started)
+		<-runCtx.Done()
+		stopped <- runCtx.Err()
+		return runCtx.Err()
+	}
+	worker := NewWorker(store, run, 1)
+	worker.Start(ctx)
+	defer worker.Stop()
+
+	job := NewJob("long task", "", "", "default")
+	if err := store.Create(ctx, job); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := worker.Submit(job); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("job never started")
+	}
+	if err := store.Cancel(ctx, job.ID); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	select {
+	case err := <-stopped:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("run ctx err = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancel did not stop the running job")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		got, err := store.Get(ctx, job.ID)
+		if err == nil && got.Status == JobCancelled {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, _ := store.Get(ctx, job.ID)
+	t.Fatalf("status = %q, want cancelled", got.Status)
+}
+
+func TestWorker_cancelRunning_cancels_registered_job(t *testing.T) {
+	w := NewWorker(nil, nil, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.active["j1"] = cancel
+	w.cancelRunning("unknown") // no-op
+	if ctx.Err() != nil {
+		t.Fatal("unrelated id cancelled the job")
+	}
+	w.cancelRunning("j1")
+	if ctx.Err() == nil {
+		t.Fatal("cancelRunning did not cancel the running job")
+	}
+	(&JobStore{}).OnCancel(nil) // nil hook is ignored
+}

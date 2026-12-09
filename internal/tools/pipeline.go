@@ -34,6 +34,14 @@ func NewPipelineTool(r PipelineRunner) *PipelineTool {
 
 func (t *PipelineTool) Name() string { return "pipeline_run" }
 
+var pipelineRunToolSchema = json.RawMessage(`{"type":"object","properties":{"request":{"type":"string","description":"1-3 sentence feature description; the spec stage expands it before any code is generated."}},"required":["request"]}`)
+
+func (t *PipelineTool) Description() string {
+	return "Run the incremental feature pipeline (spec -> test -> code -> refactor) on a short feature request and return the full 4-stage trace with a success flag. Use for self-contained new features that benefit from a spec-first, test-first walk."
+}
+
+func (t *PipelineTool) Schema() json.RawMessage { return pipelineRunToolSchema }
+
 type pipelineRunInput struct {
 	// Request is a 1-3 sentence feature description. The pipeline's spec
 	// stage will expand it into a full specification before any code is

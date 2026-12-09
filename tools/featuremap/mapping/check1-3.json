@@ -1,0 +1,324 @@
+{
+  "slice": 3,
+  "by": "checker-4",
+  "verdicts": [
+    {
+      "id": "architecture-wall",
+      "verdict": "fixed",
+      "changes": "added seed internal/api.checkTestWalls",
+      "reason": "Seeds and verdict confirmed (runtime_setup.go:95 zero config -> architecture.go:130 short-circuit; EnsureArch/EnsureGlossary/LoadRules have no caller). The only non-chat UI for it is the Exclusives row that reports wall_architecture presence (exclusives.go:289-290), so checkTestWalls was added; best chain is now derived via exclusives-refresh instead of via_chat."
+    },
+    {
+      "id": "auto-memory-extraction",
+      "verdict": "fixed",
+      "changes": "added ui:desktop#settings-form to ui_expected",
+      "reason": "Code matches (handlers.go:1586-1601, extract.go:108 rejects >12, automemory.go:22-47 inline with 15 s cap). behaviour-memory is read only on submit (renderer.js:763) so it can never be reached; settings-form now confirms the chain."
+    },
+    {
+      "id": "blast-radius-check",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "emitImpact before execution (react.go:143, stream.go:632), Forethinker.Assess, checkProtectedPaths (tool_scan.go:172) all verified; no frontend handles tool_impact."
+    },
+    {
+      "id": "bookmarks",
+      "verdict": "fixed",
+      "changes": "added ui_expected Memory > Tags Remove button and team-memory-tabs; claim_note extended",
+      "reason": "Verified d.Bookmark never assigned (dispatch.go:1007-1009), bookmarkStore written (hallucination.go:79) but never read. Journal bookmarks are tags (bookmark.go:79) and the desktop Tags tab lists every tag via unfiltered tag_list (tags.go:107, team.js:3239), so a UI exists that the graph misses (memCall gap)."
+    },
+    {
+      "id": "claude-accounts-cli",
+      "verdict": "fixed",
+      "changes": "added seeds AgentHub.leadOptions, AccountStore.add; ui_expected team-add-form and renderAccountActions/primary",
+      "reason": "CLI verified (claude_accounts_cmd.go:23-269). Mapper missed that the desktop hub shares the account store with the Go CLI (agent-hub.cjs:37-38,60 vs claudecode/accounts.go:83,92) and gives lead Claude sessions `overkill claude mcp` (agent-hub.cjs:1226,1603). The old best chain joined Overkill's MCP client to claudecode.MCPServer only by the JSON-RPC name tools/call; it is now confirmed via the Team panel Start button."
+    },
+    {
+      "id": "cli-repl",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "REPL switch verified (run.go:620-656). Best chain is config[0] via cfg:agent.max_turns written by the desktop configTOML; hops are real but that is the desktop backend's own config, not a UI for the REPL. The REPL has no frontend."
+    },
+    {
+      "id": "cold-memory-archive",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SetMemoryArchiver has no caller and memoryArchiverAdapter (cmd/overkill/memory_adapter.go:44) is never constructed; archiveCompactedMessages returns at memory_archive.go:49-50. Seahorse paging verified."
+    },
+    {
+      "id": "command-scanner",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "createAgent installs NewCommandScanner with deny_patterns/forbidden_paths/max_command_len (handlers.go:1388-1393); ShellSyntaxFindings at scanner.go:285; user input scan agent.go:1408."
+    },
+    {
+      "id": "completion-audits",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Manual only: session.audit RPC has no frontend caller, AuditAndRetry/RunCompletionAudit have no caller (agent.go:469,483). Best chain is config via cfg:personality.language (semantic-audit language), real hops but not an audit UI."
+    },
+    {
+      "id": "desktop-checks-tab",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "coordination.cjs maps verification->tests.results, evaluation->self.eval.status; loadChecks renders checks, confidence, plan phases, self-evaluation (workspace.js:170-206). Expected team-tab-checks is unreachable only because the tab ids are built from a template literal (workspace.js:302-304)."
+    },
+    {
+      "id": "encryption-at-rest",
+      "verdict": "fixed",
+      "changes": "implementation stub->partial, claim_check contradicts->partial, +4 seeds, +ui:desktop#settings-form, claim_note rewritten",
+      "reason": "The mapper only looked at SecureStore. Secrets are encrypted at rest: provider key via Electron safeStorage/OS keychain (settings.cjs:132-152), gateway secrets (gateways.cjs:194,203), DB password (database.cjs:24,56), Go config credentials in the OS vault (credentials/store.go:21). Sessions and pairing state are not, and the key is the OS keychain's, not an auto-generated AES key. Now confirmed via settings-form."
+    },
+    {
+      "id": "execution-sandbox",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ValidateSupported rejects sandbox_enabled=true (security_support.go:15-19) at load, config.update (handlers.go:434) and createAgent (handlers.go:1237); WithSandbox has no caller; Job Objects in processrunner are kill-on-close, not isolation."
+    },
+    {
+      "id": "file-checkpoints",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "preToolCheckpoint (checkpoint_guard.go:56, react.go:176, stream.go:672) and the desktop dialog shelling out to `overkill checkpoint list --session --json` (chat-controls.cjs:53) verified."
+    },
+    {
+      "id": "file-tags",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "tags JSONL manager and desktop Tags tab via tag_list/tag_remove through overkill tools-mcp (main.cjs:345-350, team.js:3239-3240) verified."
+    },
+    {
+      "id": "git-snapshots-rollback",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No caller of NewCheckpointManager/SetCheckpointManager; preToolCheckpoint only uses cm when set (checkpoint_guard.go:73); gateway /snapshot uses checkpoint.NewSessionManager content copies (gateway_recovery.go:38-55,150)."
+    },
+    {
+      "id": "hallucination-scan",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only run.go:325-326 installs the scanner. Note: the derived best chain goes through the desktop /stream path to buildEvidenceCorpus (stream.go:448-449), but that call is guarded by a scanner that desktop sessions never have, so the desktop UI never shows annotations."
+    },
+    {
+      "id": "image-generation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Provider switch imagegen.go:104-108, registered per session at runtime_setup.go:358; no config UI found in desktop or TUI."
+    },
+    {
+      "id": "impossiblebench-probe",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "15-minute ticker gated by features flag (behavior_ticker.go:145-182, desktop_exclusives.go:80-97), results only printed to stderr (behavior_ticker.go:199-202)."
+    },
+    {
+      "id": "injection-scanner",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Exactly 11 regexes in NewInjectionScanner; no Unescape anywhere in internal/security; base64 decode-and-rescan present."
+    },
+    {
+      "id": "ink-react-tui",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "root.go:197 and runInkTUI (tui.go:31) verified; virtual window slice message-list.tsx:88-92."
+    },
+    {
+      "id": "journal-flight-recorder",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SetFlightRecorder has no caller, so recordFlight (agent.go:1458, react.go:92) is a no-op; the per-session FlightRecorder in runtime_setup.go:310 is only used as JournalQuerier/Reader for tools. Hub sessions journaled by agent-hub.cjs:2130-2143."
+    },
+    {
+      "id": "loop-detection",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No repetition/loop detector in internal/agent, internal/walls or internal/drift (drift is statistical behaviour drift). Site row exclusives.live.html:112 attributes it to Ouroboros."
+    },
+    {
+      "id": "memory-import",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "importer.cjs header (lines 2-7) and code import memories, persona, rules and skills only; no settings."
+    },
+    {
+      "id": "multimodal-extraction",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "DefaultRegistry(nil) at runtime_setup.go:94 verified."
+    },
+    {
+      "id": "ouroboros-adversarial-review",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "runtime_setup.go:179-193 builds the enabled wall with its own provider; tool registered when OuroborosWall non-nil (factory.go:378-379); on-demand only."
+    },
+    {
+      "id": "path-traversal-guards",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "openWorkspace rejects .. and opens os.Root (workspacefs.go:55-60); SafePath used in auth, memory segments, modules, playbooks, sync."
+    },
+    {
+      "id": "per-tool-allow-lists",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "approvalCheck allowedTools excludes dangerous calls (agent.go:2708-2711, 2740-2744); hub commandRule (agent-hub.cjs:261-266) verified."
+    },
+    {
+      "id": "permission-escalation-dialogs",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "PrivilegeMode has only reader/writer (privilege.go:21-22); NewPrivilegeGate(ModeWriter) only in run.go:318; PermissionManager.Allow has no caller."
+    },
+    {
+      "id": "permission-ledger",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No caller of security.NewLedger, SetPermissionLedger or NewSuspendedApprover (the daemon NewLedger is automation.NewLedger); hub approvals are not journaled either (journalEvent skips approval events, agent-hub.cjs:2130-2138)."
+    },
+    {
+      "id": "post-write-verification",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Wiring verified (handlers.go:1425, react.go:269, stream.go:774, verifier_adapter.go:183). The best chain is wrong: it reaches rpc:tests.results through ipc:desktop:coordination:cancel, but main.cjs:811 maps each channel to its own method (cancel -> coordination.cancel). The real path is overkill.verification -> desktop:coordination:verification -> tests.results."
+    },
+    {
+      "id": "prompt-rewriter",
+      "verdict": "fixed",
+      "changes": "claim_note: added the unconstructed response-side sycophancy filter",
+      "reason": "User-prompt rewrite verified (handlers.go:1608-1611, agent.go:1884-1898); no \"as an AI\" handling anywhere. sycophancyFilterAdapter (cmd/overkill/sycophancy_adapter.go:12) is never constructed, so replies are not filtered."
+    },
+    {
+      "id": "provenance-tags",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "StreamWithProvenance only called with nil (stream.go:51), Prefix has no caller. The best output chain is wrong: event:error <-listens- team.js browser.onEvent (team.js:4345-4350) handles built-in browser events from preload desktop:browser, not agent stream errors, and the renders hop at 4349 is in the state branch."
+    },
+    {
+      "id": "receipt-chain",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Receipts appended per tool call, in memory; checkReceipts says no RPC exposes them (exclusives.go:266); VerifyChain and verify_on_boot have no reader."
+    },
+    {
+      "id": "red-team-advisory",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "preToolRedTeamCheck at react.go:172 / stream.go:664 and desktop STREAM_EVENTS/advisory chip verified; NewRedTeamTestGen and SetRedTeam have no caller; cfg.RedTeam only written (wizard.go:471-482)."
+    },
+    {
+      "id": "safety-hooks-claude-code",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "hookPreTool ask/deny (hook.go:152-166) and hub hook settings / Codex spawn (agent-hub.cjs:1563-1590) verified."
+    },
+    {
+      "id": "safety-profiles",
+      "verdict": "fixed",
+      "changes": "added ui:desktop#settings-form to ui_expected",
+      "reason": "Profiles and loading verified (profiles.go:32-55, session_controls.go:23-29); desktop writes profile via userYAML (settings.cjs:223-225) from the behaviour-safety select inside settings-form, now confirmed."
+    },
+    {
+      "id": "seahorse-dag-summarization",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "NewHistoryFactory opens the PG DAG when strategy is seahorse (runtime.go:25-35); NewAssembler has no caller."
+    },
+    {
+      "id": "secret-scanning",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SecretScanner used only in sequential_context.go:183 and learning; GeneratePushPreview/ScanForSecrets/parseSecretHits have no external caller. Workspace gitleaks scanning is the separate security-scan feature."
+    },
+    {
+      "id": "semantic-bridge",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "bridge.NewClient only behind OVERKILL_BRIDGE_ADDR in run.go:468-474 and the doctor check. Best chain runs through memoryArchiverAdapter.Archive, which is never constructed, so it is not a live path."
+    },
+    {
+      "id": "semantic-recall",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "registerMemoryTools at handlers.go:1482; SemanticRecall falls back to Recall without embeddings (semantic.go:103-106). Best chain runs through the unconstructed memoryArchiverAdapter (memory_adapter.go:44); the live UI path is only via chat tools."
+    },
+    {
+      "id": "task-graph",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "tasks.Store, thread CLI (task_graph_cmd.go:18-125) and desktop Tasks tab via task_list verified."
+    },
+    {
+      "id": "terminal-themes",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ThemeStore envOverride drops the saved theme when OVERKILL_THEME is set (store.ts:8,20), and runInkTUI sets it on a successful probe (tui.go:34-40). Palette entries built by map (builtin.ts:95-98)."
+    },
+    {
+      "id": "test-quality-walls",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "checkTestWalls lists live/missing walls (exclusives.go:277-302); TestQualityWall, test_generate/test_validate and SetResponseFilter have no caller."
+    },
+    {
+      "id": "time-based-deploy-blocking",
+      "verdict": "fixed",
+      "changes": "claim_note: isLateNight result is never read",
+      "reason": "No clock-based deploy gate (only cron and skill time windows use Hour()). UserModel.IsLateNight is set at agent.go:3032 but no code reads it (reflect_before.go:135 is the declaration), so it is weaker than the mapper said."
+    },
+    {
+      "id": "tool-approval-gating",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "approvalCheck (agent.go:2700-2744) and clarification choices (clarification.go:25-27) verified."
+    },
+    {
+      "id": "tui-command-palette",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Palette, fuzzy filter and commands verified."
+    },
+    {
+      "id": "tui-dashboard",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "fetchGoal/fetchPlan (api.ts:32-38) and routes server.go:369-370 verified; the missing invokes edge to http:ANY /api/goal|plan is the mapper-reported gap."
+    },
+    {
+      "id": "tui-settings-panel",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Four tabs and config.update patches (ConfigTab.tsx:262,290) verified."
+    },
+    {
+      "id": "tui-sidebar-panels",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Eight TABS (sidebar.tsx:38-47) verified."
+    },
+    {
+      "id": "two-step-forethought",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Assess is a regex/protected-list classifier; architecture.forethought row says it informs, does not block (exclusives.go:94)."
+    },
+    {
+      "id": "video-music-generation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Tools registered at runtime_setup.go:358; no config UI found."
+    },
+    {
+      "id": "vision-describe",
+      "verdict": "fixed",
+      "changes": "removed ui:tui#StepVision from ui_expected; claim_note extended",
+      "reason": "The onboarding vision step sends visionProvider to config.create (use-onboarding.ts:93,101) but ConfigCreateParams.VisionProvider (types.go:198) has no reader, so the step configures nothing. No other vision UI exists in desktop or TUI."
+    },
+    {
+      "id": "voice-io",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "whisper probe (audio.go:1-14), TTS provider switch (tts.go:84-90) and server.go:289-293 registration verified; StepTTS is real (config.create reads p.TTS at handlers.go:784-793)."
+    }
+  ]
+}

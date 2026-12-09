@@ -74,6 +74,7 @@ func (f *HistoryFactory) Build(provider providers.Provider, sessionID string) (H
 	opts := seahorse.DefaultHistoryOptions()
 	opts.FreshTailCount = preserve
 	opts.SummaryModel = model
+	opts.DepthWarningThreshold = f.cfg.SeahorseDepthWarningLevel()
 	if f.cfg.MaxSummaryTokens > 0 {
 		opts.LeafTargetTokens = f.cfg.MaxSummaryTokens
 		opts.CondensedTargetTokens = f.cfg.MaxSummaryTokens

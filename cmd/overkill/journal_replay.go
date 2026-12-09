@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -36,7 +35,7 @@ multiple.`,
 		if err != nil {
 			return err
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 		rec := journal.NewFlightRecorder(jdir, args[0])
 		opts := journal.ReplayOptions{Speed: speed}
 		for _, t := range typesFlag {

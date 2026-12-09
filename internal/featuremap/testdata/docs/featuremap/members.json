@@ -1,0 +1,6 @@
+{
+ "features": {
+  "store-audit": {"by_kind": {"func": {"store": ["Audit", "Open"]}}, "owns": 2},
+  "store-open": {"by_kind": {"func": {"app": ["Run"], "store": ["Open"]}, "type": {"store": ["Store"]}, "rpc": {"": ["rpc:app.run"]}, "jsfunc": {"desktop/src/a.js": ["Panel.run"]}}, "owns": 5}
+ }
+}

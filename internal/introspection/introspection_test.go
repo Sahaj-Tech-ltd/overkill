@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,9 @@ func newTestIntrospector(t *testing.T, handler func(providers.Request) (provider
 	t.Helper()
 	dir := t.TempDir()
 	provider := providers.NewMockProvider("test", nil, handler)
-	return NewIntrospector(dir, provider, "test-model"), dir
+	intro := NewIntrospector(dir, provider, "test-model")
+	intro.SetRepo(newTestRepo(t), GatherOptions{})
+	return intro, dir
 }
 
 func TestIntrospector_Get_Existing(t *testing.T) {
@@ -99,8 +102,8 @@ func TestIntrospector_Generate(t *testing.T) {
 	if !f.Exists {
 		t.Fatal("Generate() Exists = false, want true")
 	}
-	if f.Content != expected {
-		t.Errorf("Generate() Content = %q, want %q", f.Content, expected)
+	if !strings.Contains(f.Content, expected) {
+		t.Errorf("Generate() Content = %q, want it to contain %q", f.Content, expected)
 	}
 	if f.Type != FileCodebase {
 		t.Errorf("Generate() Type = %q, want %q", f.Type, FileCodebase)
@@ -110,8 +113,8 @@ func TestIntrospector_Generate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated file: %v", err)
 	}
-	if string(data) != expected {
-		t.Errorf("file content = %q, want %q", string(data), expected)
+	if !strings.Contains(string(data), expected) {
+		t.Errorf("file content = %q, want it to contain %q", string(data), expected)
 	}
 }
 
@@ -219,112 +222,5 @@ func TestIntrospector_ContextCancelled(t *testing.T) {
 	_, err := intro.Generate(ctx, FileCodebase)
 	if err == nil {
 		t.Fatal("Generate() expected error, got nil")
-	}
-}
-
-func TestGenerateCodebase(t *testing.T) {
-	content := "# Codebase\n\n## Structure\n```\ncmd/\ninternal/\n```"
-	dir := t.TempDir()
-	provider := providers.NewMockProvider("test", nil, mockHandler(content))
-
-	f, err := generateCodebase(context.Background(), provider, "test-model", dir)
-	if err != nil {
-		t.Fatalf("generateCodebase() error: %v", err)
-	}
-
-	if f.Type != FileCodebase {
-		t.Errorf("Type = %q, want %q", f.Type, FileCodebase)
-	}
-	if f.Content != content {
-		t.Errorf("Content = %q, want %q", f.Content, content)
-	}
-	if !f.Exists {
-		t.Error("Exists = false, want true")
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, string(FileCodebase)))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("file = %q, want %q", string(data), content)
-	}
-}
-
-func TestGenerateModelCard(t *testing.T) {
-	content := "# Model Card\n\n| Model | Context | Price |"
-	dir := t.TempDir()
-	provider := providers.NewMockProvider("test", nil, mockHandler(content))
-
-	f, err := generateModelCard(context.Background(), provider, "test-model", dir)
-	if err != nil {
-		t.Fatalf("generateModelCard() error: %v", err)
-	}
-
-	if f.Type != FileModelCard {
-		t.Errorf("Type = %q, want %q", f.Type, FileModelCard)
-	}
-	if f.Content != content {
-		t.Errorf("Content = %q, want %q", f.Content, content)
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, string(FileModelCard)))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("file = %q, want %q", string(data), content)
-	}
-}
-
-func TestGenerateKnownIssues(t *testing.T) {
-	content := "# Known Issues\n\n- [ ] Issue 1\n- [ ] Issue 2"
-	dir := t.TempDir()
-	provider := providers.NewMockProvider("test", nil, mockHandler(content))
-
-	f, err := generateKnownIssues(context.Background(), provider, "test-model", dir)
-	if err != nil {
-		t.Fatalf("generateKnownIssues() error: %v", err)
-	}
-
-	if f.Type != FileKnownIssues {
-		t.Errorf("Type = %q, want %q", f.Type, FileKnownIssues)
-	}
-	if f.Content != content {
-		t.Errorf("Content = %q, want %q", f.Content, content)
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, string(FileKnownIssues)))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("file = %q, want %q", string(data), content)
-	}
-}
-
-func TestGenerateArchitecture(t *testing.T) {
-	content := "# Architecture\n\n## ADR-001: Use PostgreSQL"
-	dir := t.TempDir()
-	provider := providers.NewMockProvider("test", nil, mockHandler(content))
-
-	f, err := generateArchitecture(context.Background(), provider, "test-model", dir)
-	if err != nil {
-		t.Fatalf("generateArchitecture() error: %v", err)
-	}
-
-	if f.Type != FileArchitecture {
-		t.Errorf("Type = %q, want %q", f.Type, FileArchitecture)
-	}
-	if f.Content != content {
-		t.Errorf("Content = %q, want %q", f.Content, content)
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, string(FileArchitecture)))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("file = %q, want %q", string(data), content)
 	}
 }

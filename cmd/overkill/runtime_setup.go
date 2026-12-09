@@ -15,7 +15,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/api"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automation"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/browser"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/browser/devbrowser"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/compaction"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
@@ -24,6 +23,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cron"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/extensions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/introspection"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/lsp"
@@ -33,6 +33,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/pipeline"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/plan"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/playbooks"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -42,9 +43,9 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tasks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/messaging"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/walls"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/web"
 )
@@ -67,6 +68,10 @@ type runtimeServices struct {
 	Coordination *coordination.Store
 	FlowQueue    *agent.FlowQueue
 	Canvas       *web.CanvasStore
+	// Plugins runs installed plugins (nil when plugins.enabled = false).
+	// Nothing starts until an API server's StartBackground or a one-shot
+	// command starts it.
+	Plugins *pluginhost.Host
 }
 
 func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*runtimeServices, error) {
@@ -79,7 +84,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if home == "" {
 		return nil, fmt.Errorf("runtime: configuration directory required")
 	}
-	services := &runtimeServices{cfg: cfg, database: database, home: home, Tasks: tasks.NewStore(filepath.Join(home, "tasks"))}
+	services := &runtimeServices{cfg: cfg, database: database, home: home, Tasks: tasks.NewStore(filepath.Join(home, "tasks")), Plugins: pluginhost.New(cfg)}
 	compactionCtx, stopCompaction := context.WithTimeout(context.Background(), 10*time.Second)
 	historyFactory, historyErr := compaction.NewHistoryFactory(compactionCtx, cfg.Compaction, database)
 	stopCompaction()
@@ -92,7 +97,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 		LearningsQuerier:   plan.NewLearningsStore(filepath.Join(home, "learnings")),
 		FailHypoQuerier:    journal.NewFailedHypothesisStore(filepath.Join(home, "failed_hypotheses")),
 		MultimodalRegistry: multimodal.DefaultRegistry(nil),
-		ArchitectureWall:   walls.NewArchitectureWall(walls.ArchitectureConfig{}),
+		ArchitectureWall:   architectureWall(cfg.ArchWall, home),
 		RegressionBank:     walls.NewRegressionBank(walls.NewMemRegressionStore(), nil),
 		IntrospectDir:      filepath.Join(home, "introspection"), SkillExtractDir: filepath.Join(home, "skills"),
 		BrowserPolicy: tools.BrowserHostPolicy{Allowed: cfg.Browser.AllowedHosts, Blocked: cfg.Browser.BlockedHosts},
@@ -102,7 +107,7 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if err != nil {
 		return nil, err
 	}
-	base.TagsManager, err = tags.NewManager(filepath.Join(home, "tags"))
+	base.TagsManager, err = tags.NewManager(tagsStorePath(home))
 	if err != nil {
 		return nil, fmt.Errorf("runtime: tags: %w", err)
 	}
@@ -163,18 +168,8 @@ func newRuntimeServices(cfg *config.Config, database *sql.DB, home string) (*run
 	if gw, err := newDaemonAlarmGateway(); err == nil {
 		services.Alarm = gw
 	}
-	if cfg.Vision.Enabled || os.Getenv("ANTHROPIC_API_KEY") != "" {
-		key := cfg.Vision.APIKey
-		if key == "" {
-			key = os.Getenv("ANTHROPIC_API_KEY")
-		}
-		model := cfg.Vision.Model
-		if model == "" {
-			model = "claude-opus-4-5"
-		}
-		if key != "" {
-			base.VisionDescriber = vision.NewAnthropic(key, model)
-		}
+	if describer, _ := buildVisionDescriber(cfg); describer != nil {
+		base.VisionDescriber = describer
 	}
 	base.OuroborosWall = walls.NewOuroborosWall(walls.OuroborosConfig{})
 	if cfg.Ouroboros.Enabled {
@@ -229,7 +224,11 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: user hooks: %w", err)
 	}
 	verifierCtx, stopVerifier := context.WithCancel(context.Background())
-	verifier, err := newVerifierAdapter(verifierCtx, workspace)
+	var verifierOpts []verifierOption
+	if tq := r.cfg.TestQuality; tq.IsEnabled() {
+		verifierOpts = append(verifierOpts, withTestQuality(walls.NewTestQualityWall(walls.TestQualityConfig{Enabled: true, MinCoverage: tq.MinCoverage, RequireTests: tq.RequireTests, StrictMode: tq.StrictMode})))
+	}
+	verifier, err := newVerifierAdapter(verifierCtx, workspace, verifierOpts...)
 	if err != nil {
 		stopVerifier()
 		return tools.FactoryDeps{}, nil, err
@@ -242,6 +241,12 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	}()
 	deps := r.base
 	deps.CWD = workspace
+	// Introspection notes are per workspace (introspection.WorkspaceDir).
+	deps.IntrospectDir = introspection.WorkspaceDir(r.home, workspace)
+	if deps.Sandbox, err = sessionSandbox(ctx, r.cfg, workspace); err != nil {
+		return tools.FactoryDeps{}, nil, fmt.Errorf("runtime: %w", err)
+	}
+	deps.DisableBashValidators = !r.cfg.Security.BashValidatorsEnabled()
 	deps.Canvas = nil
 	canvasBound := false
 	boundCanvas := r.Canvas
@@ -303,7 +308,12 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.SessionIDProvider = sessIDProvider(func() string { return id })
 	deps.AlarmSessionFn = func() string { return id }
 	deps.LearnRecorder = skills.NewLearnTrigger(0, nil)
-	deps.AutoCommitter = automation.NewAutoCommitter(workspace, nil, nil)
+	// Stage autocommits follow [autocommit]; config.update switches them live.
+	deps.AutoCommitter = automation.NewAutoCommitter(workspace, nil, r.cfg.AutoCommit.Stages())
+	deps.AutoCommitter.SetTimeout(time.Duration(r.cfg.AutoCommit.TimeoutOrDefault()) * time.Second)
+	// Per-session git snapshots under refs/overkill/snapshots/<id>/ (never the
+	// user's branch); [git_snapshots] enables the automatic pre-tool ones.
+	gitSnapshots := agent.NewSessionCheckpointManager(workspace, id, r.cfg.GitSnapshots.KeepOrDefault(), r.cfg.GitSnapshots.Enabled)
 	deps.TasksStore = &sessionTasks{store: r.Tasks, id: id}
 	deps.SegmentsStore = memory.NewSegmentStore(filepath.Join(r.home, "segments", id), workspace)
 	deps.PipelineRunner = &pipelineRunnerAdapter{exec: pipeline.NewExecutor(pipeline.Config{})}
@@ -349,16 +359,25 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 	deps.LSPQuerier = newLSPManagerAdapter(deps.LSPManager)
 	options := browser.Options{Headless: r.cfg.Browser.Headless, Visible: !r.cfg.Browser.Headless, ChromePath: r.cfg.Browser.ChromePath, UserAgent: r.cfg.Browser.UserAgent, Timeout: r.cfg.Browser.Timeout}
 	deps.BrowserManager = browser.NewManager(options)
-	deps.DevBrowserManager = devbrowser.NewManager()
+	deps.DevBrowserManager = newDevBrowserManager()
 	subagents := setupSubagentSystemForWorkspace(r.cfg, workspace)
 	deps.SubagentManager = subagents.Manager
-	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen))
+	// Contracts with isolation:"worktree" run in their own git worktree
+	// (§8.5). No-op outside git repositories.
+	wt := resolveWorktreeManager(workspace)
+	newParallelRunner(wt, subagents.Manager, workspace)
+	// LATS races (lats_race, /lats), desktop-started contracts and the
+	// file-conflict view for this session.
+	orch := newOrchestration(r.cfg, id, workspace, subagents.Manager, wt)
+	deps.LATSRacer = orch
+	deps.ExtraTools = append(deps.ExtraTools, tts.New(r.cfg.TTS), messaging.New(r.cfg.Gateways), imagegen.New(r.cfg.ImageGen), mediagen.NewVideoTool(r.cfg.MediaGen, workspace), mediagen.NewMusicTool(r.cfg.MediaGen))
 	completionAuditor, stopAudit := newCompletionAuditor(r.cfg, workspace)
 	sessionExtensions := extensions.NewConfiguredManager(skillRegistry, r.cfg, r.home)
 	sessionExtensions.AddBackend(extensions.NewHooksBackend(hookRegistry))
 	var once sync.Once
-	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, Cleanup: func() {
+	runtime := &api.SessionRuntime{CheckCurrent: coordinationCurrent, ExtensionsManager: sessionExtensions, CompletionAuditor: completionAuditor, Hooks: hookRegistry, PostWriteVerifier: verifier, CheckpointSnapshotter: &checkpointSnapshotterAdapter{mgr: deps.CheckpointManager}, GoalStore: r.Goals, SubagentManager: &subagentManagerAdapter{mgr: subagents.Manager}, Orchestration: orch, GitSnapshots: gitSnapshots, AutoCommitter: deps.AutoCommitter, BtwMaxToolRounds: r.cfg.Btw.MaxToolRoundsOrDefault(), BtwMaxTokens: r.cfg.Btw.MaxAnswerTokens, Cleanup: func() {
 		once.Do(func() {
+			orch.Close()
 			stopAudit()
 			stopVerifier()
 			for _, child := range subagents.Manager.ActiveChildren() {
@@ -375,6 +394,7 @@ func (r *runtimeServices) bindSession(ctx context.Context, sess *session.Session
 			deps.DevBrowserManager.Shutdown()
 		})
 	}}
+	runtime.ConfigureAgent = sessionContextConfigurator(sessionAgentConfigurator(r.home), contextEngineEnv{cfg: r.cfg, home: r.home, workspace: workspace, orders: sharedOrders(r.base.StandingOrdersStore)})
 	if r.Compaction != nil {
 		runtime.HistoryCompactorFactory = func(provider providers.Provider) (agent.HistoryCompactor, bool, error) {
 			return r.Compaction.Build(provider, id)
@@ -405,12 +425,14 @@ func (r *runtimeServices) APIConfig(store session.Store) api.ServerConfig {
 		}
 	}
 	var goalReader func(context.Context, string) (*agent.Goal, error)
+	var goalControls api.GoalController
 	if r.Goals != nil {
 		goalReader = r.Goals.Get
+		goalControls = r.Goals
 	}
-	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
+	return api.ServerConfig{FlowQueue: r.FlowQueue, DashboardGoalReader: goalReader, GoalControls: goalControls, DashboardPlanReader: func(_ context.Context, id string) (*plan.Plan, error) {
 		return plan.NewStore(filepath.Join(r.home, "plans"), id).Load()
-	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus}
+	}, CoordStore: r.Coordination, Canvas: r.Canvas, Config: r.cfg, SessionStore: store, SessionRuntimeFactory: r.BuildSession, SkillsRegistry: skillRegistry, DB: r.database, TasksStore: &api.TasksStoreAdapter{S: r.Tasks}, LearningStore: r.Learning, CostTracker: r.Cost, MemoEngine: r.Memo, FeatureManager: featureMgr, FeaturesPath: featuresTOMLPath(), ExtensionsManager: extensionsMgr, ReadCache: speculative.NewReadCache(speculative.Options{}), SyncManager: syncManager, HotReloadBus: hotReloadBus, GatewayVision: r.base.VisionDescriber, PluginHost: r.Plugins}
 }
 
 // sessionTasks keeps normal agent tools within their owning session. The
@@ -508,4 +530,21 @@ func (s *sessionAlarms) Cancel(id string) bool {
 		}
 	}
 	return false
+}
+
+// tagsStorePath keeps tags in <home>/tags/tags.jsonl. Doctor's directory check
+// creates <home>/tags as a folder; older runtimes wrote a file at that path,
+// which is moved inside on first use.
+func tagsStorePath(home string) string {
+	dir := filepath.Join(home, "tags")
+	file := filepath.Join(dir, "tags.jsonl")
+	if info, err := os.Stat(dir); err == nil && info.Mode().IsRegular() {
+		legacy := dir + ".legacy"
+		if os.Rename(dir, legacy) == nil {
+			if os.MkdirAll(dir, 0o750) == nil {
+				_ = os.Rename(legacy, file)
+			}
+		}
+	}
+	return file
 }

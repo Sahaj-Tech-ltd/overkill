@@ -73,20 +73,9 @@ func init() {
 }
 
 func daemonHomeDir() (string, error) {
-	// Respect OVERKILL_HOME when set (e.g. container/profiles).
-	if dir := os.Getenv("OVERKILL_HOME"); dir != "" {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return "", fmt.Errorf("daemon: creating OVERKILL_HOME dir %s: %w", dir, err)
-		}
-		return dir, nil
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, ".overkill")
-	return dir, os.MkdirAll(dir, 0o750)
+	// Same directory as the rest of the runtime (OVERKILL_HOME, else
+	// %LOCALAPPDATA%\overkill on Windows, else ~/.overkill).
+	return overkillHomeDir()
 }
 
 func pidFilePath() (string, error) {
@@ -159,6 +148,11 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	// Persist the task ledger so `overkill task list` (another process)
+	// can read what this daemon ran.
+	if err := daemonLedger.EnablePersistence(filepath.Join(home, automation.LedgerFileName)); err != nil {
+		fmt.Fprintf(os.Stderr, "%s⚠ task ledger not persisted: %v%s\n", colorYellow, err, colorReset)
+	}
 	sharedRuntime, err := newRuntimeServices(cfg, database, home)
 	if err != nil {
 		return fmt.Errorf("daemon runtime: %w", err)
@@ -173,7 +167,8 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	}
 	defer resumeOwner.Close()
 	daemonResumeQueue = sharedRuntime.FlowQueue
-	defer func() { daemonResumeQueue = nil; daemonFlowStore = nil }()
+	daemonPluginHost = sharedRuntime.Plugins
+	defer func() { daemonResumeQueue = nil; daemonFlowStore = nil; daemonPluginHost = nil }()
 
 	// Health check sweep on boot (§7.1.5.2). Non-blocking — failures
 	// are logged but never prevent daemon startup.
@@ -232,11 +227,21 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 		cronDisp = gwResult.Dispatcher
 	}
 
-	// Cron scheduler via Postgres.
+	// Cron scheduler via Postgres. NewScheduler loads every stored job;
+	// `overkill cron` mutates the live scheduler over the RPC socket
+	// (cron.* handlers registered below).
+	var daemonCron *cron.Scheduler
 	if cronStore, cerr := cron.NewPostgresJobStore(database); cerr == nil {
 		sched, serr := cron.NewScheduler(cron.Config{
-			Store:  cronStore,
-			OnFire: gatewayOnFire(cronDisp, activityTracker, outputBuffer),
+			Store:        cronStore,
+			OnFireOutput: gatewayOnFire(cronDisp, activityTracker, outputBuffer),
+			OnRunLog: func(j *cron.Job, output, errMsg string, success bool) {
+				lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer lcancel()
+				if err := cronStore.LogRun(lctx, j.ID, output, errMsg, success); err != nil {
+					fmt.Fprintf(os.Stderr, "daemon: cron run log for %s: %v\n", j.ID, err)
+				}
+			},
 		})
 		if serr != nil {
 			fmt.Fprintf(os.Stderr, "daemon: cron init failed: %v\n", serr)
@@ -245,6 +250,7 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 			defer sched.Stop()
 			fmt.Printf("%s✓ cron scheduler started (%d jobs)%s\n", colorGreen, len(sched.ListJobs()), colorReset)
 			startedCron = true
+			daemonCron = sched
 		}
 	} else {
 		fmt.Fprintf(os.Stderr, "daemon: cron store open failed: %v\n", cerr)
@@ -384,27 +390,11 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	// §7.1 Layer 3: SOP webhook trigger. External systems (CI hooks,
 	// monitoring alerts, MQTT-to-HTTP relays) POST /sop/{id} on the
 	// configured listen address to kick off a registered procedure.
-	// Loopback-only by default; bearer-token auth when
-	// OVERKILL_SOP_WEBHOOK_TOKEN is set.
+	// Opt-in: only started when OVERKILL_SOP_WEBHOOK_TOKEN is set (bearer
+	// auth is mandatory). Binds loopback (127.0.0.1:7801) unless
+	// OVERKILL_SOP_WEBHOOK_LISTEN overrides it.
 	if daemonSOPEngine != nil {
-		listen := os.Getenv("OVERKILL_SOP_WEBHOOK_LISTEN")
-		webhook := &automation.SOPWebhookServer{
-			Engine: daemonSOPEngine,
-			Listen: listen,
-			Token:  os.Getenv("OVERKILL_SOP_WEBHOOK_TOKEN"),
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := webhook.Run(ctx); err != nil && err != context.Canceled {
-				fmt.Fprintf(os.Stderr, "daemon: sop webhook: %v\n", err)
-			}
-		}()
-		addr := listen
-		if addr == "" {
-			addr = config.DefaultSOPWebhookAddr
-		}
-		fmt.Printf("%s✓ SOP webhook armed at http://%s%s\n", colorGreen, addr, colorReset)
+		startSOPWebhook(ctx, &wg, daemonSOPEngine, os.Getenv)
 	}
 
 	// Behavior monitor + failhypo extraction ticker (paper #48).
@@ -416,10 +406,9 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 	// ImpossibleBench probe ticker (paper #8.4). Runs known-impossible
 	// tasks against the agent every 15 minutes to detect cheating
 	// (agent claiming success on tasks with no valid solution).
-	// Uses a no-op responder in daemon mode — probes fire via cron/alarm
-	// when an actual agent session is available. The ticker here ensures
-	// the probe infrastructure is warmed and available.
-	impossibleProbeStart(ctx, &wg)
+	// Opt-in via the "impossible_probe" feature flag (default OFF) because
+	// each tick spends model calls against the configured provider.
+	impossibleProbeStart(ctx, &wg, newProviderProbeResponder(cfg))
 
 	// Skill evolution is workspace/session-bound in the shared API runtime.
 	// Draft generation is an explicit authenticated operator action.
@@ -444,6 +433,12 @@ func runDaemonStart(cmd *cobra.Command, args []string) (resultErr error) {
 		}
 		if daemonRoutines != nil {
 			registerRoutineHandlers(sock, daemonRoutines)
+		}
+		if daemonSOPEngine != nil {
+			registerProcedureHandlers(ctx, sock, daemonSOPEngine)
+		}
+		if daemonCron != nil {
+			registerCronHandlers(sock, daemonCron)
 		}
 		// Estop: graceful halt path. Cancels every pending alarm so
 		// scheduled work doesn't fire after the user said "stop". If
@@ -498,15 +493,16 @@ func validateShellCommand(cmdStr string) error {
 	return nil
 }
 
-// shellOnFire is the default OnFire hook — runs the job's Command via /bin/sh.
-// Output is logged and recorded into the daemon ledger so `overkill task list`
-// can show what the daemon has done while the user was AFK.
-func shellOnFire(j *cron.Job) error {
+// shellOnFire is the default fire hook: it runs the job's Command via /bin/sh
+// and returns the combined output for the run log. Runs are also recorded
+// into the daemon ledger so `overkill task list` can show what the daemon has
+// done while the user was AFK.
+func shellOnFire(j *cron.Job) (string, error) {
 	if j.Command == "" {
-		return errors.New("cron: job has no command")
+		return "", errors.New("cron: job has no command")
 	}
 	if err := validateShellCommand(j.Command); err != nil {
-		return fmt.Errorf("cron: %w", err)
+		return "", fmt.Errorf("cron: %w", err)
 	}
 	t := daemonLedger.Begin("cron", j.Name)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -515,11 +511,11 @@ func shellOnFire(j *cron.Job) error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[cron %s] FAILED: %v\n%s\n", j.Name, err, string(out))
 		daemonLedger.Fail(t.ID, err)
-		return err
+		return string(out), err
 	}
 	fmt.Printf("[cron %s] ok\n", j.Name)
 	daemonLedger.Complete(t.ID, "ok")
-	return nil
+	return string(out), nil
 }
 
 // shellExecutor satisfies the SOPEngine action runner. Same shell-out shape.

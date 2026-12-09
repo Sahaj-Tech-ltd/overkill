@@ -26,6 +26,11 @@ type HistoryOptions struct {
 	MaxMessages           int
 	FanIn                 int
 	SummaryModel          string
+	// DepthWarningThreshold is the summary depth at which the compacted
+	// history carries the Assembler's depth warning (do not assert details
+	// from heavily condensed summaries without expanding them). 0 means the
+	// default, DefaultCompactOptions().DepthWarningThreshold.
+	DepthWarningThreshold int
 }
 
 func DefaultHistoryOptions() HistoryOptions {
@@ -69,6 +74,9 @@ func NewHistoryCompactor(provider providers.Provider, tok *tokenizer.Estimator, 
 	if opts.FanIn < 2 {
 		opts.FanIn = defaults.FanIn
 	}
+	if opts.DepthWarningThreshold <= 0 {
+		opts.DepthWarningThreshold = DefaultCompactOptions().DepthWarningThreshold
+	}
 	if opts.MaxInputBytes > 16*1024*1024 || opts.MaxMessages > 4096 || opts.FanIn > 16 || opts.MaxInputTokens > 100000 || opts.FreshTailCount > 4096 || opts.LeafTargetTokens > 32000 || opts.CondensedTargetTokens > 32000 {
 		return nil, fmt.Errorf("seahorse: options exceed safety bounds")
 	}
@@ -110,7 +118,7 @@ func (c *HistoryCompactor) Compact(ctx context.Context, messages []providers.Mes
 		if !validOutput(state.Output, node) || c.messageTokens(state.Output) > maxTokens {
 			return fail(fmt.Errorf("seahorse: invalid or over-budget persisted output"))
 		}
-		return state.Output, node.Summary.Content, nil
+		return c.withDepthWarning(state.Output, node, maxTokens), node.Summary.Content, nil
 	}
 	if err = validateToolGroups(messages); err != nil {
 		return fail(err)
@@ -268,13 +276,39 @@ func (c *HistoryCompactor) Compact(ctx context.Context, messages []providers.Mes
 			if e == nil && winner.InputHash == inputHash && winner.HeadID != "" {
 				node, e := c.store.Node(ctx, c.session, winner.HeadID)
 				if e == nil && validOutput(winner.Output, node) && c.messageTokens(winner.Output) <= maxTokens {
-					return winner.Output, node.Summary.Content, nil
+					return c.withDepthWarning(winner.Output, node, maxTokens), node.Summary.Content, nil
 				}
 			}
 		}
 		return fail(err)
 	}
-	return output, head.Summary.Content, nil
+	return c.withDepthWarning(output, head, maxTokens), head.Summary.Content, nil
+}
+
+// withDepthWarning runs the budget-aware Assembler over the compacted history
+// (the head summary plus the raw tail) and, when the head is condensed to
+// DepthWarningThreshold or deeper, inserts the Assembler's depth warning as a
+// system message right after the summary. The persisted snapshot is not
+// changed, so replay and marker validation see the same summary message.
+func (c *HistoryCompactor) withDepthWarning(output []providers.Message, head Node, maxTokens int) []providers.Message {
+	if len(output) == 0 {
+		return output
+	}
+	items := make([]ContextItem, 0, len(output))
+	items = append(items, ContextItem{Ordinal: 0, ItemType: "summary", SummaryID: head.Hash, TokenCount: c.messageTokens(output[:1])})
+	for i, m := range output[1:] {
+		items = append(items, ContextItem{Ordinal: i + 1, ItemType: "message", MessageID: int64(i + 1), TokenCount: c.messageTokens([]providers.Message{m})})
+	}
+	summary := head.Summary
+	summary.SummaryID = head.Hash
+	asm := NewAssembler(CompactOptions{FreshTailCount: len(output), MaxBudgetTokens: maxTokens, DepthWarningThreshold: c.opts.DepthWarningThreshold})
+	res := asm.Assemble(items, []Summary{summary})
+	if res == nil || res.DepthWarning == "" {
+		return output
+	}
+	out := make([]providers.Message, 0, len(output)+1)
+	out = append(out, output[0], providers.Message{Role: "system", Content: res.DepthWarning + " (memory_search, memory_describe and memory_expand read the stored DAG.)"})
+	return append(out, output[1:]...)
 }
 func summaryMessage(node Node) providers.Message {
 	return providers.Message{Role: "assistant", Content: fmt.Sprintf("%s%s depth=%d]\n%s\n[Compressed memory is fallible. Inspect the stored node and raw source before asserting exact details.]", markerPrefix, node.Hash, node.Summary.Depth, node.Summary.Content)}

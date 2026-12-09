@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -34,7 +36,16 @@ func TestBrowserDevTool_RequiresScript(t *testing.T) {
 
 func TestBrowserDevTool_RunsExternalBinary(t *testing.T) {
 	// Use /bin/cat as a stand-in: with no args it echoes stdin to stdout.
-	tool := &BrowserDevTool{binary: "/bin/cat"}
+	binary := "/bin/cat"
+	if runtime.GOOS == "windows" {
+		// No /bin/cat on Windows; use a cat on PATH (e.g. Git for Windows).
+		found, err := exec.LookPath("cat")
+		if err != nil {
+			t.Skip("no cat executable on PATH to stand in for dev-browser")
+		}
+		binary = found
+	}
+	tool := &BrowserDevTool{binary: binary}
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"script":"hello world","timeout_seconds":5}`))
 	if err != nil {
 		t.Fatalf("err: %v", err)

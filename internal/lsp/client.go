@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -128,7 +129,11 @@ func (c *Client) workspacePath(file string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("lsp: cannot resolve workspace: %w", err)
 	}
-	if !filepath.IsAbs(file) {
+	// Only plain relative paths are workspace-relative. On Windows a rooted
+	// path without a drive (\etc\x) or a drive-relative one (C:x) is not
+	// absolute, but it names a location outside the workspace spelling, so
+	// it is resolved by filepath.Abs and then containment-checked.
+	if !filepath.IsAbs(file) && filepath.VolumeName(file) == "" && !os.IsPathSeparator(file[0]) {
 		file = filepath.Join(rootPath, file)
 	}
 	file, err = filepath.Abs(file)
@@ -177,10 +182,10 @@ func resolveExistingAncestor(path string) (string, error) {
 func (c *Client) validateLocations(locations []Location) error {
 	for _, location := range locations {
 		u, err := url.Parse(location.URI)
-		if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !filepath.IsAbs(u.Path) {
+		if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !filepath.IsAbs(uriLocalPath(u)) {
 			return fmt.Errorf("lsp: invalid local result URI")
 		}
-		if err := c.validatePath(u.Path); err != nil {
+		if err := c.validatePath(uriLocalPath(u)); err != nil {
 			return err
 		}
 	}
@@ -578,7 +583,17 @@ func pathToURI(p string) string {
 	if err != nil {
 		abs = p
 	}
-	u := &url.URL{Scheme: "file", Path: abs}
+	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	if runtime.GOOS == "windows" {
+		// RFC 8089: C:\dir\x.go is file:///C:/dir/x.go and the UNC path
+		// \\host\share\x.go is file://host/share/x.go.
+		if vol := filepath.VolumeName(abs); strings.HasPrefix(vol, `\\`) {
+			host, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "//"), "/")
+			u.Host, u.Path = host, "/"+rest
+		} else if !strings.HasPrefix(u.Path, "/") {
+			u.Path = "/" + u.Path
+		}
+	}
 	return u.String()
 }
 
@@ -591,5 +606,22 @@ func URIToPath(uri string) string {
 	if err != nil {
 		return uri
 	}
-	return u.Path
+	return uriLocalPath(u)
+}
+
+// uriLocalPath maps a parsed file URI to an OS path. On Unix it is the URI
+// path unchanged; on Windows /C:/x becomes C:\x and a non-local host becomes
+// a UNC path.
+func uriLocalPath(u *url.URL) string {
+	if runtime.GOOS != "windows" {
+		return u.Path
+	}
+	p := u.Path
+	if u.Host != "" && u.Host != "localhost" {
+		return `\\` + u.Host + filepath.FromSlash(p)
+	}
+	if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
 }

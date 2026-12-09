@@ -41,6 +41,8 @@ func withTempHome(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	// os.UserHomeDir reads USERPROFILE on Windows.
+	t.Setenv("USERPROFILE", dir)
 }
 
 func TestFetchCatalog_Live(t *testing.T) {

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>48 Features Nobody Else Has | overkill</title>
+<meta name="description" content="48 things Overkill does that no other AI harness has. Verified against 9 open-source codebases. The rest we stole (proudly) or share." />
+<link rel="canonical" href="https://overkill.my/exclusives" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>🐘</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/styles.css?v=3" />
+<style>
+  .ex-page { padding: clamp(48px,6vw,100px) 0; }
+  .ex-page h1 { font-family: var(--display); font-size: clamp(32px,5vw,64px); font-weight:700; letter-spacing:-0.04em; margin-bottom:12px; }
+  .ex-page .sub { color: var(--fg-2); font-size: clamp(14px,1.2vw,17px); max-width: 56ch; margin-bottom:48px; line-height:1.65; }
+  .ex-domain { margin-bottom: 56px; }
+  .ex-domain h3 { font-family: var(--display); font-weight:700; font-size: 22px; color: var(--accent); margin-bottom: 6px; letter-spacing:-0.02em; }
+  .ex-domain .dc { color: var(--fg-2); font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+  .ex-table { width:100%; border-collapse:collapse; }
+  .ex-table th, .ex-table td { text-align:left; padding: 12px 16px; border-bottom:1px solid var(--line); font-size:13px; }
+  .ex-table th { color: var(--muted); font-size:11px; letter-spacing:0.08em; text-transform:uppercase; font-weight:600; }
+  .ex-table td:first-child { color: var(--accent); font-family:var(--display); font-weight:600; width:40px; }
+  .ex-table td:nth-child(2) { font-weight:600; color: var(--fg); }
+  .ex-table td:nth-child(3) { color: var(--fg-2); font-size:12px; font-family:var(--mono); max-width: 320px; }
+  .ex-table tr:hover td { background: var(--bg-2); }
+  .back { display:inline-block; margin-top:40px; font-size:13px; color:var(--muted); }
+  .back:hover { color:var(--fg); }
+  .disclaimer { background: var(--bg-2); border: 1px solid var(--line); padding: 20px 24px; border-radius: 8px; margin-bottom: 48px; font-size: 13px; color: var(--fg-2); line-height: 1.6; }
+  .disclaimer strong { color: var(--fg); }
+</style>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/"><span class="glyph">🐘</span>overkill</a>
+      <div class="nav-right">
+        <a class="btn btn-ghost" href="/">← Home</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="ex-page">
+    <div class="wrap">
+      <!-- ⚠️ SYNC BLOCK: exclusives-count -->
+      <!-- SOURCE OF TRUTH: this file (exclusives.html). Count = 48. -->
+      <!-- Derived files: README.md, SKILL.md, master plan §12b. Update ALL when count changes. -->
+      <h1>48 things nobody else has.</h1>
+      <p class="sub">Built on top of <b>100+ research papers</b>, months of internal dogfooding, and every gripe we've ever had with existing tools. Verified against 9 open-source codebases — Codex, OpenClaw, Hermes, ZeroClaw, PicoClaw, OpenCode, OpenClaude, Warp, and Pi. <b>48 of Overkill's features have no competitor counterpart.</b> The rest we either stole (proudly, from the best) or share with the ecosystem.</p>
+
+      <div class="disclaimer">
+        <strong>What's NOT here:</strong> Ink+React TUI (OpenClaude has the same stack), 104+ providers (models.dev is OpenCode's catalog, we use it), $shell shortcuts (OpenClaude shipped that first), @mentions, history undo/retry, tool approval gating, per-tool allow-lists, semantic recall, context chips, pipeline executors, sub-agent delegation, permission escalation dialogs, path traversal guards, daemon lifecycle, setup wizards — all either standard patterns or things our competitors shipped first.<br><br>
+        <strong>What IS here:</strong> The stuff that makes Overkill feel like Overkill. Personality, paranoia, accessibility-first design, and features so specific they'd only exist in a harness built by someone who actually uses it at 2am.
+      </div>
+
+      <div class="strip" style="margin-bottom:48px;border-radius:0;">
+        <div class="wrap" style="padding:0;">
+          <div class="strip-grid" style="grid-template-columns: repeat(5, 1fr);">
+            <div class="strip-item"><span class="strip-n">48</span><span class="strip-l">genuine exclusives</span></div>
+            <div class="strip-item"><span class="strip-n">100+</span><span class="strip-l">papers &amp; gripes</span></div>
+            <div class="strip-item"><span class="strip-n">9</span><span class="strip-l">codebases audited</span></div>
+            <div class="strip-item"><span class="strip-n">405</span><span class="strip-l">total features</span></div>
+            <div class="strip-item"><span class="strip-n">1</span><span class="strip-l">elephant</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. Personality & Soul -->
+      <div class="ex-domain">
+        <h3>1. Personality &amp; Soul <span style="color:var(--muted);font-weight:400;font-size:14px;">(10 exclusives)</span></h3>
+        <div class="dc">Nobody else ships a personality engine. Everyone is "helpful assistant" in a trench coat. We have an elephant, a kitchen brigade, and a movie quote database.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Memo thinking indicator with context-matched elephant phrases</td><td>🐘 "Sniffing out the bug like a truffle pig" — 40+ phrases matched to what the agent is actually doing</td></tr>
+          <tr><td>2</td><td>Cooking mode — full kitchen brigade personality</td><td>"Heard, chef. Fire in." / "86 the hallucinations" / "*wipes down station*" — multi-tier, time-of-day aware</td></tr>
+          <tr><td>3</td><td>Frustration detection + tone mirroring</td><td>Detects ALL CAPS shouting, drops preamble, matches urgency. "i SAID push it" → deploys immediately, no lecture</td></tr>
+          <tr><td>4</td><td>Caveman mode auto-escalation as token budget tightens</td><td>Monitors remaining context window, progressively compresses output style to fit more work in</td></tr>
+          <tr><td>5</td><td>DOOM / Commander Keen / Blake Stone via js-dos</td><td>Nobody else ships retro FPS games inside an AI harness. Completely unserious, intentionally shipped</td></tr>
+          <tr><td>6</td><td>Fun facts engine (actual trivia, not LLM hallucinations)</td><td>Grace Hopper's moth, rubber duck debugging studies, real CS history — sourced, not generated</td></tr>
+          <tr><td>7</td><td>Relationship Engine — style inference + cold start</td><td>Infers communication style, verbosity, depth, and urgency from your first message. Cold start manager surfaces tailored onboarding. Blind spot detector flags repeated task types</td></tr>
+          <tr><td>8</td><td>Model Fingerprint Tracker + BootCalibrate</td><td>Identifies model family from ID, maps known context windows. Detects cross-session model changes, emits calibration prompt</td></tr>
+          <tr><td>9</td><td>Movie Quotes Engine — 60+ quotes, 13 categories</td><td>Context-matched movie quotes with repeat-avoidance. Not generated — curated. "I've seen things you people wouldn't believe" hits different about your CI pipeline</td></tr>
+          <tr><td>10</td><td>BeatRecorder — relationship milestones</td><td>Tracks relationship moments: first failure, first success, first late-night session. Not metrics — history together</td></tr>
+        </table>
+      </div>
+
+      <!-- 2. Situational Awareness -->
+      <div class="ex-domain">
+        <h3>2. Situational Awareness <span style="color:var(--muted);font-weight:400;font-size:14px;">(3 exclusives)</span></h3>
+        <div class="dc">Every other harness goes prompt → action with zero reflection. Overkill does a pre-action pass considering content type, user context, and available tools.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Pre-action situational reflection</td><td>Classifies content type (research/emotional/code/casual), checks user context, inventories available tools (TTS, vision, messaging), decides best modality before responding</td></tr>
+          <tr><td>2</td><td>Adaptive modality selection per content type</td><td>Dense research → offers audio narration (frees visual working memory). Code → structured diff. Emotional → minimal, just acknowledgment</td></tr>
+          <tr><td>3</td><td>Sequential multi-item processor with per-item routing</td><td>Batch of 5 items → each routed to best modality independently. Not one-size-fits-all</td></tr>
+        </table>
+      </div>
+
+      <!-- 3. Security & Trust -->
+      <div class="ex-domain">
+        <h3>3. Security &amp; Trust <span style="color:var(--muted);font-weight:400;font-size:14px;">(8 exclusives)</span></h3>
+        <div class="dc">Our security model assumes the agent WILL be jailbroken and builds defense-in-depth around that premise.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>DM pairing gate with cryptographic 8-char challenges</td><td>Telegram/WhatsApp/Discord users must be explicitly approved before the agent responds. Cryptographic handshake, not a whitelist</td></tr>
+          <tr><td>2</td><td>Deploy-hours wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — late at night and on Friday evening (your windows, your time zone) deploy commands, pushes to protected branches and auth or migration edits wait for your explicit OK, or are refused with action = block</td></tr>
+          <tr><td>3</td><td>Receipt chain — cryptographic append-only audit</td><td>Every tool dispatch produces a tamper-evident hash-chained receipt. Prove exactly what the agent did, in order</td></tr>
+          <tr><td>4</td><td>Injection scanner with encoded-bypass detection</td><td>35+ deny patterns. Catches base64, URL-encoded, and Unicode-homoglyph injection attempts. Decode-and-rescan pipeline</td></tr>
+          <tr><td>5</td><td>AES-256-GCM encryption at rest with auto-generated master key</td><td>Secrets, session data, and pairing state encrypted on disk. Key auto-generated on first run, never leaves the machine</td></tr>
+          <tr><td>6</td><td>Prompt rewriter — anti-bloat + sycophancy reduction</td><td>Strips verbose system prompts, rewrites sycophantic patterns, removes "as an AI" hedging. Combined approach nobody else ships</td></tr>
+          <tr><td>7</td><td>Architecture Walls — multi-gate quality system</td><td>Ouroboros (adversarial code review), loop detection (steers, then stops, an agent repeating the same call or failure), MCP shield (tool isolation), regression bank, test quality scoring, truth source verification. Not one wall — a fortress</td></tr>
+          <tr><td>8</td><td>ImpossibleBench Probe</td><td>Background ticker periodically injects unsolvable tasks to detect reward-hacking and cheating at runtime. If your agent never says "I can't do that," it's lying</td></tr>
+        </table>
+      </div>
+
+      <!-- 4. Multi-Agent & Orchestration -->
+      <div class="ex-domain">
+        <h3>4. Multi-Agent &amp; Orchestration <span style="color:var(--muted);font-weight:400;font-size:14px;">(8 exclusives)</span></h3>
+        <div class="dc">Everyone has sub-agents. Nobody has our specific execution models, contract system, or self-improvement pipeline.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>LATS multi-branch parallel task exploration with winner-cancel</td><td>Spawns N parallel branches. First to succeed wins — losers cancelled immediately, saving compute. Git worktree isolation per branch</td></tr>
+          <tr><td>2</td><td>Kanban Board task pipeline (oven.go)</td><td>Visual board-based task decomposition. Tasks move through columns, tracked by the agent. Named after a kitchen</td></tr>
+          <tr><td>3</td><td>/btw side-branch — shared context, read-only, promote back</td><td>Fork a conversation with full parent context, explore freely, promote findings back. Explicit promote/discard semantics</td></tr>
+          <tr><td>4</td><td>Evolution Engine — agent teaches itself</td><td>Hot path records every turn. Cold path: success judge → pattern cluster (≥3 matches) → skill draft generation → secret scan → atomic apply with backup. Agent creates its own skills</td></tr>
+          <tr><td>5</td><td>Contract-Driven Autonomy with acceptance tests</td><td>Formal contracts: goal, scope, out-of-scope, automated acceptance checks. EnforcedTool gates all filesystem mutations through scope. RunAcceptance() proves the work</td></tr>
+          <tr><td>6</td><td>ACP — Agent Communication Protocol</td><td>Formal inter-agent protocol with server+client. Agents talk to agents in a structured language, not JSON blobs. Distinct from plugin RPC</td></tr>
+          <tr><td>7</td><td>FileStateTracker — subagent conflict detection</td><td>Tracks which files each subagent reads/writes. Detects conflicts: child writes files parent read. Prevents the "two agents editing the same file" disaster</td></tr>
+          <tr><td>8</td><td>playbook_* tools — versioned procedure templates</td><td>Reusable executable procedure templates with versioned evolution. Refine creates child versions. Like Makefiles for AI workflows, but they learn</td></tr>
+        </table>
+      </div>
+
+      <!-- 5. Memory & Context -->
+      <div class="ex-domain">
+        <h3>5. Memory &amp; Context <span style="color:var(--muted);font-weight:400;font-size:14px;">(3 exclusives)</span></h3>
+        <div class="dc">Most harnesses have some form of memory. Ours is architecturally distinct.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Three-level LCM compaction pipeline</td><td>Summary → extraction → compression across three passes with a dedicated cheap model. More aggressive than single-pass approaches</td></tr>
+          <tr><td>2</td><td>Auto-memory extraction via forked agent</td><td>Spawns a child agent whose ONLY job is to extract durable facts from the transcript. Parent keeps working, child mines memories in parallel</td></tr>
+          <tr><td>3</td><td>Seahorse hierarchical DAG summarization</td><td>Builds a directed acyclic graph of conversation topics, summarizes at each node, traverses to reconstruct context. Prevents summary drift in long sessions</td></tr>
+        </table>
+      </div>
+
+      <!-- 6. Execution & Control -->
+      <div class="ex-domain">
+        <h3>6. Execution &amp; Control <span style="color:var(--muted);font-weight:400;font-size:14px;">(4 exclusives)</span></h3>
+        <div class="dc">Control surfaces beyond start/stop. Flow state that survives crashes.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Emergency stop broadcasting to ALL in-flight runs</td><td>One /estop kills every running agent turn, every sub-agent, every tool execution simultaneously. Global, not per-session</td></tr>
+          <tr><td>2</td><td>Mid-run steering injection between tool iterations</td><td>"Actually do X instead" injected mid-turn without stopping. Steering queue consumed between tool calls</td></tr>
+          <tr><td>3</td><td>Forethinker — impact assessment per pending tool call</td><td>Before executing any tool, assesses blast radius, data mutation scope, and reversibility. Flags high-risk operations</td></tr>
+          <tr><td>4</td><td>CheckpointFlow — full state machine with bounded resume</td><td>Persists flow state on stop/crash/EStop. Auto-injects resume context so the agent knows exactly where it left off. Bounded resume attempts prevent infinite restart loops</td></tr>
+        </table>
+      </div>
+
+      <!-- 7. Diagnostics & Observability -->
+      <div class="ex-domain">
+        <h3>7. Diagnostics &amp; Observability <span style="color:var(--muted);font-weight:400;font-size:14px;">(3 exclusives)</span></h3>
+        <div class="dc">When things go wrong, Overkill doesn't just error out — it diagnoses.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Diagnostic Escalator — 10-tier error ladder</td><td>Classifies errors into a 10-rung ladder: simple retry → dependency fix → structural fix. Emits diagnostic_suggestion events. Ships with failhypo_search to avoid repeating dead-end debugging loops</td></tr>
+          <tr><td>2</td><td>Credit/Correlation Analysis</td><td>Retrospective credit assignment: computes lift per action type with confidence buckets. Surfaces which actions correlate with session success vs failure across history</td></tr>
+          <tr><td>3</td><td>DriftDetector</td><td>Monitors divergence between intended and actual codebase state. If the plan says "use Postgres" and someone dropped a SQLite file, it notices</td></tr>
+        </table>
+      </div>
+
+      <!-- 8. Speculative & Performance -->
+      <div class="ex-domain">
+        <h3>8. Speculative Execution &amp; Tooling <span style="color:var(--muted);font-weight:400;font-size:14px;">(4 exclusives)</span></h3>
+        <div class="dc">Idle time isn't wasted. Tools that think before you ask.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Speculative Execution Engine</td><td>During idle time, predicts next tool call and pre-fetches data via TTL+LRU cache (32MB). Worker pool with file-relationship heuristics (test-pair, package-neighbor). Accepts/discards on new input</td></tr>
+          <tr><td>2</td><td>Post-write file verification for well-formedness</td><td>Validates Go syntax after every file write before committing. Catches LLM-generated syntax errors before they compound</td></tr>
+          <tr><td>3</td><td>segment_* tools — codebase segmentation by labeled globs</td><td>"Show me auth code" → segment labeled 'auth' with semantic relevance scores. Pure function, no LLM call needed</td></tr>
+          <tr><td>4</td><td>features.Manager — feature flags for prompt behavior</td><td>Gates prompt sections behind feature flags. Ship experimental personality tweaks without rebuilding. A/B test prompt variations in production</td></tr>
+        </table>
+      </div>
+
+      <!-- 9. Agent Architecture -->
+      <div class="ex-domain">
+        <h3>9. Agent Architecture <span style="color:var(--muted);font-weight:400;font-size:14px;">(5 exclusives)</span></h3>
+        <div class="dc">The harness knows what it's doing. The agent knows what the harness did.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Shell Command Wrapper (overkill_done)</td><td>Every command returns <code>overkill_done: exit=N:cwd:/path</code>. Agent observes exit code + final working directory deterministically. No guessing whether a command succeeded or where it left the filesystem</td></tr>
+          <tr><td>2</td><td>Command Timeout Enforcement</td><td>Every shell command sent with timeout. Agent NEVER gets stuck by an infinite loop. On timeout: partial output + exit signal. Agent decides retry/extend/abandon. User never unsticks</td></tr>
+          <tr><td>3</td><td>Central Gateway Piping</td><td>Ouroboros findings, Red Team results, compaction events, journal alerts — all routed back through the gateway into agent context. Agent always knows what the harness is doing. No side-channel fragmentation</td></tr>
+          <tr><td>4</td><td>Pre-Read Architecture on Boot</td><td>Agent reads architecture docs + domain glossary + project context BEFORE starting work. Never reads midway. Front-loading maximizes GPU KV-cache hits (DeepSeek 256K-block alignment). Both plan and build agents do this</td></tr>
+          <tr><td>5</td><td>Two-Step Forethought</td><td>Before any write: calculates secondary impacts (what ELSE breaks?) and edge cases. Mandatory pre-action reflection. Think twice, act once</td></tr>
+        </table>
+      </div>
+
+      <a class="back" href="/">← back to overkill.my</a>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <a class="brand" href="/"><span class="glyph">🐘</span>overkill</a>
+      <nav>
+        <a href="https://github.com/Sahaj-Tech-ltd/overkill">GitHub</a>
+        <a href="/memo">Memo</a>
+        <a href="/">Home</a>
+      </nav>
+      <div class="fineprint">© 2026 overkill · 48 things nobody else has · the rest we stole or share</div>
+    </div>
+  </footer>
+</body>
+</html>

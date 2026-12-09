@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -50,7 +51,8 @@ func parsePorcelainFields(fields []string) []Worktree {
 		}
 		switch {
 		case strings.HasPrefix(line, "worktree "):
-			cur.Path = strings.TrimPrefix(line, "worktree ")
+			// git prints forward slashes on Windows; compare as native paths.
+			cur.Path = filepath.FromSlash(strings.TrimPrefix(line, "worktree "))
 		case strings.HasPrefix(line, "HEAD "):
 			cur.HEAD = strings.TrimPrefix(line, "HEAD ")
 		case strings.HasPrefix(line, "branch "):

@@ -92,7 +92,7 @@ func (s *Server) handlePairingDeny(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "pairing not configured", http.StatusServiceUnavailable)
 		return
 	}
-	if err := ps.RemoveSender(body.Channel, body.SenderID, "default"); err != nil {
+	if err := ps.DenySender(body.Channel, body.SenderID, "default", "web"); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

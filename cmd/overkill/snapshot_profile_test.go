@@ -6,6 +6,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -60,7 +61,7 @@ func TestSnapshotExportsStayInProfileAndDoNotOverwrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0600 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 { // Windows has no Unix permission bits
 			t.Fatalf("snapshot permissions %v", info.Mode())
 		}
 		data, err := os.ReadFile(path)

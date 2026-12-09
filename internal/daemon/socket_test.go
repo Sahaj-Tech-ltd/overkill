@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/testsocket"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -185,12 +187,31 @@ func TestSocket_BadJSONReturnsBadRequest(t *testing.T) {
 }
 
 func TestSocketPath_UnderHome(t *testing.T) {
+	t.Setenv("OVERKILL_HOME", "")
 	p, err := SocketPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(p, ".overkill/daemon.sock") {
-		t.Errorf("socket path not under .overkill: %s", p)
+	// Same directory as the rest of the runtime (config.ConfigDir: ~/.overkill,
+	// or %LOCALAPPDATA%\overkill on Windows).
+	dir, err := config.ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "daemon.sock"); len(want) <= 100 && p != want {
+		t.Errorf("socket path = %s, want %s", p, want)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(p), "overkill/daemon.sock") {
+		t.Errorf("socket path not under the overkill dir: %s", p)
+	}
+}
+
+func TestSocketPath_FollowsOverkillHome(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OVERKILL_HOME", dir)
+	p, err := SocketPath()
+	if err != nil || p != filepath.Join(dir, "daemon.sock") {
+		t.Fatalf("SocketPath() = %q, %v", p, err)
 	}
 }
 

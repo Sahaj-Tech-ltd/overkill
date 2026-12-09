@@ -3,6 +3,7 @@ package session
 import (
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestStash(t *testing.T) *StashStore {
@@ -91,5 +92,44 @@ func TestStash_Persist(t *testing.T) {
 	}
 	if got != "persisted" {
 		t.Fatalf("got %q want persisted", got)
+	}
+}
+
+func TestStashPopAndTrim(t *testing.T) {
+	store, err := NewStashStore(filepath.Join(t.TempDir(), "stash.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Pop(""); err == nil {
+		t.Fatal("pop on empty stash must fail")
+	}
+	first, _ := store.Save("first draft")
+	time.Sleep(2 * time.Millisecond)
+	if _, err := store.Save("second draft"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if _, err := store.Save("third draft"); err != nil {
+		t.Fatal(err)
+	}
+	newest, err := store.Pop("")
+	if err != nil || newest.Text != "third draft" {
+		t.Fatalf("pop newest = %+v, %v", newest, err)
+	}
+	byID, err := store.Pop(first)
+	if err != nil || byID.Text != "first draft" {
+		t.Fatalf("pop by id = %+v, %v", byID, err)
+	}
+	for _, text := range []string{"a", "b", "c"} {
+		time.Sleep(2 * time.Millisecond)
+		_, _ = store.Save(text)
+	}
+	dropped, err := store.Trim(2)
+	if err != nil || dropped != 2 {
+		t.Fatalf("trim dropped %d, %v", dropped, err)
+	}
+	list, _ := store.List()
+	if len(list) != 2 || list[0].Text != "c" || list[1].Text != "b" {
+		t.Fatalf("after trim: %+v", list)
 	}
 }

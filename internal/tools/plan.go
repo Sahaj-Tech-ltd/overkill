@@ -36,6 +36,12 @@ type PlanSetTool struct{ q PlanQuerier }
 
 func NewPlanSetTool(q PlanQuerier) *PlanSetTool { return &PlanSetTool{q: q} }
 func (t *PlanSetTool) Name() string             { return "plan_set" }
+func (t *PlanSetTool) Description() string {
+	return "Set (replace) the session's active plan: a title plus an ordered checklist of items shown to the user. Use at the start of multi-step work; tick items off with plan_check."
+}
+func (t *PlanSetTool) Schema() json.RawMessage { return planSetSchema }
+
+var planSetSchema = json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"Short plan title."},"items":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Ordered plan steps."}},"required":["items"]}`)
 
 type planSetInput struct {
 	Title string   `json:"title"`
@@ -66,6 +72,12 @@ type PlanCheckTool struct{ q PlanQuerier }
 
 func NewPlanCheckTool(q PlanQuerier) *PlanCheckTool { return &PlanCheckTool{q: q} }
 func (t *PlanCheckTool) Name() string               { return "plan_check" }
+func (t *PlanCheckTool) Description() string {
+	return "Mark an item of the active plan as done (with an optional note), or set undo=true to return it to pending. Returns the updated plan."
+}
+func (t *PlanCheckTool) Schema() json.RawMessage { return planCheckSchema }
+
+var planCheckSchema = json.RawMessage(`{"type":"object","properties":{"item_id":{"type":"string","description":"Id of the plan item (from plan_set/plan_status)."},"note":{"type":"string","description":"Optional completion note."},"undo":{"type":"boolean","description":"If true, uncheck the item back to pending."}},"required":["item_id"]}`)
 
 type planCheckInput struct {
 	ItemID string `json:"item_id"`
@@ -105,6 +117,10 @@ type PlanStatusTool struct{ q PlanQuerier }
 
 func NewPlanStatusTool(q PlanQuerier) *PlanStatusTool { return &PlanStatusTool{q: q} }
 func (t *PlanStatusTool) Name() string                { return "plan_status" }
+func (t *PlanStatusTool) Description() string {
+	return "Return the session's active plan with item ids and states, plus the count of remaining items."
+}
+func (t *PlanStatusTool) Schema() json.RawMessage { return emptyObjectSchemaGroupB }
 
 func (t *PlanStatusTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.q == nil {
@@ -124,6 +140,10 @@ type PlanClearTool struct{ q PlanQuerier }
 
 func NewPlanClearTool(q PlanQuerier) *PlanClearTool { return &PlanClearTool{q: q} }
 func (t *PlanClearTool) Name() string               { return "plan_clear" }
+func (t *PlanClearTool) Description() string {
+	return "Discard the session's active plan. Use when the work is finished or the plan is abandoned."
+}
+func (t *PlanClearTool) Schema() json.RawMessage { return emptyObjectSchemaGroupB }
 
 func (t *PlanClearTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.q == nil {

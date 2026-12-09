@@ -26,6 +26,12 @@ func NewCheckpointSnapshotTool(m *checkpoint.Manager, sessionFn func() string) *
 }
 
 func (t *CheckpointSnapshotTool) Name() string { return "checkpoint_snapshot" }
+func (t *CheckpointSnapshotTool) Description() string {
+	return "Snapshot the current contents of the given files so they can be rolled back later with checkpoint_restore. Call before destructive edits or deletions."
+}
+func (t *CheckpointSnapshotTool) Schema() json.RawMessage { return checkpointSnapshotSchema }
+
+var checkpointSnapshotSchema = json.RawMessage(`{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"description":"File paths to capture."},"reason":{"type":"string","description":"Optional reason recorded with the checkpoint."}},"required":["paths"]}`)
 
 type checkpointSnapshotInput struct {
 	Paths  []string `json:"paths"`
@@ -70,6 +76,10 @@ func NewCheckpointListTool(m *checkpoint.Manager, sessionFn func() string) *Chec
 }
 
 func (t *CheckpointListTool) Name() string { return "checkpoint_list" }
+func (t *CheckpointListTool) Description() string {
+	return "List file checkpoints created in the current session, with their ids and timestamps."
+}
+func (t *CheckpointListTool) Schema() json.RawMessage { return emptyObjectSchemaGroupB }
 
 func (t *CheckpointListTool) Execute(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.mgr == nil {
@@ -97,6 +107,12 @@ func NewCheckpointRestoreTool(m *checkpoint.Manager) *CheckpointRestoreTool {
 }
 
 func (t *CheckpointRestoreTool) Name() string { return "checkpoint_restore" }
+func (t *CheckpointRestoreTool) Description() string {
+	return "Restore files to the contents captured in a checkpoint, overwriting current changes. Returns any paths that were skipped."
+}
+func (t *CheckpointRestoreTool) Schema() json.RawMessage { return checkpointRestoreSchema }
+
+var checkpointRestoreSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Checkpoint id (from checkpoint_snapshot/checkpoint_list)."}},"required":["id"]}`)
 
 type checkpointRestoreInput struct {
 	ID string `json:"id"`

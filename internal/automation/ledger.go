@@ -87,6 +87,10 @@ type Ledger struct {
 	tasks        map[string]*LedgerTask
 	maxEntries   int
 	terminalSink TerminalSink
+	// persistPath, when set by EnablePersistence, receives a JSON snapshot
+	// after every Begin and Update. writeMu orders those writes.
+	persistPath string
+	writeMu     sync.Mutex
 }
 
 // SetTerminalSink installs a hook that fires once per task when it
@@ -129,8 +133,10 @@ func (l *Ledger) BeginOwned(source, name string, ownerPID int) *LedgerTask {
 	l.mu.Lock()
 	l.tasks[t.ID] = t
 	l.evictLocked()
+	snap := *t
 	l.mu.Unlock()
-	return t
+	l.persist()
+	return &snap
 }
 
 // Heartbeat bumps the task's UpdatedAt without changing state. Used by
@@ -185,6 +191,7 @@ func (l *Ledger) Update(id string, state TaskState, result string, err error) {
 	}
 	sink := l.terminalSink
 	l.mu.Unlock()
+	l.persist()
 	if firing {
 		func() {
 			defer func() {

@@ -89,6 +89,8 @@ type FinalReport struct {
 	Elapsed    time.Duration       `json:"elapsed"`
 	Reason     string              `json:"reason,omitempty"`
 	LastOutput string              `json:"last_output,omitempty"`
+	// Isolation is set for children that ran in their own worktree.
+	Isolation *IsolationReport `json:"isolation,omitempty"`
 }
 
 // OutputResult is the per-ExpectedOutput verdict.

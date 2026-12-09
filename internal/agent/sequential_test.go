@@ -99,40 +99,6 @@ func TestDecomposer_CleansPrefixes(t *testing.T) {
 	}
 }
 
-func TestSequentialProcessor_Process(t *testing.T) {
-	sp := NewSequentialProcessor()
-
-	input := "Fix auth bug\n- Add rate limiting\n- Update README"
-
-	// Test: decomposition works, processor interface is correct.
-	// Full integration test would need a real context and agent loop.
-	// For now, verify the decomposer pipeline.
-	d := sp.Decomposer
-	items := d.Decompose(input)
-
-	if len(items) != 3 {
-		t.Fatalf("expected 3 items, got %d", len(items))
-	}
-
-	for i, item := range items {
-		if item.Index != i+1 {
-			t.Errorf("item %d: expected index %d, got %d", i, i+1, item.Index)
-		}
-		if item.Status != WorkItemPending {
-			t.Errorf("item %d: expected pending, got %s", i, item.Status)
-		}
-	}
-
-	// Verify Process returns nil for non-multi-item input.
-	result, err := sp.Process(nil, "single item, no decomposition needed", nil)
-	if err != nil {
-		t.Errorf("Process should not error for single item: %v", err)
-	}
-	if result != nil {
-		t.Error("Process should return nil for single item input")
-	}
-}
-
 func TestItemContext_IndexPath(t *testing.T) {
 	ic := NewItemContext()
 

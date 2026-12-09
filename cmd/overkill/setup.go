@@ -337,7 +337,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	fmt.Printf("  %s%s✓ Setup complete! Starting Overkill...%s\n", colorBold, colorGreen, colorReset)
 	fmt.Println()
 
-	return runAgent(cmd, args)
+	return runAgent(cmd, nil)
 }
 
 // arrowSelect renders a scrollable list with arrow-key navigation.

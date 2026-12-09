@@ -294,7 +294,7 @@ func containsZshGlobQualifiers(ctx ValidationCtx) bool {
 func validateShellSyntax(ctx ValidationCtx) Result {
 	findings, err := security.ShellSyntaxFindings(ctx.Command)
 	if len(findings) > 0 {
-		return Result{Behavior: Deny, Reason: "dangerous_shell_syntax", Message: findings[0].Description}
+		return Result{Behavior: Deny, Reason: ReasonDangerousShellSyntax, Message: findings[0].Description}
 	}
 	if err != nil {
 		return Result{Behavior: Ask, Reason: "unparsed_shell_syntax", Message: "Command syntax could not be inspected safely"}

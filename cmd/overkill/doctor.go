@@ -104,11 +104,11 @@ func init() {
 const maxBackups = 7
 
 func backupDir() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("home dir: %w", err)
 	}
-	return filepath.Join(home, ".overkill", "backups"), nil
+	return filepath.Join(home, "backups"), nil
 }
 
 func dbName() string {

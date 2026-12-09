@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/audit"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automemory"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/events"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/features"
@@ -20,6 +21,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -27,6 +29,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/speculative"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours"
 )
 
 // InputKind classifies user input routing (shell vs NL).
@@ -70,7 +73,10 @@ type SubagentChild struct {
 }
 
 type Agent struct {
-	mu                    sync.RWMutex
+	mu sync.RWMutex
+	// ctxEngines holds host prompt sections, host slash commands, stream
+	// notices and the harness-event digest (context_engines.go).
+	ctxEngines            contextEngineState
 	evolutionEngine       *learning.Engine
 	provider              providers.Provider
 	toolRegistry          *tools.Registry
@@ -96,12 +102,16 @@ type Agent struct {
 	maxSteps              int
 	disableAtMentions     bool
 	mentionWorkspace      string
+	commandsCfg           config.CommandsConfig // /deepplan, /variant, /diff limits; see SetCommandsConfig
 	_sessionID            string
 	_sidMu                sync.RWMutex
 	approvalFn            ApprovalFunc
+	approvalRequestFn     ApprovalRequestFunc
 	allowedTools          map[string]bool
 	questionFn            QuestionFunc
 	permLedger            *security.Ledger
+	escalationFn          EscalationFunc      // asks to lift overridable blocks (nil: blocks are final)
+	approvedCalls         map[string][]string // pattern ids cleared per exact tool call
 	// maxToolOutputChars is the safety-net truncation limit. Compressors
 	// run first; if output still exceeds this, it's truncated with a
 	// "[...truncated N chars, showing first X...]" marker. Default 8000.
@@ -110,6 +120,15 @@ type Agent struct {
 	// the hot read in react.go's tool dispatch path doesn't need a.mu
 	// (SetPrivilegeGate writes via Store).
 	privilege atomic.Pointer[security.PrivilegeGate]
+	// safety is the user.yaml safety profile as enforced for this session
+	// (see SetSafetyPolicy). Nil means no profile: built-in behaviour.
+	safety atomic.Pointer[safetyRules]
+	// deployGate is the deploy-hours wall (deploy_hours.go).
+	deployGate atomic.Pointer[deployhours.Gate]
+	// loops watches each turn for repeated calls and failures (loop_detect.go).
+	loops loopDetector
+	// alertSink receives safety-wall alerts (loop detector, deploy hours).
+	alertSink atomic.Pointer[alertSinkBox]
 	// configuredReadonly is the configuration ceiling, independent of an
 	// optional runtime gate. Installing a writer gate cannot bypass it.
 	configuredReadonly atomic.Bool
@@ -126,6 +145,9 @@ type Agent struct {
 	// caller's responsibility — the agent treats an empty return as "nothing
 	// to add" and never blocks the loop on it.
 	contextProviderFn func(ctx context.Context, sessionID string) string
+	// externalSlash handles slash commands the agent does not know (plugin
+	// commands); see SetExternalSlashHandler.
+	externalSlash ExternalSlashHandler
 	// eventFn, if set, is fired (best-effort, fire-and-forget) at known
 	// lifecycle moments: tool_call, compact, error. Plugins subscribe.
 	eventFn func(event string, payload map[string]any)
@@ -192,6 +214,9 @@ type Agent struct {
 	// thinkingLevel controls the model's extended thinking budget.
 	// Valid values: off, minimal, low, medium, high, x-high.
 	thinkingLevel string
+	// thinkingBudgetTokens overrides the level's token budget when > 0
+	// (config thinking.budget_tokens).
+	thinkingBudgetTokens int
 	// mode tracks the current plan/build mode. "plan" means
 	// analysis-only; "build" (default) allows execution.
 	mode string
@@ -199,9 +224,6 @@ type Agent struct {
 	// When Enabled, the agent emits a short natural-language preamble
 	// via the event callback before every tool execution.
 	thinkConfig ThinkConfig
-	// seqProcessor is the sequential multi-item processor. Lazily
-	// allocated on first use when seqEnabled is true.
-	seqProcessor *SequentialProcessor
 	// classifier is the content classifier for pre-action reflection
 	// (§8.6.2). Allocated once, reused across turns.
 	classifier *ContentClassifier
@@ -272,7 +294,8 @@ type Agent struct {
 	// when token utilization is high (>= compressTrigger). Failures fall
 	// back to the original prompt; never blocks Run().
 	promptCompressor PromptCompressor
-	compressTrigger  float64 // utilization fraction; default 0.7
+	compressTrigger  float64       // utilization fraction; default 0.7
+	compressTimeout  time.Duration // per-call compressor deadline; 0 = 8s
 
 	// skillRegistry, if set, contributes an "Active skills:" section to the
 	// system prompt every turn. See skills_prompt.go for selection rules.
@@ -290,6 +313,22 @@ type Agent struct {
 	// is per-turn factual (git status, jira ticket). Errors/panics are
 	// recovered; empty return means "no personality directive this turn".
 	personalityProviderFn func() string
+
+	// soulPath, if set, names the user-edited soul.md re-read every turn so
+	// edits apply without restarting the session. See SetSoulFile.
+	soulPath string
+
+	// spendLedger, if set, gates every model call on configured dollar
+	// limits and records each call's usage. See SetSpendLedger.
+	spendLedger atomic.Pointer[spendLedgerBox]
+
+	// modeLevel is the autonomy level last selected by configuration or an
+	// interactive mode change, reported by ModeState when no AutoMode
+	// controller is installed (supervised, full, readonly).
+	modeLevel string
+	// configuredLevel is the trusted configuration level; leaving plan mode
+	// with "build" restores it.
+	configuredLevel string
 
 	// diagEscalator climbs the 10-tier diagnostic ladder (§4.13) on each
 	// agent step error. Lazily constructed by emitRecovery; per-session
@@ -320,6 +359,8 @@ type Agent struct {
 	// /rollback commands via the gateway. Uses git under the hood.
 	// Nil-safe — when unset, slash commands return "not configured".
 	checkpointManager *CheckpointManager
+	// btw holds the latest /btw side exchange and its limits (btw.go).
+	btw btwState
 
 	// learningRecorder receives a class key on each Run() that succeeds
 	// after a prior Run() failed with the same class — the "I recovered
@@ -400,6 +441,10 @@ type Agent struct {
 	// speculation, if set, predicts the next action after a turn
 	// completes (idle-time speculative execution). See speculation.Engine.
 	speculation *speculation.Engine
+	// bootNotice is appended to the system prompt for bootNoticeTurns
+	// completed turns (see SetBootNotice).
+	bootNotice      string
+	bootNoticeTurns int
 	// autoMemory, if set, extracts durable facts from the transcript
 	// on AfterTurn (port from Claude Code's extractMemories).
 	autoMemory          *automemory.Extractor
@@ -428,6 +473,15 @@ func (a *Agent) SetSpeculation(e *speculation.Engine) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.speculation = e
+}
+
+// Speculation returns the idle-time speculation engine, or nil when none is
+// attached. The engine predicts the next request after a turn ends, so its
+// result is read after the turn stream has closed (RPC speculation.next).
+func (a *Agent) Speculation() *speculation.Engine {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.speculation
 }
 
 // SetCompletionAuditor wires the anti-lazy-LLM completion auditor.
@@ -501,6 +555,7 @@ func (a *Agent) SetAutoMemory(e *automemory.Extractor) {
 	defer a.mu.Unlock()
 	if e != nil {
 		e.SetUsageObserver(func(ctx context.Context, model string, usage providers.Usage) error {
+			recordSpend(ctx, model, usage)
 			err := recordGoalUsage(ctx, usage)
 			if obs := a.usageObserver.Load(); obs != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
 				func() { defer func() { _ = recover() }(); obs.fn(model, usage) }()
@@ -514,8 +569,56 @@ func (a *Agent) SetAutoMemory(e *automemory.Extractor) {
 // DiscardSpeculation cancels any running speculation (called when
 // the user sends a new message).
 func (a *Agent) DiscardSpeculation() {
-	if a.speculation != nil {
-		a.speculation.Discard()
+	a.mu.RLock()
+	spec := a.speculation
+	a.mu.RUnlock()
+	if spec != nil {
+		spec.Discard()
+	}
+}
+
+// Done is closed when the agent is shut down. Lets out-of-package observers
+// (event forwarders, bus subscribers) release resources with the session.
+func (a *Agent) Done() <-chan struct{} {
+	if a == nil || a.sessionCtx == nil {
+		return nil
+	}
+	return a.sessionCtx.Done()
+}
+
+// SetBootNotice appends text to the system prompt for the next `turns`
+// completed turns (e.g. the §4.16 recalibration probe after a model swap).
+// Empty text or turns <= 0 clears it.
+func (a *Agent) SetBootNotice(text string, turns int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if text == "" || turns <= 0 {
+		a.bootNotice, a.bootNoticeTurns = "", 0
+		return
+	}
+	a.bootNotice, a.bootNoticeTurns = text, turns
+}
+
+// BootNotice returns the active boot notice ("" when none or expired).
+func (a *Agent) BootNotice() string { return a.bootNoticeSection() }
+
+func (a *Agent) bootNoticeSection() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.bootNoticeTurns <= 0 {
+		return ""
+	}
+	return a.bootNotice
+}
+
+func (a *Agent) consumeBootNoticeTurn() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.bootNoticeTurns > 0 {
+		a.bootNoticeTurns--
+		if a.bootNoticeTurns == 0 {
+			a.bootNotice = ""
+		}
 	}
 }
 
@@ -569,6 +672,8 @@ func (a *Agent) SetAutoMode(level string) {
 	defer a.mu.Unlock()
 	a.configuredReadonly.Store(level == "readonly")
 	a.planReadonly.Store(false)
+	a.configuredLevel = level
+	a.mode = ""
 	a.setAutoModeLocked(level)
 }
 
@@ -577,10 +682,16 @@ func (a *Agent) setInteractiveAutoMode(level string, planning bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.planReadonly.Store(planning)
+	if planning {
+		a.mode = "plan"
+	} else {
+		a.mode = "build"
+	}
 	a.setAutoModeLocked(level)
 }
 
 func (a *Agent) setAutoModeLocked(level string) {
+	a.modeLevel = level
 	switch level {
 	case "safe", "yolo", "auto":
 		a.autoMode = NewAutoMode(level)
@@ -602,6 +713,24 @@ func (a *Agent) SetThinkingLevel(level string) {
 	a.thinkingLevel = level
 }
 
+// SetThinkingBudgetTokens sets the thinking token budget override
+// (0 = use the level's default budget).
+func (a *Agent) SetThinkingBudgetTokens(n int) {
+	if n < 0 {
+		n = 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.thinkingBudgetTokens = n
+}
+
+// ThinkingBudgetTokens returns the thinking token budget override.
+func (a *Agent) ThinkingBudgetTokens() int {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.thinkingBudgetTokens
+}
+
 // ThinkingLevel returns the current thinking level setting.
 func (a *Agent) ThinkingLevel() string {
 	a.mu.RLock()
@@ -610,9 +739,13 @@ func (a *Agent) ThinkingLevel() string {
 }
 
 // Mode returns the current plan/build mode. Defaults to "build" if unset.
+// Plan read-only mode (from /plan or ApplyMode("plan")) always reports "plan".
 func (a *Agent) Mode() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.planReadonly.Load() {
+		return "plan"
+	}
 	if a.mode == "" {
 		return "build"
 	}
@@ -1241,16 +1374,22 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 			obs.fn(userInput)
 		}()
 	}
+	a.emit("user_message", map[string]any{"content": userInput, "session_id": a.SessionID()})
 
 	// §7.5 slash commands: handle /safe, /auto, /yolo, /plan, /build
 	// before entering the agent loop. Commands return an immediate response
 	// and short-circuit normal processing.
+	if msg, handled := a.handleHostSlash(ctx, userInput); handled {
+		return &RunResult{Response: msg, Model: a.Model()}, nil
+	}
 	if cmd := ParseSlashCommand(userInput); cmd != nil {
-		if msg, handled := a.handleSlashCommand(cmd); handled {
+		if msg, handled := a.handleSlashCommandContext(ctx, cmd); handled {
 			if cmd.Command != "build" || !a.hasFreshLoadedPlan() {
 				return &RunResult{Response: msg, Model: a.Model()}, nil
 			}
 		}
+	} else if msg, handled := a.handleExternalSlash(ctx, userInput); handled {
+		return &RunResult{Response: msg, Model: a.Model()}, nil
 	}
 
 	goalCtx, goalTurn, goalErr := a.beginGoalTurn(ctx)
@@ -1360,6 +1499,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// The shared request builder adds a current capability-aware modality hint
 	// for Run and Stream, without mutating the session's system prompt.
 
+	a.beginDigestTurn()
 	a.mu.Lock()
 	a.history = append(a.history, providers.Message{
 		Role:    "user",
@@ -1402,6 +1542,7 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 	// so the model knows about user preferences before responding.
 	a.injectLearningCorrections(userInput)
 
+	a.resetLoops()
 	result := &RunResult{
 		Model: a.Model(),
 	}
@@ -1457,6 +1598,13 @@ func (a *Agent) runAdmitted(ctx context.Context, userInput string) (runResult *R
 		}
 
 		if stepResult.Done {
+			if stepResult.LoopStop != "" {
+				result.Blocked = true
+				result.BlockReason = stepResult.LoopStop
+				result.Response = stepResult.LoopStop
+				a.emitCompletion(ctx, userInput, "failure", runStart, []string{stepResult.LoopStop})
+				return result, nil
+			}
 			if stepResult.VerificationFailure != "" {
 				result.Blocked = true
 				result.BlockReason = stepResult.VerificationFailure
@@ -1863,8 +2011,15 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 	// Personality directive (§4.16): long-lived character/tone block. Comes
 	// AFTER skills so skills can't be drowned by tone instructions, and BEFORE
 	// per-turn context so factual data wins when it conflicts with vibes.
+	// The user's soul.md comes first so dynamic directives can refine it.
+	if soul := a.soulSection(); soul != "" {
+		prompt = prompt + "\n\n" + soul
+	}
 	if persona := a.personalitySection(); persona != "" {
 		prompt = prompt + "\n\n" + persona
+	}
+	if notice := a.bootNoticeSection(); notice != "" {
+		prompt = prompt + "\n\n" + notice
 	}
 	// Append plugin/host-supplied per-turn context (git status, jira ticket,
 	// project conventions, etc.). The comment used to claim "the callback
@@ -1896,16 +2051,28 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 		}
 		gcancel()
 	}
+	// Host reference sections (introspection notes, ...). Compressible.
+	if extra := a.renderPromptSections(requestCtx, false); extra != "" {
+		prompt += "\n\n" + extra
+	}
 	// Caveman Mode (master plan §4.4): escalate bluntness as token budget
 	// approaches the cap so the model voluntarily compresses its output.
 	prompt = a.applyCaveman(prompt)
 	// LLMLingua-style prompt compression (master plan §4.4): when budget
 	// utilization is high, run the assembled prompt through a compressor
 	// LLM call. Failures fall back to the original prompt silently.
-	prompt = a.applyPromptCompression(prompt)
+	prompt = a.applyPromptCompressionCtx(requestCtx, prompt)
 	// Reload scoped instructions after compression so current guidance is retained verbatim.
 	prompt = a.withInstructions(prompt)
 	prompt = a.withEvolutionGuidance(requestCtx, prompt)
+	// Verbatim host sections (standing orders) and harness notes are added
+	// after compression so they reach the model exactly as written.
+	if extra := a.renderPromptSections(requestCtx, true); extra != "" {
+		prompt += "\n\n" + extra
+	}
+	if digest := a.harnessDigestSection(); digest != "" {
+		prompt += "\n\n" + digest
+	}
 
 	thinkingLevel := a.ThinkingLevel()
 
@@ -1916,6 +2083,8 @@ func (a *Agent) buildRequest(contexts ...context.Context) providers.Request {
 		MaxTokens:     a.maxTokens,
 		SystemPrompt:  prompt,
 		ThinkingLevel: thinkingLevel,
+
+		ThinkingBudgetTokens: a.ThinkingBudgetTokens(),
 	}
 }
 
@@ -1934,6 +2103,10 @@ func (a *Agent) buildToolDefs() []providers.Tool {
 					"name":  name,
 					"error": fmt.Sprintf("%v", err),
 				})
+				continue
+			}
+			if a.toolHidden(t.Name()) {
+				// Denied by the session's safety profile.
 				continue
 			}
 			definition := providers.Tool{Name: t.Name(), Description: "Execute tool: " + t.Name()}
@@ -2115,8 +2288,14 @@ func (a *Agent) BudgetReport() *BudgetReport {
 	}(); memBlock != "" {
 		systemPrompt = systemPrompt + "\n\n" + memBlock
 	}
+	if soul := a.soulSection(); soul != "" {
+		systemPrompt = systemPrompt + "\n\n" + soul
+	}
 	if persona := a.personalitySection(); persona != "" {
 		systemPrompt = systemPrompt + "\n\n" + persona
+	}
+	if notice := a.bootNoticeSection(); notice != "" {
+		systemPrompt = systemPrompt + "\n\n" + notice
 	}
 
 	return a.budgetEstimator.Estimate(msgs, systemPrompt, toolDefs)
@@ -2294,10 +2473,10 @@ func (a *Agent) Compact(ctx context.Context) (compactResult *CompactResult, comp
 			SystemPrompt: "You produce dense factual summaries of prior conversation.",
 		}
 
-		if err := checkGoalBudget(ctx); err != nil {
+		if err := checkModelCall(ctx); err != nil {
 			return nil, err
 		}
-		resp, err := a.provider.Complete(ctx, req)
+		resp, err := a.currentProvider().Complete(ctx, req)
 		if usageErr := recordProviderUsage(ctx, usageResponseModel(req.Model, resp), resp.Usage, resp.UsageReported); usageErr != nil {
 			return nil, usageErr
 		}
@@ -2362,11 +2541,31 @@ func (a *Agent) Compact(ctx context.Context) (compactResult *CompactResult, comp
 type Approval struct {
 	Allow   bool
 	Persist bool // remember choice for the rest of the session
+	// Unasked marks a decision the ApprovalFunc made without asking anyone
+	// (e.g. the API's default level). It is not written to the ledger.
+	Unasked bool
 }
 
 // ApprovalFunc is invoked by the agent before executing a risky tool. It must
 // block until the user decides. If nil, the agent auto-allows.
 type ApprovalFunc func(toolName string, args string, risk string) Approval
+
+// ApprovalRequest describes one tool call awaiting a decision. ToolCallID is
+// the provider-assigned call ID (the same ID carried by the EventToolStart
+// for this call); it is empty on paths that have no call ID. Ctx ends when
+// the turn is cancelled.
+type ApprovalRequest struct {
+	Ctx        context.Context
+	ToolCallID string
+	ToolName   string
+	Args       string
+	Risk       string
+}
+
+// ApprovalRequestFunc is the call-aware form of ApprovalFunc. When set it is
+// used instead of ApprovalFunc. It must block until the user decides or
+// req.Ctx ends (which counts as a refusal).
+type ApprovalRequestFunc func(req ApprovalRequest) Approval
 
 // SetContextProvider installs a callback that returns extra system-prompt
 // text to inject before each turn. Used by the TUI to bridge plugin context
@@ -2401,6 +2600,33 @@ func (a *Agent) SetPersonalityProvider(fn func() string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.personalityProviderFn = fn
+}
+
+// SetSoulFile names the soul.md whose content is added to the system prompt
+// every turn (re-read each time, so edits apply mid-session). Pass "" to
+// disable. Missing or empty files contribute nothing.
+func (a *Agent) SetSoulFile(path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.soulPath = path
+}
+
+// SetCompactionTriggers applies compaction.soft_trigger_percent and
+// hard_trigger_percent to this agent's context budget. Zero or out-of-range
+// values keep the current threshold. Automatic compaction still waits for the
+// 80% budget warning, so a soft trigger below 80 compacts at 80.
+func (a *Agent) SetCompactionTriggers(softPct, hardPct int) {
+	if a.budgetEstimator != nil {
+		a.budgetEstimator.SetTriggerPercents(softPct, hardPct)
+	}
+}
+
+// soulSection returns the framed soul.md block, or "" when none is set.
+func (a *Agent) soulSection() string {
+	a.mu.RLock()
+	path := a.soulPath
+	a.mu.RUnlock()
+	return personality.LoadSoulPrompt(path)
 }
 
 // personalitySection returns the directive block from the installed provider,
@@ -2446,6 +2672,7 @@ func (a *Agent) emit(event string, payload map[string]any) {
 	if bus != nil {
 		bus.Emit(EventKind(event), payload)
 	}
+	a.observeHarnessEvent(event, payload)
 }
 
 // scanInjection runs the injection-class scanners over plugin-supplied
@@ -2499,6 +2726,17 @@ func (a *Agent) SetApprovalFunc(fn ApprovalFunc) {
 	}
 }
 
+// SetApprovalRequestFunc installs a call-aware approval callback. It takes
+// precedence over SetApprovalFunc; pass nil to fall back to it.
+func (a *Agent) SetApprovalRequestFunc(fn ApprovalRequestFunc) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.approvalRequestFn = fn
+	if a.allowedTools == nil {
+		a.allowedTools = make(map[string]bool)
+	}
+}
+
 // SetPermissionLedger attaches a ledger that records every approval decision
 // for the /permissions overlay.
 func (a *Agent) SetPermissionLedger(l *security.Ledger) {
@@ -2546,20 +2784,85 @@ func (a *Agent) PermissionLog() []security.LedgerEntry {
 	return l.Entries()
 }
 
+// isDangerousCall reports whether a shell tool call runs a command on the
+// dangerous list. Non-shell tools are never "dangerous" in this sense.
+func isDangerousCall(toolName, args string) bool {
+	switch toolName {
+	case "shell", "bash", "pty_shell":
+	default:
+		return false
+	}
+	var in map[string]any
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return IsDangerousTool(args)
+	}
+	for _, key := range []string{"command", "cmd", "input", "script"} {
+		if v, ok := in[key].(string); ok && IsDangerousTool(v) {
+			return true
+		}
+	}
+	return false
+}
+
 // approvalCheck is invoked from the react/stream loops to ask the user before
 // running a risky tool. It returns true if the call may proceed.
 func (a *Agent) approvalCheck(toolName, args, risk string) bool {
+	return a.approvalCheckFor(context.Background(), "", toolName, args, risk)
+}
+
+// approvalCheckFor is approvalCheck with the call's context and ID, passed to
+// a call-aware approval callback.
+func (a *Agent) approvalCheckFor(ctx context.Context, callID, toolName, args, risk string) bool {
+	// Evaluated before taking a.mu: the wall may run git to find the branch.
+	wallAsks := a.deployHoursConfirm(toolName, args)
 	a.mu.RLock()
 	fn := a.approvalFn
-	requiresApproval := a.autoMode != nil && a.autoMode.Level.NeedsApproval(risk == "high")
-	if a.allowedTools[toolName] {
+	if reqFn := a.approvalRequestFn; reqFn != nil {
+		fn = func(toolName, args, risk string) Approval {
+			return reqFn(ApprovalRequest{Ctx: ctx, ToolCallID: callID, ToolName: toolName, Args: args, Risk: risk})
+		}
+	}
+	auto := a.autoMode
+	level := AutonomyLevel("supervised")
+	if auto != nil {
+		level = auto.Level
+	}
+	// "Allow for this chat" never covers a dangerous command or a call the
+	// deploy-hours wall asks about; those always ask.
+	if a.allowedTools[toolName] && !isDangerousCall(toolName, args) && !wallAsks {
 		a.mu.RUnlock()
 		return true
 	}
 	a.mu.RUnlock()
 
-	if fn == nil {
-		return !requiresApproval
+	if a.PolicyRequiresApproval(toolName, args, risk) {
+		// The safety profile requires a decision at every autonomy level.
+		if fn == nil {
+			// Nobody can be asked: refuse what needs approval.
+			a.recordPermission(toolName, args, "deny", risk, "unattended", "the safety profile requires approval and nobody can be asked")
+			return false
+		}
+	} else if auto == nil {
+		// No autonomy level (legacy supervised): a client, when there is one,
+		// is asked about every medium- and high-risk tool; headless runs go ahead.
+		if fn == nil {
+			return true
+		}
+	} else {
+		// Yolo asks only for dangerous shell commands (git push, rm -rf, curl|sh…);
+		// safe asks for everything; auto never asks.
+		dangerous := risk == "high"
+		if level == AutonomyYolo {
+			dangerous = isDangerousCall(toolName, args)
+		}
+		if !level.NeedsApproval(dangerous) {
+			return true
+		}
+		if fn == nil {
+			// Nobody can be asked: refuse what needs approval.
+			a.recordPermission(toolName, args, "deny", risk, "unattended", "the "+string(level)+" autonomy level requires approval and nobody can be asked")
+			return false
+		}
 	}
 
 	dec := fn(toolName, args, risk)
@@ -2568,24 +2871,16 @@ func (a *Agent) approvalCheck(toolName, args, risk string) bool {
 		a.allowedTools[toolName] = true
 		a.mu.Unlock()
 	}
-	a.mu.RLock()
-	ledger := a.permLedger
-	a.mu.RUnlock()
-	if ledger != nil {
-		decision := "deny"
-		if dec.Allow {
-			if dec.Persist {
-				decision = "allow_session"
-			} else {
-				decision = "allow_once"
-			}
+	decision := "deny"
+	if dec.Allow {
+		if dec.Persist {
+			decision = "allow_session"
+		} else {
+			decision = "allow_once"
 		}
-		_ = ledger.Append(security.LedgerEntry{
-			Tool:     toolName,
-			Args:     args,
-			Decision: decision,
-			Risk:     risk,
-		})
+	}
+	if !dec.Unasked {
+		a.recordPermission(toolName, args, decision, risk, "approval", "")
 	}
 	return dec.Allow
 }
@@ -2984,10 +3279,17 @@ func (a *Agent) fireAfterTurn(parent context.Context) {
 		a.afterTurnMu.Unlock()
 	}()
 	a.recordEvolutionTurn(parent)
+	a.consumeBootNoticeTurn()
 	// Speculation: start predicting the next action while the user
-	// hasn't typed yet. Cancelled when user sends a new message.
-	if a.speculation != nil {
-		a.speculation.Start()
+	// hasn't typed yet. Cancelled when user sends a new message. Reset
+	// first: a prior cycle left the engine Ready/Discarded/Accepted and
+	// Start is a no-op outside Idle; a finished turn makes it stale anyway.
+	a.mu.RLock()
+	spec := a.speculation
+	a.mu.RUnlock()
+	if spec != nil {
+		spec.Reset()
+		spec.Start()
 	}
 
 	if a.hooks == nil {

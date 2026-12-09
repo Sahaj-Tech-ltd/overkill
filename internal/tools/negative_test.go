@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1216,6 +1217,9 @@ func TestPTYShellNegative_WorkingDirEscape(t *testing.T) {
 }
 
 func TestPTYShellNegative_TimeoutClamp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pty_shell needs a Unix pty and sh; creack/pty has no Windows backend")
+	}
 	tool := NewPTYShellTool("/tmp")
 	tool.maxTimeout = 2 * time.Second // Reduce for fast test
 
@@ -1233,6 +1237,9 @@ func TestPTYShellNegative_TimeoutClamp(t *testing.T) {
 }
 
 func TestPTYShellNegative_BasicExecution(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pty_shell needs a Unix pty and sh; creack/pty has no Windows backend")
+	}
 	tool := NewPTYShellTool("/tmp")
 
 	t.Run("simple echo succeeds", func(t *testing.T) {

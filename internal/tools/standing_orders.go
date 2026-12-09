@@ -42,6 +42,13 @@ func NewStandingOrderAddTool(s StandingOrdersStore) *StandingOrderAddTool {
 }
 func (t *StandingOrderAddTool) Name() string { return "standing_order_add" }
 
+var standingOrderAddToolSchema = json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"The standing directive to follow in future turns and sessions."},"verify":{"type":"string","description":"Optional procedure to verify the directive was executed."},"report":{"type":"string","description":"Optional instruction for how to report the outcome."}},"required":["text"]}`)
+
+func (t *StandingOrderAddTool) Description() string {
+	return "Add a persistent standing order (a directive the agent follows across sessions), optionally with verify/report steps. Use when the user states a lasting rule such as 'always run tests before committing'."
+}
+func (t *StandingOrderAddTool) Schema() json.RawMessage { return standingOrderAddToolSchema }
+
 type standingOrderAddInput struct {
 	Text   string `json:"text"`
 	Verify string `json:"verify,omitempty"`
@@ -75,6 +82,13 @@ func NewStandingOrderRemoveTool(s StandingOrdersStore) *StandingOrderRemoveTool 
 }
 func (t *StandingOrderRemoveTool) Name() string { return "standing_order_remove" }
 
+var standingOrderRemoveToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Standing order ID to remove."}},"required":["id"]}`)
+
+func (t *StandingOrderRemoveTool) Description() string {
+	return "Permanently remove a standing order by ID. Use when the user revokes a lasting rule; prefer standing_order_toggle to pause it temporarily."
+}
+func (t *StandingOrderRemoveTool) Schema() json.RawMessage { return standingOrderRemoveToolSchema }
+
 type standingOrderRemoveInput struct {
 	ID string `json:"id"`
 }
@@ -104,6 +118,13 @@ func NewStandingOrderToggleTool(s StandingOrdersStore) *StandingOrderToggleTool 
 	return &StandingOrderToggleTool{store: s}
 }
 func (t *StandingOrderToggleTool) Name() string { return "standing_order_toggle" }
+
+var standingOrderToggleToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Standing order ID."},"enabled":{"type":"boolean","description":"true to enable, false to disable. Defaults to false if omitted."}},"required":["id"]}`)
+
+func (t *StandingOrderToggleTool) Description() string {
+	return "Enable or disable a standing order without deleting it. Use to pause a lasting rule temporarily."
+}
+func (t *StandingOrderToggleTool) Schema() json.RawMessage { return standingOrderToggleToolSchema }
 
 type standingOrderToggleInput struct {
 	ID      string `json:"id"`
@@ -135,6 +156,13 @@ func NewStandingOrderListTool(s StandingOrdersStore) *StandingOrderListTool {
 	return &StandingOrderListTool{store: s}
 }
 func (t *StandingOrderListTool) Name() string { return "standing_order_list" }
+
+var standingOrderListToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *StandingOrderListTool) Description() string {
+	return "List all standing orders with their IDs and enabled state. Use before removing or toggling one."
+}
+func (t *StandingOrderListTool) Schema() json.RawMessage { return standingOrderListToolSchema }
 
 func (t *StandingOrderListTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.store == nil {

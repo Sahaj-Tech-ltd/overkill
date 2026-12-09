@@ -47,7 +47,10 @@ func TestAbortCancelsCurrentOperationAndPermitsNextTurn(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			metadata := session.NewSession(t.TempDir())
 			store := &mockSessionStore{sessions: map[string]*session.Session{metadata.ID: metadata}}
-			s := NewServer(ServerConfig{Config: config.Default(), SessionStore: store})
+			// The background model title would be a third provider call.
+			cfg := config.Default()
+			cfg.Session.AutoTitle = false
+			s := NewServer(ServerConfig{Config: cfg, SessionStore: store})
 			p := &abortTurnProvider{entered: make(chan struct{})}
 			a := agent.New(agent.Config{Provider: p, Tools: tools.NewRegistry(), Model: "fixture", SessionID: metadata.ID})
 			defer a.Shutdown()

@@ -80,3 +80,46 @@ func TestStandingOrders_AddRequiresText(t *testing.T) {
 		t.Fatal("expected error on whitespace-only")
 	}
 }
+
+// Two stores on one file stand in for two processes (desktop panel, CLI,
+// a running session): each sees and keeps the other's changes.
+func TestStandingOrders_SharedFileAcrossStores(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orders.jsonl")
+	session, err := NewOrdersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := NewOrdersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.Add("prefer ripgrep"); err != nil {
+		t.Fatal(err)
+	}
+	added, err := panel.Add("always run the tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := session.All(); len(got) != 2 {
+		t.Fatalf("session sees %d orders, want 2 (panel's add was lost or unseen): %+v", len(got), got)
+	}
+	if !strings.Contains(session.PromptSnippet(), "always run the tests") {
+		t.Fatalf("snippet lacks the other store's order: %q", session.PromptSnippet())
+	}
+	if err := panel.SetEnabled(added.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(session.PromptSnippet(), "always run the tests") {
+		t.Fatal("disabled order still injected")
+	}
+	if _, err := session.Add("third"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewOrdersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.All(); len(got) != 3 {
+		t.Fatalf("file holds %d orders, want 3: %+v", len(got), got)
+	}
+}

@@ -36,7 +36,6 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/input"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/instructions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
-	"github.com/Sahaj-Tech-ltd/overkill/internal/lats"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
@@ -59,9 +58,18 @@ var (
 )
 
 var runCmd = &cobra.Command{
-	Use:   "run",
-	Short: "Run the agent loop",
-	RunE:  runAgent,
+	Use:   "run [prompt...]",
+	Short: "Run the agent loop, or one prompt and exit",
+	Long: "Without arguments, starts an interactive agent loop on stdin.\n" +
+		"With arguments, runs them as a single prompt and exits (non-zero on failure),\n" +
+		"for example: overkill run \"summarise yesterday's commits\".",
+	RunE: runAgent,
+}
+
+// oneShotPrompt joins positional args into a single prompt; empty means
+// interactive mode.
+func oneShotPrompt(args []string) string {
+	return strings.TrimSpace(strings.Join(args, " "))
 }
 
 func runAgent(cmd *cobra.Command, args []string) (runErr error) {
@@ -110,6 +118,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	if err != nil {
 		return fmt.Errorf("creating provider: %w", err)
 	}
+	provider = applyFallbackModels(cfg, provider)
 
 	// Background memory extraction must not emit its internal facts as user-facing JSONL replies.
 	memoryExtractionProvider := provider
@@ -130,6 +139,12 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	homeDir, err := config.ConfigDir()
 	if err != nil {
 		return err
+	}
+	// Safety profile from <config dir>/user.yaml (same file as the desktop
+	// server). No profile keeps the built-in behaviour.
+	safetyProfile, err := config.LoadSafetyProfile(filepath.Join(homeDir, "user.yaml"))
+	if err != nil {
+		return fmt.Errorf("safety profile: %w", err)
 	}
 	signalCtx, stopSignals := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
@@ -160,6 +175,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		if err = sessionStore.Create(ctx, sessionMetadata); err != nil {
 			return fmt.Errorf("create CLI session: %w", err)
 		}
+		enforceCLISessionCap(ctx, sessionStore, sessionMetadata.ID)
 	}
 	var syncManager *syncpkg.Manager
 	if cfg.Sync.AutoPush {
@@ -264,6 +280,19 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 
 	a := agent.New(agentCfg)
 	defer a.Shutdown()
+	// Every permission decision this run makes (including refusals because
+	// nobody can be asked) goes to the session ledger; `overkill permissions`
+	// and the desktop Permissions dialog read it.
+	if ledger, lerr := security.NewLedger(security.SessionLedgerPath(homeDir, sessionMetadata.ID)); lerr == nil {
+		a.SetPermissionLedger(ledger)
+	} else {
+		log.Printf("permission ledger unavailable: %v", lerr)
+	}
+	// Plugins: tools into this run's registry, slash commands, context
+	// providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(ctx, services.Plugins, toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, a, sessionMetadata.ID, nil)
 	if sessionStore != nil {
 		defer func() {
 			commitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -276,6 +305,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	a.SetGoalStore(runtime.GoalStore)
 	a.SetPostWriteVerifier(runtime.PostWriteVerifier)
 	a.SetCheckpointSnapshotter(runtime.CheckpointSnapshotter)
+	runtime.ApplySessionTools(a)
 	a.SetFlowStore(runtime.FlowStore, nil)
 	a.SetCompletionAuditor(runtime.CompletionAuditor)
 	if runtime.EvolutionFactory != nil {
@@ -290,6 +320,13 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	if cfg.Security.AutonomyLevel != "" {
 		a.SetAutoMode(cfg.Security.AutonomyLevel)
 	}
+	// Denied tools and approval requirements from the safety profile. This
+	// loop has no approval prompt, so calls the profile says must be approved
+	// are refused, as the safe level already does here.
+	runPolicy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	runPolicy.ReviewShellSyntax = cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(runPolicy)
+	wireSafetyWalls(a, cfg, cwd)
 
 	// BeatRecorder — relationship arc tracking.
 	a.SetBeatRecorder(&beatRecorderAdapter{tracker: personality.NewRelationshipTracker()})
@@ -328,7 +365,7 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 			if loadErr != nil || baseline == nil {
 				return ctx, nil
 			}
-			findings := baseline.Compare(sample, drift.CompareOptions{Threshold: 2.0})
+			findings := baseline.Compare(sample, driftCompareOptions())
 			if len(findings) > 0 {
 				log.Printf("drift: %s", drift.FormatFindings(findings))
 			}
@@ -342,6 +379,11 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 	// the agent's user-input observer and personality provider so the
 	// agent adapts its tone and behaviour across turns.
 	if personality.ParseLevel(cfg.Personality.Level) != personality.LevelOff {
+		// soul.md is part of the system prompt (re-read each turn), as in the desktop chat.
+		if homeDir != "" {
+			a.SetSoulFile(personality.SoulPath(homeDir))
+		}
+
 		// 1. BlindSpotDetector — tracks repeated task patterns and
 		//    surfaces gentle heads-ups when the user is stuck on the
 		//    same verb (fix, refactor, debug, …) across turns.
@@ -449,6 +491,15 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 			orchestrator.AttachEmbeddings(memory.NewBridgeAdapter(client), memory.SemanticConfig{EmbedModel: "text-embedding-3-small", SearchThreshold: 0.7})
 		}
 		a.SetMemoryRetriever(&memoryOrchRetriever{orch: orchestrator})
+		// The same memory tools the desktop chat gets: remember, recall, forget.
+		for _, tool := range []tools.Tool{tools.NewMemoryRememberTool(orchestrator), tools.NewMemoryRecallTool(orchestrator), tools.NewMemoryForgetTool(orchestrator)} {
+			if toolReg.Has(tool.Name()) {
+				continue
+			}
+			if err := toolReg.Register(tool); err != nil {
+				return fmt.Errorf("runtime: register %s: %w", tool.Name(), err)
+			}
+		}
 		bookmarks, err := gateway.NewBookmarkStore(runtimeDB)
 		if err != nil {
 			return fmt.Errorf("runtime: bookmark store: %w", err)
@@ -523,12 +574,37 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 		a.SetExtensionsManager(wrapExtensions(extensionsMgr))
 	}
 
-	fmt.Printf("overkill > %s %s\n", providerCfg.Name, modelName)
-	fmt.Printf("Type a message, /help for commands, Ctrl+D to exit.\n\n")
+	// Host observers shared with the API path: routine forwarding to the
+	// daemon, flag-gated speculation, model-swap recalibration probe. The
+	// unwrapped provider keeps speculative calls out of JSONL output.
+	if runtime.ConfigureAgent != nil {
+		runtime.ConfigureAgent(a, memoryExtractionProvider)
+	}
+
+	// Positional args are a one-shot prompt (`overkill run "summarise ..."`),
+	// which is what scheduled jobs use: run that turn, then exit without
+	// reading stdin.
+	oneShot := oneShotPrompt(args)
+	if oneShot == "" {
+		fmt.Printf("overkill > %s %s\n", providerCfg.Name, modelName)
+		fmt.Printf("Type a message, /help for commands, Ctrl+D to exit.\n\n")
+	}
+	oneShotDone := false
 
 	for {
-		fmt.Printf("%s>%s ", colorGreen, colorReset)
-		line, readErr := console.readLine(ctx)
+		var line string
+		var readErr error
+		if oneShot != "" {
+			if oneShotDone {
+				finalizeSession(a, providerCfg.Name, modelName)
+				return runErr
+			}
+			oneShotDone = true
+			line = oneShot
+		} else {
+			fmt.Printf("%s>%s ", colorGreen, colorReset)
+			line, readErr = console.readLine(ctx)
+		}
 		if readErr != nil {
 			if ctx.Err() != nil {
 				finalizeSession(a, providerCfg.Name, modelName)
@@ -609,38 +685,39 @@ func runAgent(cmd *cobra.Command, args []string) (runErr error) {
 
 		// P3: LATS — multi-branch tree search.
 		if latsEnabled {
-			branches := []lats.Branch{
-				{ID: "direct", Approach: "direct solution"},
-				{ID: "careful", Approach: "careful step-by-step analysis"},
+			// Each branch is its own child agent in its own git worktree,
+			// racing in parallel; the first passing branch cancels the rest.
+			if latsService == nil {
+				latsService = newOrchestration(cfg, "run", cwd, nil, resolveWorktreeManager(cwd))
+				defer latsService.Close()
 			}
-			runner := lats.RunnerFunc(func(ctx context.Context, branch lats.Branch, workdir string) (string, string, error) {
-				r, e := a.Run(ctx, input)
-				if e != nil {
-					return "failed", "", e
-				}
-				return "completed", r.Response, nil
-			})
-			results, latsErr := lats.Race(ctx, branches, runner, nil, lats.Options{
-				MaxBranches:      2,
-				PerBranchTimeout: 5 * time.Minute,
-				FallbackWorkdir:  cwd,
-			}, nil)
-			if latsErr == nil && len(results) > 0 {
-				result = &agent.RunResult{Response: results[0].Response}
-				fmt.Printf("%sLATS winner: %s (score %.2f)%s\n", colorDim, results[0].Branch.Approach, results[0].Score, colorReset)
-			} else {
+			snap, latsErr := runLATSRace(ctx, latsService, input, os.Stdout)
+			switch {
+			case latsErr != nil:
+				fmt.Printf("%sLATS unavailable: %v; running a single agent instead%s\n", colorYellow, latsErr, colorReset)
 				result, err = a.Run(ctx, input)
+			case snap.Winner == "":
+				fmt.Printf("%sLATS: %s%s\n", colorYellow, snap.Summary, colorReset)
+				result = &agent.RunResult{Response: "No LATS branch passed."}
+			default:
+				result = &agent.RunResult{Response: latsWinnerText(snap)}
 			}
 		} else {
 			result, err = a.Run(ctx, input)
 		}
 		if err != nil {
 			fmt.Printf("%s✗ %s%s\n", colorRed, err, colorReset)
+			if oneShot != "" {
+				runErr = err
+			}
 			continue
 		}
 
 		if result.Blocked {
 			fmt.Printf("%s✗ Blocked: %s%s\n", colorRed, result.BlockReason, colorReset)
+			if oneShot != "" {
+				runErr = fmt.Errorf("blocked: %s", result.BlockReason)
+			}
 		} else {
 			fmt.Println(result.Response)
 		}
@@ -811,7 +888,7 @@ func finalizeSession(a *agent.Agent, providerName, modelName string) {
 		store := drift.NewStore(filepath.Join(homeDir, "drift", "baseline.json"))
 		baseline, _ := store.Load()
 		if baseline != nil {
-			findings := baseline.Compare(sample, drift.CompareOptions{Threshold: 2.0})
+			findings := baseline.Compare(sample, driftCompareOptions())
 			if len(findings) > 0 {
 				log.Printf("drift: %s", drift.FormatFindings(findings))
 			}
@@ -819,6 +896,15 @@ func finalizeSession(a *agent.Agent, providerName, modelName string) {
 			_ = store.Save(baseline)
 		}
 	}()
+}
+
+// driftCompareOptions are the behaviour-drift thresholds from [drift].
+func driftCompareOptions() drift.CompareOptions {
+	dc := config.DefaultDriftConfig()
+	if cfg != nil {
+		dc = cfg.Drift
+	}
+	return drift.CompareOptions{Threshold: dc.Threshold(), MinSessions: dc.MinSessions()}
 }
 
 // runShellCommand executes a shell command directly and prints output.

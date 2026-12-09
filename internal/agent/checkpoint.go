@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,6 +18,9 @@ type Snapshot struct {
 	Hash    string
 	Message string
 	Time    time.Time
+	// Ref and Tree are set for session snapshots (hidden refs) only.
+	Ref  string
+	Tree string
 }
 
 // CheckpointManager uses git to create, list, and roll back filesystem
@@ -27,6 +32,13 @@ type CheckpointManager struct {
 	workDir string
 	// gitRunner is a test seam; production always invokes Git directly.
 	gitRunner func(context.Context, ...string) ([]byte, error)
+
+	// Session mode (NewSessionCheckpointManager): snapshots are commit
+	// objects under refPrefix and never touch HEAD, the branch or the index.
+	refPrefix string
+	sessionID string
+	keep      int
+	auto      atomic.Bool
 }
 
 // NewCheckpointManager returns a CheckpointManager rooted at workDir.
@@ -42,6 +54,10 @@ func (cm *CheckpointManager) WorkDir() string { return cm.workDir }
 // Snapshot stages all changes (git add -A) and commits them with the
 // message "checkpoint: <name>". Returns the new commit hash.
 func (cm *CheckpointManager) Snapshot(name string) (string, error) {
+	if cm.SessionMode() {
+		snap, err := cm.SnapshotContext(context.Background(), name)
+		return snap.Hash, err
+	}
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
@@ -84,6 +100,12 @@ func (cm *CheckpointManager) Rollback(n int) (string, error) {
 // reset starts, Git is allowed to finish so cancellation cannot kill it halfway
 // through an index/worktree update. Recovery artifacts are deliberately retained.
 func (cm *CheckpointManager) RollbackContext(ctx context.Context, n int) (string, error) {
+	if cm.SessionMode() {
+		if n < 0 {
+			return "", fmt.Errorf("checkpoint index must be non-negative")
+		}
+		return cm.RollbackTo(ctx, strconv.Itoa(n))
+	}
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -348,6 +370,9 @@ func (cm *CheckpointManager) git(ctx context.Context, args ...string) ([]byte, e
 func (cm *CheckpointManager) ListSnapshots() ([]Snapshot, error) {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
+	if cm.SessionMode() {
+		return cm.refList(context.Background())
+	}
 	return cm.listSnapshots(context.Background())
 }
 
@@ -408,7 +433,11 @@ func (cm *CheckpointManager) FormatSnapshots() (string, error) {
 		}
 		fmt.Fprintf(&b, "%d. `%s`  %s  %s\n", i, short, s.Message, ts)
 	}
-	b.WriteString("\n/rollback N restores checkpoint N from this zero-based list (0 = latest).")
+	if cm.SessionMode() {
+		b.WriteString("\n/rollback N (or /rollback <hash>) restores snapshot N from this zero-based list (0 = latest). Snapshots live under " + cm.refPrefix + " and never touch your branch.")
+	} else {
+		b.WriteString("\n/rollback N restores checkpoint N from this zero-based list (0 = latest).")
+	}
 	return b.String(), nil
 }
 

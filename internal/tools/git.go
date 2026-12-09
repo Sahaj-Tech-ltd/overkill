@@ -26,6 +26,7 @@ type GitInput struct {
 	Message     string   `json:"message"`
 	Ref         string   `json:"ref"`
 	StashAction string   `json:"stash_action"`
+	Base        string   `json:"base"`
 }
 
 func NewGitTool(workingDir string) *GitTool {
@@ -38,6 +39,16 @@ func NewGitTool(workingDir string) *GitTool {
 func (g *GitTool) Name() string {
 	return "git"
 }
+
+var gitToolSchema = json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["status","diff","log","add","commit","push","reset","stash"],"description":"Git operation to run in the workspace repository."},"staged":{"type":"boolean","description":"diff: show staged changes (--staged)."},"stat":{"type":"boolean","description":"diff: show a diffstat (--stat)."},"base":{"type":"string","description":"diff: compare the working tree (staged and unstaged) against this ref, e.g. HEAD; must not start with '-'."},"count":{"type":"integer","description":"log: number of commits to show (default 10)."},"paths":{"type":"array","items":{"type":"string"},"description":"add: paths to stage. diff: limit the diff to these paths."},"message":{"type":"string","description":"commit: commit message (required for commit)."},"ref":{"type":"string","description":"reset: ref to hard-reset to (default HEAD); must not start with '-'."},"stash_action":{"type":"string","enum":["push","pop","list"],"description":"stash: sub-action (default push)."}},"required":["action"]}`)
+
+// Description implements the optional tool metadata interface.
+func (g *GitTool) Description() string {
+	return "Run common git operations in the workspace repository: status, diff, log, add, commit, push, reset --hard, and stash push/pop/list. Use for version-control steps; note reset is always --hard and discards uncommitted changes."
+}
+
+// Schema implements the optional tool metadata interface.
+func (g *GitTool) Schema() json.RawMessage { return gitToolSchema }
 
 func (g *GitTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in GitInput
@@ -110,12 +121,9 @@ func (g *GitTool) runGit(ctx context.Context, args ...string) (json.RawMessage, 
 }
 
 func (g *GitTool) diff(ctx context.Context, in *GitInput) (json.RawMessage, error) {
-	args := []string{"diff"}
-	if in.Staged {
-		args = append(args, "--staged")
-	}
-	if in.Stat {
-		args = append(args, "--stat")
+	args, err := gitDiffArgs(in.Base, in.Staged, in.Stat, in.Paths)
+	if err != nil {
+		return nil, err
 	}
 	return g.runGit(ctx, args...)
 }

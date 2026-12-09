@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/atomicfile"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // StashEntry is one saved prompt.
@@ -43,13 +44,14 @@ func NewStashStore(path string) (*StashStore, error) {
 	return &StashStore{path: path}, nil
 }
 
-// DefaultStashPath returns ~/.overkill/stash.json.
+// DefaultStashPath returns <OVERKILL_HOME>/stash.json (the runtime's
+// config dir; %LOCALAPPDATA%\overkill on Windows).
 func DefaultStashPath() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := config.ConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".overkill", "stash.json"), nil
+	return filepath.Join(home, "stash.json"), nil
 }
 
 // Save persists a new entry and returns its id.
@@ -148,4 +150,58 @@ func (s *StashStore) writeLocked(entries []StashEntry) error {
 		return fmt.Errorf("stash: marshal: %w", err)
 	}
 	return atomicfile.WriteFile(s.path, b, 0o600)
+}
+
+// Pop returns and removes an entry: the one with id, or the newest when id
+// is empty.
+func (s *StashStore) Pop(id string) (StashEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := s.readLocked()
+	if err != nil {
+		return StashEntry{}, err
+	}
+	pick := -1
+	for i, e := range entries {
+		if id == "" {
+			if pick < 0 || e.SavedAt.After(entries[pick].SavedAt) {
+				pick = i
+			}
+		} else if e.ID == id {
+			pick = i
+			break
+		}
+	}
+	if pick < 0 {
+		if id == "" {
+			return StashEntry{}, fmt.Errorf("stash: nothing stashed")
+		}
+		return StashEntry{}, fmt.Errorf("stash: id %q not found", id)
+	}
+	entry := entries[pick]
+	entries = append(entries[:pick], entries[pick+1:]...)
+	if err := s.writeLocked(entries); err != nil {
+		return StashEntry{}, err
+	}
+	return entry, nil
+}
+
+// Trim keeps the newest max entries and drops the rest. max <= 0 keeps all.
+// It returns how many entries were dropped.
+func (s *StashStore) Trim(max int) (int, error) {
+	if max <= 0 {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := s.readLocked()
+	if err != nil || len(entries) <= max {
+		return 0, err
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].SavedAt.After(entries[j].SavedAt) })
+	dropped := len(entries) - max
+	if err := s.writeLocked(entries[:max]); err != nil {
+		return 0, err
+	}
+	return dropped, nil
 }

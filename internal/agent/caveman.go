@@ -12,15 +12,13 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
-// contextWithBriefDeadline gives the prompt compressor a tight 8-second
-// budget so it never blocks the user-visible turn for long. Callers always
-// defer cancel().
-func contextWithBriefDeadline() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 8*time.Second)
-}
+// briefDeadline gives the prompt compressor a tight budget so it never
+// blocks the user-visible turn for long. briefDeadline is the default compressor deadline (compaction.prompt_compress_timeout_sec).
+const briefDeadline = 8 * time.Second
 
 // CavemanLevel reports the current bluntness tier.
 type CavemanLevel int
@@ -79,6 +77,12 @@ func (l CavemanLevel) Directive() string {
 // b) budget utilization >= compressTrigger. Best-effort: any error or
 // empty result returns the original prompt.
 func (a *Agent) applyPromptCompression(prompt string) string {
+	return a.applyPromptCompressionCtx(context.Background(), prompt)
+}
+
+// applyPromptCompressionCtx is applyPromptCompression bounded by the turn's
+// context, so cancellation and usage accounting follow the turn.
+func (a *Agent) applyPromptCompressionCtx(parent context.Context, prompt string) string {
 	if a == nil || a.promptCompressor == nil {
 		return prompt
 	}
@@ -89,19 +93,64 @@ func (a *Agent) applyPromptCompression(prompt string) string {
 	if rep.Utilization < a.compressTrigger {
 		return prompt
 	}
-	ctx, cancel := contextWithBriefDeadline()
+	// The assembled prompt is usually identical across the steps of one
+	// turn; compress it once and reuse the result.
+	st := &a.ctxEngines
+	st.mu.Lock()
+	if st.compressIn != "" && st.compressIn == prompt {
+		out := st.compressOut
+		st.mu.Unlock()
+		return out
+	}
+	st.mu.Unlock()
+	ctx, cancel := a.compressContext(parent)
 	defer cancel()
 	out, saved, err := a.promptCompressor.Compress(ctx, prompt)
 	if err != nil || out == "" {
 		return prompt
 	}
+	st.mu.Lock()
+	st.compressIn, st.compressOut, st.compressSaved = prompt, out, saved
+	st.mu.Unlock()
 	if saved > 0 {
 		a.emit("prompt_compressed", map[string]any{
 			"saved_tokens": saved,
 			"utilization":  rep.Utilization,
 		})
+		a.queueStreamNotice("prompt_compressed", fmt.Sprintf("saved about %d tokens at %.0f%% of the context budget", saved, rep.Utilization*100))
 	}
 	return out
+}
+
+// compressContext bounds one compressor call by the configured timeout
+// (SetPromptCompressTimeout), defaulting to contextWithBriefDeadline.
+func (a *Agent) compressContext(parent context.Context) (context.Context, context.CancelFunc) {
+	a.mu.RLock()
+	d := a.compressTimeout
+	a.mu.RUnlock()
+	if d <= 0 {
+		d = briefDeadline
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	return context.WithTimeout(parent, d)
+}
+
+// SetPromptCompressTimeout overrides the per-call compressor deadline
+// (<= 0 restores the 8s default).
+func (a *Agent) SetPromptCompressTimeout(d time.Duration) {
+	a.mu.Lock()
+	a.compressTimeout = d
+	a.mu.Unlock()
+}
+
+// PromptCompressorStatus reports whether a compressor is wired and its
+// utilization trigger.
+func (a *Agent) PromptCompressorStatus() (wired bool, trigger float64) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.promptCompressor != nil, a.compressTrigger
 }
 
 // applyCaveman appends the directive for the agent's current utilization

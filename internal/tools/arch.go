@@ -41,6 +41,14 @@ func NewArchReadTool(r ProjectRootResolver) *ArchReadTool {
 
 func (t *ArchReadTool) Name() string { return "arch_read" }
 
+var archReadToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *ArchReadTool) Description() string {
+	return "Read the project's OVERKILL_ARCH.md architecture document from the project root. Call before non-trivial structural changes to respect existing module boundaries."
+}
+
+func (t *ArchReadTool) Schema() json.RawMessage { return archReadToolSchema }
+
 func (t *ArchReadTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	path := t.archPath()
 	if path == "" {
@@ -80,6 +88,14 @@ func NewGlossaryReadTool(r ProjectRootResolver) *GlossaryReadTool {
 
 func (t *GlossaryReadTool) Name() string { return "glossary_read" }
 
+var glossaryReadToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *GlossaryReadTool) Description() string {
+	return "Read the project's CONTEXT.md domain glossary from the project root. Use to check the canonical meaning of project-specific terms before using or redefining them."
+}
+
+func (t *GlossaryReadTool) Schema() json.RawMessage { return glossaryReadToolSchema }
+
 func (t *GlossaryReadTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	root := t.resolver()
 	if root == "" {
@@ -115,6 +131,14 @@ func NewGlossaryAddTermTool(r ProjectRootResolver) *GlossaryAddTermTool {
 }
 
 func (t *GlossaryAddTermTool) Name() string { return "glossary_add_term" }
+
+var glossaryAddTermToolSchema = json.RawMessage(`{"type":"object","properties":{"term":{"type":"string","description":"Canonical term identifier; lowercased and spaces become hyphens (e.g. tracer-bullet-issue)."},"definition":{"type":"string","description":"One-line plain-English meaning."},"example":{"type":"string","description":"Optional canonical use case that pins the meaning."}},"required":["term","definition"]}`)
+
+func (t *GlossaryAddTermTool) Description() string {
+	return "Add or update a term in the project's CONTEXT.md glossary. Use when a new domain term is established in conversation; calling again with the same term overwrites its entry."
+}
+
+func (t *GlossaryAddTermTool) Schema() json.RawMessage { return glossaryAddTermToolSchema }
 
 type glossaryAddInput struct {
 	// Term is the canonical identifier — lowercased, hyphenated.

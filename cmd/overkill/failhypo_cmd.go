@@ -21,11 +21,11 @@ var failhypoCmd = &cobra.Command{
 }
 
 func failhypoDir() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".overkill", "failed_hypotheses"), nil
+	return filepath.Join(home, "failed_hypotheses"), nil
 }
 
 var failhypoExtractCmd = &cobra.Command{
@@ -40,7 +40,7 @@ appends every finding to ~/.overkill/failed_hypotheses/.`,
 		if err != nil {
 			return err
 		}
-		jdir := filepath.Join(home, ".overkill", "journal")
+		jdir := journalDirFor(home)
 		sid := "default"
 		if len(args) == 1 {
 			sid = args[0]

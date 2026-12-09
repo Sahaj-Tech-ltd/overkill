@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -64,7 +65,14 @@ func TestAPIWorkspaceMentionsRunAndStream(t *testing.T) {
 			root := t.TempDir()
 			marker := "SELECTED-" + name
 			require.NoError(t, os.WriteFile(filepath.Join(root, "context.txt"), []byte(marker), 0600))
-			require.NoError(t, os.Symlink(externalFile, filepath.Join(root, "escape.txt")))
+			escapeMention := "@escape.txt"
+			if err := os.Symlink(externalFile, filepath.Join(root, "escape.txt")); err != nil {
+				// Windows refuses symlinks without Developer Mode or
+				// elevation; escape through a directory junction instead.
+				require.Equal(t, "windows", runtime.GOOS, "symlink: %v", err)
+				require.NoError(t, makeDirJunction(t, external, filepath.Join(root, "escape")))
+				escapeMention = "@escape/secret.txt"
+			}
 			large, err := os.Create(filepath.Join(root, "large.txt"))
 			require.NoError(t, err)
 			_, err = large.Write([]byte("BOUNDED-LARGE-PREFIX"))
@@ -75,7 +83,7 @@ func TestAPIWorkspaceMentionsRunAndStream(t *testing.T) {
 			require.NoError(t, store.Create(t.Context(), metadata))
 			a, rpcErr := s.getOrCreateAgent(t.Context(), metadata.ID)
 			require.Nil(t, rpcErr)
-			input := "Inspect @context.txt @escape.txt @large.txt @" + externalFile
+			input := "Inspect @context.txt " + escapeMention + " @large.txt @" + externalFile
 			for _, stream := range []bool{false, true} {
 				label := "run"
 				if stream {

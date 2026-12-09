@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // Discovered is one plugin found by walking the plugins directory.
@@ -29,13 +32,15 @@ type pluginToml struct {
 	Permissions Permissions       `toml:"permissions"`
 }
 
-// DefaultPluginsDir returns ~/.overkill/plugins.
+// DefaultPluginsDir returns <OVERKILL_HOME>/plugins, the directory the
+// runtime's extension manager loads (%LOCALAPPDATA%\overkill on Windows,
+// ~/.overkill elsewhere, unless OVERKILL_HOME is set).
 func DefaultPluginsDir() string {
-	home, err := os.UserHomeDir()
+	home, err := config.ConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".overkill", "plugins")
+	return filepath.Join(home, "plugins")
 }
 
 // Discover walks the plugins directory and returns one Discovered entry per
@@ -142,7 +147,16 @@ func discoverDir(dir, name string) (*Discovered, error) {
 
 func isExecutable(path string) bool {
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no execute permission bits; executability is decided
+		// by the file extension.
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".exe", ".com", ".bat", ".cmd":
+			return true
+		}
 		return false
 	}
 	return info.Mode()&0o111 != 0

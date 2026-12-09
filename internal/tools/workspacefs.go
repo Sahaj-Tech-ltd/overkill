@@ -18,6 +18,13 @@ func openWorkspace(dir, name string) (*os.Root, string, error) {
 	if strings.ContainsRune(name, 0) {
 		return nil, "", fmt.Errorf("path contains null byte")
 	}
+	if windowsRootedPath(name) {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, "", err
+		}
+		name = abs
+	}
 	if filepath.IsAbs(name) {
 		root, err := filepath.Abs(dir)
 		if err != nil {
@@ -51,6 +58,14 @@ func openWorkspace(dir, name string) (*os.Root, string, error) {
 	}
 	root, err := os.OpenRoot(dir)
 	return root, name, err
+}
+
+// windowsRootedPath reports a path that is neither absolute nor plainly
+// relative: on Windows \etc\x (root of the current drive) and C:x
+// (drive-relative). Such paths must be resolved with filepath.Abs, never
+// joined under a workspace root. Always false on Unix.
+func windowsRootedPath(p string) bool {
+	return !filepath.IsAbs(p) && (filepath.VolumeName(p) != "" || (p != "" && os.IsPathSeparator(p[0])))
 }
 
 // atomicWorkspaceWrite pins the parent before creating or renaming anything.

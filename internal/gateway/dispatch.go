@@ -42,8 +42,13 @@ type Dispatcher struct {
 	Router     *SessionRouter
 	Vision     vision.Describer // optional; when set, attached images are
 	// captioned and inlined into the agent prompt
-	Logger      *log.Logger
-	UpdateEvery time.Duration // batch reply edits; default 750ms
+	// VisionUnavailable says why Vision is nil ("no vision model configured
+	// ..."); it is put in the prompt so the user is told the image was not read.
+	VisionUnavailable string
+	// VisionTimeout bounds one caption call. 0 means 30s ([vision] timeout_sec).
+	VisionTimeout time.Duration
+	Logger        *log.Logger
+	UpdateEvery   time.Duration // batch reply edits; default 750ms
 
 	// MaxTextLen caps text per inbound message. 0 means use default (100000).
 	MaxTextLen int
@@ -90,6 +95,11 @@ type Dispatcher struct {
 	// session.usage RPC endpoint. Nil disables usage tracking from
 	// gateways (the command returns a helpful error message).
 	CostTracker cost.Tracker
+
+	// Checkpoints, when set, backs /snapshot, /rollback and /snapshots with
+	// file snapshots scoped to the chat's session. Nil falls back to the
+	// agent's own (git) checkpoint manager.
+	Checkpoints CheckpointBackend
 
 	// lockStripes is a fixed-size striped mutex pool. The old
 	// `locks map[string]*sync.Mutex` grew O(distinct session ids)
@@ -166,6 +176,14 @@ func (d *Dispatcher) ApplyGatewayLimits(cfg GatewayLimitsCfg) {
 	}
 }
 
+// SetVisionConcurrency caps simultaneous caption calls ([vision]
+// max_concurrent). Call during setup, before Handle runs. n <= 0 keeps 4.
+func (d *Dispatcher) SetVisionConcurrency(n int) {
+	if n > 0 {
+		d.visionSem = make(chan struct{}, n)
+	}
+}
+
 // GatewayLimitsCfg is a minimal interface for passing dispatch limits
 // without importing config.
 type GatewayLimitsCfg struct {
@@ -211,8 +229,8 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	}
 
 	// H-17: Rate limiting — per-sender rate limit.
-	if in.From != "" && !d.checkRateLimit(in.From) {
-		d.Logger.Printf("dispatch: rate limit exceeded for %s", in.From)
+	if who := in.PairingSender(); who != "" && !d.checkRateLimit(who) {
+		d.Logger.Printf("dispatch: rate limit exceeded for %s", who)
 		return
 	}
 
@@ -237,11 +255,23 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 		return
 	}
 
+	// --- Denied senders ---
+	// The owner refused this sender (`overkill pairing deny`, or Deny in the
+	// desktop Gateways panel): drop the message without a reply or new code.
+	// Pairing keys on the adapter's stable sender id, never a display name.
+	sender := in.PairingSender()
+	gated := d.Pairing != nil && !in.Internal
+	if gated && sender != "" {
+		if bl, ok := d.Pairing.(PairingBlockList); ok && bl.IsBlocked(in.Channel, sender) {
+			d.Logger.Printf("dispatch: dropped message from denied sender %q on %s", sender, in.Channel)
+			return
+		}
+	}
+
 	// --- Pre-pairing allowlist ---
-	// These slash commands MUST work before pairing approval so users
-	// can create sessions, attach, and receive help during the challenge
-	// flow. Security: none of these execute code or mutate state outside
-	// the session router.
+	// Only /help answers before pairing approval. Routing commands (/new,
+	// /attach, /follow, /end) are gated: in a shared group chat an unknown
+	// member could otherwise re-point the owner's chat at another session.
 	if text != "" && strings.HasPrefix(text, "/") && len(in.Images) == 0 {
 		cmd, _ := splitCommand(text)
 		if d.isPrePairingCommand(cmd) {
@@ -253,24 +283,26 @@ func (d *Dispatcher) Handle(ctx context.Context, in Inbound, reply Reply) {
 	// --- Pairing gate ---
 	// Check sender approval before processing any command or message,
 	// including $shell shortcuts and non-allowlisted slash commands.
-	// Unknown senders receive a pairing challenge.
-	if d.Pairing != nil && in.From != "" && !d.Pairing.IsApproved(in.Channel, in.From) {
-		d.Logger.Printf("dispatch: unapproved sender %q — issuing challenge", in.From)
+	// Unknown senders receive a pairing challenge. A message whose sender
+	// the adapter could not identify is refused where pairing applies.
+	if gated && !d.Pairing.IsApproved(in.Channel, sender) {
+		if sender == "" {
+			d.Logger.Printf("dispatch: refused message without a sender id on %s (pairing required)", in.Channel)
+			return
+		}
+		d.Logger.Printf("dispatch: unapproved sender %q — issuing challenge", sender)
 		go func() {
 			defer func() {
 				if r := recover(); r != nil {
 					d.Logger.Printf("dispatch: panic in pairing challenge: %v", r)
 				}
 			}()
-			code, err := d.Pairing.IssueChallenge(in.Channel, in.From)
+			code, err := d.Pairing.IssueChallenge(in.Channel, sender)
 			if err != nil {
 				d.Logger.Printf("dispatch: challenge issue failed: %v", err)
 				return
 			}
-			d.respond(context.Background(), in, reply, fmt.Sprintf(
-				"🔐 New sender — approval required.\n\nYour pairing code: **%s**\n\nAsk the bot owner to run: `overkill pairing approve %s %s`",
-				code, in.Channel, code,
-			))
+			d.respond(context.Background(), in, reply, PairingChallengeText(in.Channel, code))
 		}()
 		return
 	}
@@ -520,9 +552,17 @@ func (d *Dispatcher) buildPrompt(ctx context.Context, in Inbound, text string) s
 		mu sync.Mutex
 		wg sync.WaitGroup
 	)
+	timeout := d.VisionTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
 	for i, img := range in.Images {
 		if d.Vision == nil {
-			fmt.Fprintf(&b, "[image %d attached — vision describer not configured; ignoring]\n", i+1)
+			why := strings.TrimSpace(d.VisionUnavailable)
+			if why == "" {
+				why = "no vision model is configured for this gateway"
+			}
+			fmt.Fprintf(&b, "[image %d attached by user — it could not be read: %s. Tell the user you cannot see the image.]\n", i+1, why)
 			continue
 		}
 		wg.Add(1)
@@ -538,7 +578,7 @@ func (d *Dispatcher) buildPrompt(ctx context.Context, in Inbound, text string) s
 			defer func() { <-d.visionSem }()
 
 			visionImg := []vision.Image{{Bytes: img.Bytes, Mime: img.Mime}}
-			descCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			descCtx, cancel := context.WithTimeout(ctx, timeout)
 			desc, err := d.Vision.Describe(descCtx, visionImg, "")
 			cancel()
 			mu.Lock()
@@ -1122,12 +1162,28 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 			d.respond(ctx, in, reply, "agent not available")
 			return
 		}
-		newSID, err := ag.Fork(name)
+		var newSID string
+		var err error
+		if _, bound := d.Agent.(SessionAgentProvider); bound {
+			newSID, err = ag.Fork(name)
+		} else {
+			// A shared agent forks whatever session it ran last; point it
+			// at this chat's session first.
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			d.agentMu.Lock()
+			ag.SetSessionID(sid)
+			newSID, err = ag.Fork(name)
+			d.agentMu.Unlock()
+		}
 		if err != nil {
 			d.respond(ctx, in, reply, "fork failed: "+err.Error())
 			return
 		}
-		d.respond(context.Background(), in, reply, fmt.Sprintf("🔀 forked to new session: %s (%s)", newSID, name))
+		d.respond(context.Background(), in, reply, fmt.Sprintf("🔀 forked to new session: %s (%s). Use /attach %s to continue there.", newSID, name, newSID))
 	case "/goal":
 		if d.busyGuard(ctx, in, reply, "goal", ag) {
 			return
@@ -1218,6 +1274,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		if name == "" {
 			name = fmt.Sprintf("snap-%s", time.Now().Format("20060102-150405"))
 		}
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.Snapshot(ctx, sid, name)
+			if err != nil {
+				d.respond(ctx, in, reply, "snapshot failed: "+err.Error())
+				return
+			}
+			d.respond(context.Background(), in, reply, "📸 "+result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1233,6 +1303,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		if arg != "" {
 			fmt.Sscanf(arg, "%d", &n)
 		}
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.Rollback(ctx, sid, n)
+			if err != nil {
+				d.respond(ctx, in, reply, "rollback failed: "+err.Error())
+				return
+			}
+			d.respond(ctx, in, reply, result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1244,6 +1328,20 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		}
 		d.respond(ctx, in, reply, result)
 	case "/snapshots":
+		if d.Checkpoints != nil {
+			sid, routeErr := d.resolveSession(in)
+			if routeErr != nil {
+				d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
+				return
+			}
+			result, err := d.Checkpoints.List(ctx, sid)
+			if err != nil {
+				d.respond(ctx, in, reply, "snapshots: "+err.Error())
+				return
+			}
+			d.respond(ctx, in, reply, result)
+			return
+		}
 		if ag == nil {
 			d.respond(ctx, in, reply, "agent not available")
 			return
@@ -1280,24 +1378,26 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 			result.TokensBefore, result.TokensAfter, saved, result.Summary,
 		))
 	case "/think":
+		// Same semantics as the agent's own /think: toggle tool-call
+		// preambles and sequential multi-item mode. The agent's stream
+		// fast-path handles it, so delegate rather than touching the
+		// thinking level (a separate provider setting).
 		if d.busyGuard(ctx, in, reply, "think", ag) {
 			return
 		}
-		if ag == nil {
-			d.respond(ctx, in, reply, "agent not available")
+		sid, routeErr := d.resolveSession(in)
+		if routeErr != nil {
+			d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
 			return
 		}
-		current := ag.ThinkingLevel()
-		if current == "" || current == "off" {
-			ag.SetThinkingLevel("on")
-			d.respond(ctx, in, reply, "🧠 Thinking on — preambles will stream before tool calls.")
-		} else {
-			ag.SetThinkingLevel("off")
-			d.respond(ctx, in, reply, "🧠 Thinking off — preamble streaming disabled.")
-		}
+		d.runTurn(ctx, in, reply, sid, raw, 0)
+		return
 	case "/plan":
-		// Delegate to agent stream; StreamWithAttachments parses and
-		// runs DeepPlanner synchronously via handleSlashCommand.
+		// Delegate to agent stream. StreamWithAttachments parses it via
+		// handleSlashCommandContext: bare /plan switches to read-only plan
+		// mode (spec-driven), /plan view lists rendered plans, and
+		// /plan deep (alias /deepplan) runs the DeepPlanner and replies
+		// with the plan, diagram and HTML paths.
 		sid, routeErr := d.resolveSession(in)
 		if routeErr != nil {
 			d.respond(ctx, in, reply, "session routing failed: "+routeErr.Error())
@@ -1317,6 +1417,8 @@ func (d *Dispatcher) handleCommand(ctx context.Context, in Inbound, reply Reply,
 		return
 	case "/usage":
 		d.handleUsage(ctx, in, reply, arg)
+	case "/permissions":
+		d.respond(ctx, in, reply, renderPermissions(ag))
 	default:
 		// Unknown slash → treat as agent input.
 		sid, routeErr := d.resolveSession(in)
@@ -1500,6 +1602,7 @@ func helpText() string {
 		"  /rollback [N]     roll back N checkpoints (0=latest)",
 		"/bm <label>       bookmark the active session with a label",
 		"/usage [daily|all] show token usage and cost for this session",
+		"/permissions      recent permission decisions (approvals, refusals, overrides)",
 		"/help             this message",
 		"anything else is sent to the agent.",
 	}, "\n")

@@ -137,6 +137,53 @@ func newGatewayHub(cfg *config.Config, d *gateway.Dispatcher) (*gateway.Hub, not
 		log.Printf("[gateway] mattermost bot configured")
 	}
 
+	// ── Email ──
+	if cfg.Gateways.Email.Enabled {
+		bot, err := newEmailBot(cfg, d)
+		if err != nil {
+			log.Printf("[gateway] email not started: %v", err)
+		} else {
+			bot.Logger = log.New(os.Stderr, "[email] ", log.LstdFlags)
+			nb.emailNotifier = bot
+			channels = append(channels, bot)
+			log.Printf("[gateway] email gateway configured")
+		}
+	}
+
+	// ── Teams / Google Chat / LINE / Feishu / DingTalk (chat_gateways.go) ──
+	for _, cg := range buildChatGateways(cfg, d) {
+		if cg.err != nil {
+			log.Printf("[gateway] %s not started: %v", cg.name, cg.err)
+			continue
+		}
+		if nb.chatNotifiers == nil {
+			nb.chatNotifiers = map[string]gateway.Notifier{}
+		}
+		nb.chatNotifiers[cg.name] = cg.bot
+		channels = append(channels, cg.bot)
+		log.Printf("[gateway] %s gateway configured", cg.name)
+	}
+
+	// ── IRC, iMessage, WeCom, QQ, Twilio (more_gateways.go) ──
+	for _, g := range moreGateways {
+		if !g.enabled(cfg.Gateways) {
+			continue
+		}
+		bot, err := g.build(cfg, d)
+		if err != nil {
+			log.Printf("[gateway] %s not started: %v", g.name, err)
+			continue
+		}
+		if n, ok := bot.(gateway.Notifier); ok {
+			if nb.moreNotifiers == nil {
+				nb.moreNotifiers = map[string]gateway.Notifier{}
+			}
+			nb.moreNotifiers[g.name] = n
+		}
+		channels = append(channels, bot)
+		log.Printf("[gateway] %s gateway configured", g.name)
+	}
+
 	// ── WhatsApp ──
 	if cfg.Gateways.WhatsApp.Enabled {
 		switch cfg.Gateways.WhatsApp.Backend {

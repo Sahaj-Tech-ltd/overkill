@@ -248,11 +248,8 @@ func contains(s, substr string) bool {
 }
 
 func TestFindPlanFiles(t *testing.T) {
-	// Create a temp plan in .overkill/plans
-	home := os.Getenv("HOME")
-	if home == "" {
-		t.Skip("HOME not set")
-	}
+	// Keep discovery inside a temporary Overkill home.
+	t.Setenv("OVERKILL_HOME", t.TempDir())
 
 	// Test that the function runs without panic
 	plans := FindPlanFiles()

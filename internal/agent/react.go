@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/journal"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/pipeline"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 )
@@ -22,7 +23,9 @@ type StepResult struct {
 	ToolResults         []ToolResult
 	Tokens              providers.Usage
 	VerificationFailure string
-	Done                bool
+	// LoopStop is set when the loop detector ended the turn.
+	LoopStop string
+	Done     bool
 }
 
 type ToolResult struct {
@@ -33,14 +36,16 @@ type ToolResult struct {
 }
 
 func (a *Agent) step(ctx context.Context) (*StepResult, error) {
-	prov := a.provider
+	prov := a.currentProvider()
 	if prov == nil {
 		return nil, fmt.Errorf("agent: provider not configured (Config.Provider was nil)")
 	}
 	req := a.buildRequest(ctx)
+	// Notices are for streaming clients; Run callers read events instead.
+	_ = a.takeStreamNotices()
 
 	resp, err := providers.WithRetryCtx(ctx, func() (*providers.Response, error) {
-		if err := checkGoalBudget(ctx); err != nil {
+		if err := checkModelCall(ctx); err != nil {
 			return nil, err
 		}
 		r, e := prov.Complete(ctx, req)
@@ -118,8 +123,8 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 			})
 		}
 
-		if !a.checkToolApproval(tc.Name, tc.Arguments) {
-			deniedErr := fmt.Errorf("tool %q denied by user", tc.Name)
+		if !a.checkToolCallApproval(ctx, tc.ID, tc.Name, tc.Arguments) {
+			deniedErr := a.denialError(tc.Name, tc.Arguments)
 			result.ToolResults = append(result.ToolResults, ToolResult{
 				ToolCallID: tc.ID,
 				ToolName:   tc.Name,
@@ -315,6 +320,14 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 		}
 	}
 
+	// Loop detector: steer with a note, or end the turn when it repeats on.
+	if v := a.handleLoops(result.ToolCalls, result.ToolResults); v != nil && v.Stop {
+		a.appendMessage(providers.Message{Role: "assistant", Content: v.Note})
+		result.Done = true
+		result.Thought = v.Note
+		result.LoopStop = v.Note
+	}
+
 	return result, nil
 }
 
@@ -322,22 +335,66 @@ func (a *Agent) step(ctx context.Context) (*StepResult, error) {
 // Tools are considered risky if their name or arguments match common destructive
 // patterns; everything else is auto-allowed.
 func (a *Agent) checkToolApproval(toolName, args string) bool {
+	return a.checkToolCallApproval(context.Background(), "", toolName, args)
+}
+
+// checkToolCallApproval is checkToolApproval for a specific provider tool
+// call; ctx and callID reach a call-aware approval callback.
+func (a *Agent) checkToolCallApproval(ctx context.Context, callID, toolName, args string) bool {
 	// A read-only authority ceiling is enforced in executeTool. Do not ask
 	// approval for a forbidden mutation, or prevent the native observations
 	// explicitly admitted by planning mode when no approval UI is available.
 	if a.PrivilegeMode() == security.ModeReader {
 		return true
 	}
+	// The deploy-hours wall: report an active decision once per call. A block
+	// is refused by the pre-execution scan (policyBlocks); a confirm goes to
+	// the approval flow below through PolicyRequiresApproval.
+	a.noteDeployHours(toolName, a.deployHoursVerdict(toolName, args))
+	// A call the safety profile refuses outright is not worth a prompt; the
+	// pre-execution scan refuses it with the profile's reason.
+	if blocked, _ := a.policyBlocks(toolName, args); blocked {
+		return true
+	}
 	risk := classifyToolRisk(toolName, args)
+	// A tool's own declaration (plugin tools) can raise the risk, never
+	// lower it below the built-in classification.
+	if declared, ok := a.declaredToolRisk(toolName); ok && riskRank(declared) > riskRank(risk) {
+		risk = declared
+	}
 	if risk == "low" {
 		a.mu.RLock()
 		requiresApproval := a.autoMode != nil && a.autoMode.IsSafe()
 		a.mu.RUnlock()
-		if !requiresApproval {
+		if !requiresApproval && !a.PolicyRequiresApproval(toolName, args, risk) {
 			return true
 		}
 	}
-	return a.approvalCheck(toolName, args, risk)
+	return a.approvalCheckFor(ctx, callID, toolName, args, risk)
+}
+
+func riskRank(risk string) int {
+	switch risk {
+	case "low":
+		return 0
+	case "high":
+		return 2
+	}
+	return 1
+}
+
+// declaredToolRisk is the risk a registered tool declares for itself (plugin
+// tools do), when it is one of low, medium or high.
+func (a *Agent) declaredToolRisk(toolName string) (string, bool) {
+	a.mu.RLock()
+	reg := a.toolRegistry
+	a.mu.RUnlock()
+	risk, ok := reg.DeclaredRisk(toolName)
+	switch risk {
+	case "low", "medium", "high":
+		return risk, ok
+	}
+	return "", false
 }
 
 // classifyToolRisk returns a coarse risk label for permission UX. Anything
@@ -398,6 +455,9 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 	if a.toolRegistry == nil {
 		return nil, fmt.Errorf("no tool registry configured")
 	}
+	if blocked, reason := a.policyBlocks(name, string(input)); blocked {
+		return nil, fmt.Errorf("%w: %s", security.ErrWriteDenied, reason)
+	}
 	if security.IsWriteLikeTool(name, input) {
 		if a.configuredReadonly.Load() {
 			return nil, fmt.Errorf("%w: configured security.autonomy_level=readonly blocks tool %s", security.ErrWriteDenied, name)
@@ -410,10 +470,17 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 	// Privilege gate (master plan §4.3): in reader mode, write-like calls
 	// are denied with a structured error the model can see and react to
 	// (e.g. ask the user to flip mode).
+	// With an escalation prompt wired, the user is asked to allow the call
+	// (once, or by switching the chat to writer mode) instead.
 	if g := a.privilege.Load(); g != nil {
-		if ok, why := g.Allow(name, input); !ok {
+		if ok, why := g.Allow(name, input); !ok && !a.escalateReader(name, input, why) {
 			return nil, fmt.Errorf("%w: %s", security.ErrWriteDenied, why)
 		}
+	}
+	// Hazards the user cleared for this exact call (escalation prompt or an
+	// earlier grant) are passed to the tool's own defense-in-depth scan.
+	if ids := a.takeApproved(name, string(input)); len(ids) > 0 {
+		ctx = security.WithApprovedPatterns(ctx, ids)
 	}
 
 	t, err := a.toolRegistry.Get(name)
@@ -421,6 +488,9 @@ func (a *Agent) executeTool(ctx context.Context, name string, input json.RawMess
 		return nil, fmt.Errorf("tool %q not found", name)
 	}
 
+	// Tools assembled before the session provider exists (pipeline_run)
+	// run their model calls on this agent's provider and current model.
+	ctx = pipeline.WithProvider(ctx, a.currentProvider(), a.Model())
 	output, err := t.Execute(ctx, input)
 	if err != nil {
 		return nil, fmt.Errorf("tool %q execution failed: %w", name, err)

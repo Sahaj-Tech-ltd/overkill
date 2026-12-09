@@ -11,9 +11,7 @@ import (
 
 func TestShellWorkingDirSymlinkContainment(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "escape"))
 	shell := NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = root })
 	// A harmless command writes a sentinel only if validation wrongly admits it.
 	raw, _ := json.Marshal(ShellInput{Command: "printf bad > sentinel", WorkingDir: filepath.Join(root, "escape")})
@@ -27,9 +25,7 @@ func TestShellWorkingDirSymlinkContainment(t *testing.T) {
 	if err := os.Mkdir(child, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(child, filepath.Join(root, "inside")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, child, filepath.Join(root, "inside"))
 	raw, _ = json.Marshal(ShellInput{Command: "pwd", WorkingDir: "inside"})
 	result, err := shell.Execute(context.Background(), raw)
 	if err != nil {

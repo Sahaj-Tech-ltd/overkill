@@ -3,7 +3,8 @@
 // RenderPlan takes markdown plan text and produces a self-contained HTML file
 // with dark theme, auto-generated table of contents, syntax-highlighted code
 // blocks, collapsible sections, file tree visualization, and mobile-responsive
-// layout. Output is written to ~/.overkill/plans/<name>.html.
+// layout. Output is written to <overkill home>/plans/<name>.html, where the
+// home honours OVERKILL_HOME (see config.ConfigDir).
 package pipeline
 
 import (
@@ -14,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 )
 
 // RenderConfig controls the HTML output.
@@ -42,7 +45,7 @@ func RenderPlan(markdown []byte, cfg RenderConfig) string {
 }
 
 // RenderPlanToFile renders markdown and writes the HTML to
-// ~/.overkill/plans/<name>.html. Returns the full path to the written file.
+// <overkill home>/plans/<name>.html. Returns the full path to the written file.
 func RenderPlanToFile(markdown []byte, cfg RenderConfig) (string, error) {
 	name := cfg.Name
 	if name == "" {
@@ -50,11 +53,11 @@ func RenderPlanToFile(markdown []byte, cfg RenderConfig) (string, error) {
 	}
 	htmlStr := RenderPlan(markdown, cfg)
 
-	home, err := os.UserHomeDir()
+	home, err := config.ConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("render: home dir: %w", err)
+		return "", fmt.Errorf("render: overkill home: %w", err)
 	}
-	plansDir := filepath.Join(home, ".overkill", "plans")
+	plansDir := filepath.Join(home, "plans")
 	if err := os.MkdirAll(plansDir, 0o750); err != nil {
 		return "", fmt.Errorf("render: mkdir plans: %w", err)
 	}

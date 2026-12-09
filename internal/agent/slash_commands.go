@@ -5,7 +5,13 @@
 // (via the command palette) and messaging gateways (Telegram, Discord).
 //
 // Subcommands:
-//   /plan view — opens the rendered plan HTML for the current session.
+//   /plan view — lists rendered plan HTML under <overkill home>/plans.
+//   /plan deep — same as /deepplan.
+//
+// Inline commands (slash_inline.go) do work instead of switching modes:
+//   /deepplan [folder]              — write plan.md, architecture.mmd and HTML
+//   /variant <models…> -- <prompt>  — compare one prompt across models with cost
+//   /diff [path]                    — unified diff of the working tree vs HEAD
 //
 // Mode reference:
 //   /safe  — safe mode: every tool call requires human approval
@@ -41,6 +47,15 @@ var knownCommands = map[string]string{
 	"build":   "auto",  // build mode = auto mode + plan execution
 	"think":   "think", // think mode = sequential multi-item processing
 	"compact": "safe",  // compact = trigger context compaction
+	// Inline commands (slash_inline.go); they never change the mode.
+	"deepplan": "",
+	"variant":  "",
+	"diff":     "",
+	// Session tools: no mode change.
+	"btw":       "",
+	"snapshot":  "",
+	"snapshots": "",
+	"rollback":  "",
 }
 
 // ParseSlashCommand checks if a message is a slash command and returns it.
@@ -81,6 +96,42 @@ func ParseSlashCommand(input string) *SlashCommand {
 	}
 }
 
+// ExternalSlashHandler handles slash commands the agent does not know itself
+// (plugin commands). name is the command after "/" (lower-cased), args the
+// rest of the line. handled=false lets the input through as a normal message.
+type ExternalSlashHandler func(ctx context.Context, name, args string) (response string, handled bool)
+
+// SetExternalSlashHandler installs the handler for unknown slash commands.
+// Pass nil to remove it.
+func (a *Agent) SetExternalSlashHandler(fn ExternalSlashHandler) {
+	a.mu.Lock()
+	a.externalSlash = fn
+	a.mu.Unlock()
+}
+
+// handleExternalSlash routes an unknown "/name args" input to the external
+// handler. Built-in commands never reach it.
+func (a *Agent) handleExternalSlash(ctx context.Context, input string) (string, bool) {
+	trimmed := strings.TrimSpace(input)
+	if !strings.HasPrefix(trimmed, "/") || ParseSlashCommand(trimmed) != nil {
+		return "", false
+	}
+	a.mu.RLock()
+	fn := a.externalSlash
+	a.mu.RUnlock()
+	if fn == nil {
+		return "", false
+	}
+	rest := strings.TrimPrefix(trimmed, "/")
+	name, args, _ := strings.Cut(rest, " ")
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" || strings.ContainsAny(name, "/\\") {
+		return "", false
+	}
+	defer func() { _ = recover() }()
+	return fn(ctx, name, strings.TrimSpace(args))
+}
+
 // handleSlashCommand processes a slash command at the top of the agent
 // loop. Returns a response string and true if the input was consumed
 // as a command. Returns ("", false) for non-command inputs.
@@ -88,6 +139,12 @@ func ParseSlashCommand(input string) *SlashCommand {
 // Side effects: updates the agent's autonomy level, spec driver, plan
 // state, and self-evaluate loop.
 func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
+	return a.handleSlashCommandCtx(context.Background(), cmd)
+}
+
+// handleSlashCommandCtx is handleSlashCommand with the turn context, so a
+// /btw side question or /rollback observes cancellation.
+func (a *Agent) handleSlashCommandCtx(ctx context.Context, cmd *SlashCommand) (string, bool) {
 	if cmd == nil {
 		return "", false
 	}
@@ -96,6 +153,10 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 	}
 
 	switch cmd.Command {
+	case "btw":
+		return a.handleBtwCommand(ctx, cmd), true
+	case "snapshot", "snapshots", "rollback":
+		return a.handleSnapshotCommand(ctx, cmd), true
 	case "safe":
 		a.setInteractiveAutoMode("safe", false)
 		// Disable self-eval in safe mode — human is in control.
@@ -145,7 +206,10 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 		// Build mode: auto mode + load current plan + start executing.
 		a.setInteractiveAutoMode("auto", false)
 		// Try to find and load a plan.
-		planFiles := FindPlanFiles()
+		a.mu.RLock()
+		workspace := a.mentionWorkspace
+		a.mu.RUnlock()
+		planFiles := FindPlanFiles(workspace)
 		// An explicit path is preferred over discovery and preserves case/spaces.
 		if path := strings.TrimSpace(strings.TrimPrefix(cmd.Raw, strings.Fields(cmd.Raw)[0])); path != "" {
 			planFiles = []string{path}
@@ -206,11 +270,11 @@ func (a *Agent) handleSlashCommand(cmd *SlashCommand) (string, bool) {
 
 // handlePlanView returns info about the rendered plan HTML files.
 func handlePlanView() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "⚠️ Cannot find home directory: " + err.Error()
+	home := overkillHome()
+	if home == "" {
+		return "⚠️ Cannot find the Overkill home directory (set OVERKILL_HOME)."
 	}
-	plansDir := filepath.Join(home, ".overkill", "plans")
+	plansDir := filepath.Join(home, "plans")
 	entries, err := os.ReadDir(plansDir)
 	if err != nil {
 		return "📂 No rendered plans yet. Plans appear here after running the pipeline with `/plan` or `/goal set`."

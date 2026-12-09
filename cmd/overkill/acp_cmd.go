@@ -14,13 +14,14 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/acp"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/api"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/daemon"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 )
 
 var acpCmd = &cobra.Command{
 	Use:   "acp",
-	Short: "Agent Communication Protocol — let other agents send messages to overkill",
+	Short: "Agent protocols: IBM's Agent Communication Protocol (serve) and Zed's Agent Client Protocol (stdio)",
 }
 
 var acpServeCmd = &cobra.Command{
@@ -78,12 +79,21 @@ var acpServeCmd = &cobra.Command{
 		if err := taskStore.Migrate(cmd.Context()); err != nil {
 			return fmt.Errorf("ACP task storage: %w", err)
 		}
+		jobStore, err := daemon.NewJobStore(database)
+		if err != nil {
+			return fmt.Errorf("ACP job storage: %w", err)
+		}
+		jobWorker := daemon.NewWorker(jobStore, acpJobRunner(sessionService.ResolveACPSender, jobStore.SetSession), acpJobWorkers(cfg))
+		jobWorker.Start(cmd.Context())
+		defer jobWorker.Stop()
 		srv := acp.NewServer(acp.Config{
 			Addr:           addr,
 			Token:          token,
 			AllowedOrigins: allowedOrigins,
 			Store:          store,
 			Tasks:          taskStore,
+			JobStore:       jobStore,
+			JobWorker:      jobWorker,
 			Coordination:   services.Coordination,
 			ResolveSender:  sessionService.ResolveACPSender,
 			Name:           "overkill",
@@ -146,11 +156,11 @@ func loadOrCreateACPToken() (string, error) {
 	if cfg != nil && cfg.ACP.Token != "" {
 		return cfg.ACP.Token, nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(home, ".overkill", "acp-token")
+	path := filepath.Join(home, "acp-token")
 	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 		return string(data), nil
 	}
@@ -165,6 +175,6 @@ func loadOrCreateACPToken() (string, error) {
 }
 
 func init() {
-	acpCmd.AddCommand(acpServeCmd, acpTokenCmd, acpPingCmd)
+	acpCmd.AddCommand(acpServeCmd, acpTokenCmd, acpPingCmd, acpStdioCmd)
 	rootCmd.AddCommand(acpCmd)
 }

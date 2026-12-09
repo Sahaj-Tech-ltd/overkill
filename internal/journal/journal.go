@@ -46,6 +46,21 @@ const (
 	// notification on completion. The gateway hub reads these out
 	// of the alert store and delivers to the user's active channels.
 	AlertTaskCompleted AlertType = "task_completed"
+
+	// AlertFileConflict fires when the FileStateTracker sees a sub-agent
+	// overwrite a file the main agent read, or two sub-agents write the same
+	// file (internal/orchestration). Shown in the desktop Alerts list.
+	AlertFileConflict AlertType = "file_conflict"
+	// AlertLoopDetected fires when the loop detector steers or stops an
+	// agent that repeats the same call or failure (loop_detection).
+	AlertLoopDetected AlertType = "loop_detected"
+	// AlertDeployHours fires when the deploy-hours wall asks about or
+	// blocks a risky action during a risky window (deploy_hours).
+	AlertDeployHours AlertType = "deploy_hours"
+	// AlertIntentDrift fires when the intent-drift check (internal/drift)
+	// finds the repository diverging from the plan, goal, standing orders
+	// or AGENTS.md commitments. The message carries the evidence.
+	AlertIntentDrift AlertType = "intent_drift"
 )
 
 type Alert struct {

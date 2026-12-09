@@ -75,6 +75,16 @@ func NewLSPHoverTool(q LSPQuerier) *LSPHoverTool { return &LSPHoverTool{q: q} }
 // Name implements Tool.
 func (t *LSPHoverTool) Name() string { return "lsp_hover" }
 
+// Description implements the optional tool-metadata interface.
+func (t *LSPHoverTool) Description() string {
+	return "Get language-server hover documentation (type signature, docs) for the symbol at file:line:column. Use to understand an identifier without opening its definition."
+}
+
+// Schema implements the optional tool-metadata interface.
+func (t *LSPHoverTool) Schema() json.RawMessage { return lspPositionSchema }
+
+var lspPositionSchema = json.RawMessage(`{"type":"object","properties":{"file":{"type":"string","description":"Path of the source file."},"line":{"type":"integer","description":"Zero-based line number (LSP convention)."},"column":{"type":"integer","description":"Zero-based character offset within the line."}},"required":["file","line","column"]}`)
+
 // Execute implements Tool.
 func (t *LSPHoverTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	if t.q == nil {
@@ -112,6 +122,14 @@ func NewLSPDefinitionTool(q LSPQuerier) *LSPDefinitionTool { return &LSPDefiniti
 // Name implements Tool.
 func (t *LSPDefinitionTool) Name() string { return "lsp_definition" }
 
+// Description implements the optional tool-metadata interface.
+func (t *LSPDefinitionTool) Description() string {
+	return "Find where the symbol at file:line:column is defined, via the language server. Returns a list of file/line/column locations."
+}
+
+// Schema implements the optional tool-metadata interface.
+func (t *LSPDefinitionTool) Schema() json.RawMessage { return lspPositionSchema }
+
 // Execute implements Tool.
 func (t *LSPDefinitionTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	if t.q == nil {
@@ -148,6 +166,14 @@ func NewLSPReferencesTool(q LSPQuerier) *LSPReferencesTool { return &LSPReferenc
 
 // Name implements Tool.
 func (t *LSPReferencesTool) Name() string { return "lsp_references" }
+
+// Description implements the optional tool-metadata interface.
+func (t *LSPReferencesTool) Description() string {
+	return "List all usage sites of the symbol at file:line:column, via the language server. Use before renaming or changing a signature."
+}
+
+// Schema implements the optional tool-metadata interface.
+func (t *LSPReferencesTool) Schema() json.RawMessage { return lspPositionSchema }
 
 // Execute implements Tool.
 func (t *LSPReferencesTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
@@ -188,6 +214,16 @@ func NewLSPSymbolsTool(mgr *lsp.Manager) *LSPSymbolsTool { return &LSPSymbolsToo
 
 // Name implements Tool.
 func (t *LSPSymbolsTool) Name() string { return "lsp_symbols" }
+
+// Description implements the optional tool-metadata interface.
+func (t *LSPSymbolsTool) Description() string {
+	return "Return the document outline (functions, types, methods, etc.) of a source file from the language server. Use to get a quick structural overview of a file."
+}
+
+// Schema implements the optional tool-metadata interface.
+func (t *LSPSymbolsTool) Schema() json.RawMessage { return lspSymbolsSchema }
+
+var lspSymbolsSchema = json.RawMessage(`{"type":"object","properties":{"file":{"type":"string","description":"Path of the source file."}},"required":["file"]}`)
 
 type lspSymbolsInput struct {
 	File string `json:"file"`

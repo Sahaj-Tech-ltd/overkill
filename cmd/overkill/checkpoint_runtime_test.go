@@ -20,6 +20,10 @@ func TestProductionAutomaticCheckpointRunAndStream(t *testing.T) {
 			workspace, err := filepath.EvalSymlinks(workspace)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(workspace, "file.txt"), []byte("before"), 0o755))
+			// Windows has no Unix permission bits, so compare the restored
+			// mode with what the file had (0o755 elsewhere) before the write.
+			original, err := os.Stat(filepath.Join(workspace, "file.txt"))
+			require.NoError(t, err)
 			services, err := newRuntimeServices(config.Default(), nil, home)
 			require.NoError(t, err)
 			metadata := session.NewSession(workspace)
@@ -57,7 +61,7 @@ func TestProductionAutomaticCheckpointRunAndStream(t *testing.T) {
 			require.Equal(t, "before", string(raw))
 			info, err := os.Stat(filepath.Join(workspace, "file.txt"))
 			require.NoError(t, err)
-			require.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+			require.Equal(t, original.Mode().Perm(), info.Mode().Perm())
 			other, err := services.BuildSession(t.Context(), session.NewSession(t.TempDir()))
 			require.NoError(t, err)
 			defer other.Cleanup()

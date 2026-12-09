@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -29,6 +30,10 @@ func (a *Agent) preToolScan(toolName, args string) (bool, string) {
 	if blocked, reason := checkProtectedPaths(toolName, args); blocked {
 		return true, reason
 	}
+	// The session's safety profile (denied tools, web domain allowlist).
+	if blocked, reason := a.policyBlocks(toolName, args); blocked {
+		return true, reason
+	}
 
 	if len(a.scanners) == 0 {
 		return false, ""
@@ -42,10 +47,20 @@ func (a *Agent) preToolScan(toolName, args string) (bool, string) {
 		if err != nil || result == nil {
 			continue
 		}
+		if result.Overridden {
+			// An earlier "allow for this chat" grant lifted the block; let the
+			// tool's own scan know these hazards are cleared for this call.
+			a.markApproved(toolName, args, result.Grants)
+		}
 		if result.Blocked {
 			reason := scanner.Name() + " blocked tool execution"
 			if len(result.Findings) > 0 && result.Findings[0].Description != "" {
 				reason += ": " + result.Findings[0].Description
+			}
+			// Overridable blocks ask the user (desktop/TUI approval prompt)
+			// when an escalation prompt is wired; otherwise they stay final.
+			if a.escalateScan(scanner, payload, toolName, args, reason, result) {
+				continue
 			}
 			return true, reason
 		}
@@ -188,14 +203,29 @@ func checkProtectedPaths(toolName, args string) (bool, string) {
 		if !ok || path == "" {
 			continue
 		}
-		if sub, hit := pathInProtectedSubdir(path); hit {
-			return true, "protected-path: writes under ~/.overkill/" + sub +
-				"/ are blocked. Use the typed tool (e.g. learn_record, " +
-				"failhypo_search, journal_search) instead of editing this " +
-				"file directly."
+		if reason, hit := ProtectedWriteReason(path); hit {
+			return true, reason
 		}
 	}
 	return false, ""
+}
+
+// ProtectedWriteReason reports whether writing to path would land in
+// Overkill's protected state under ~/.overkill/ (memories, journal,
+// standing orders and the rest of protectedSubdirs / protectedFiles),
+// and returns the reason shown to the agent. Paths may start with ~;
+// relative paths are only matched structurally, so callers that know
+// the working directory should resolve them first. Matching is
+// case-insensitive on Windows.
+func ProtectedWriteReason(path string) (string, bool) {
+	sub, hit := pathInProtectedSubdir(path)
+	if !hit {
+		return "", false
+	}
+	return "protected-path: writes under ~/.overkill/" + sub +
+		"/ are blocked. Use the typed tool (e.g. learn_record, " +
+		"failhypo_search, journal_search) instead of editing this " +
+		"file directly.", true
 }
 
 // pathInProtectedSubdir resolves p against the user's home and
@@ -216,19 +246,19 @@ func pathInProtectedSubdir(p string) (string, bool) {
 	}
 	// Absolute path resolution. For relative paths we just clean —
 	// the agent's tools usually pass absolute paths anyway.
-	clean := filepath.Clean(p)
+	clean := foldProtectedPathCase(filepath.Clean(p))
 
 	home, err := os.UserHomeDir()
 	if err == nil {
-		root := filepath.Join(home, ".overkill")
+		root := foldProtectedPathCase(filepath.Join(home, ".overkill"))
 		for _, sub := range protectedSubdirs {
-			needle := filepath.Join(root, sub)
+			needle := filepath.Join(root, foldProtectedPathCase(sub))
 			if clean == needle || strings.HasPrefix(clean, needle+string(filepath.Separator)) {
 				return sub, true
 			}
 		}
 		for _, fname := range protectedFiles {
-			if clean == filepath.Join(root, fname) {
+			if clean == filepath.Join(root, foldProtectedPathCase(fname)) {
 				return fname, true
 			}
 		}
@@ -237,16 +267,26 @@ func pathInProtectedSubdir(p string) (string, bool) {
 	// the case where home-dir resolution fails or the path is
 	// relative-but-clearly-targeting (e.g.  ".overkill/memories/x").
 	for _, sub := range protectedSubdirs {
-		marker := ".overkill" + string(filepath.Separator) + sub
+		marker := ".overkill" + string(filepath.Separator) + foldProtectedPathCase(sub)
 		if strings.Contains(clean, marker) {
 			return sub, true
 		}
 	}
 	for _, fname := range protectedFiles {
-		marker := ".overkill" + string(filepath.Separator) + fname
+		marker := ".overkill" + string(filepath.Separator) + foldProtectedPathCase(fname)
 		if strings.HasSuffix(clean, marker) {
 			return fname, true
 		}
 	}
 	return "", false
+}
+
+// foldProtectedPathCase lower-cases p on Windows, where file names are
+// case-insensitive and "~/.Overkill/Memories/x" reaches the same file as
+// "~/.overkill/memories/x". Elsewhere p is returned unchanged.
+func foldProtectedPathCase(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(p)
+	}
+	return p
 }

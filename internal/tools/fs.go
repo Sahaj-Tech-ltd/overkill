@@ -14,7 +14,8 @@ import (
 )
 
 type FSTool struct {
-	rootDir string
+	rootDir  string
+	observer FileAccessObserver
 }
 
 type FSInput struct {
@@ -36,25 +37,47 @@ func (f *FSTool) Name() string {
 	return "fs"
 }
 
+var fsToolSchema = json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["read","write","edit","glob","mkdir","stat"],"description":"Operation to perform."},"path":{"type":"string","description":"Workspace-relative file or directory path (read, write, edit, mkdir, stat)."},"content":{"type":"string","description":"Full file content to write (write)."},"old":{"type":"string","description":"Exact text to replace; must occur exactly once (edit)."},"new":{"type":"string","description":"Replacement text (edit)."},"pattern":{"type":"string","description":"Glob pattern relative to the workspace (glob)."},"offset":{"type":"integer","description":"1-based first line to return (read)."},"limit":{"type":"integer","description":"Maximum lines to return, capped at 1000 (read)."}},"required":["action"]}`)
+
+// Description implements the optional tool metadata interface.
+func (f *FSTool) Description() string {
+	return "Workspace file operations: read (with optional line offset/limit), write a whole file, edit by replacing a unique string, glob, mkdir, and stat. Use for inspecting and changing files inside the workspace; large files return a head/tail reference, so use offset/limit to page."
+}
+
+// Schema implements the optional tool metadata interface.
+func (f *FSTool) Schema() json.RawMessage { return fsToolSchema }
+
 func (f *FSTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in FSInput
 	if err := json.Unmarshal(input, &in); err != nil {
 		return nil, fmt.Errorf("fs: %w", err)
 	}
+	out, err := f.dispatch(ctx, &in)
+	if err == nil {
+		switch in.Action {
+		case "read":
+			notifyFileAccess(f.observer, f.rootDir, in.Path, FileRead)
+		case "write", "edit":
+			notifyFileAccess(f.observer, f.rootDir, in.Path, FileWrite)
+		}
+	}
+	return out, err
+}
 
+func (f *FSTool) dispatch(ctx context.Context, in *FSInput) (json.RawMessage, error) {
 	switch in.Action {
 	case "read":
-		return f.read(ctx, &in)
+		return f.read(ctx, in)
 	case "write":
-		return f.write(ctx, &in)
+		return f.write(ctx, in)
 	case "edit":
-		return f.edit(ctx, &in)
+		return f.edit(ctx, in)
 	case "glob":
-		return f.glob(ctx, &in)
+		return f.glob(ctx, in)
 	case "mkdir":
-		return f.mkdir(ctx, &in)
+		return f.mkdir(ctx, in)
 	case "stat":
-		return f.stat(ctx, &in)
+		return f.stat(ctx, in)
 	default:
 		return nil, fmt.Errorf("fs: unknown action %q", in.Action)
 	}

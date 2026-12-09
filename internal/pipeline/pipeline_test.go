@@ -25,6 +25,32 @@ func newMockProvider(responses []providers.Response, errs []error) *providers.Mo
 	})
 }
 
+// newTickingMockProvider is newMockProvider, but each call waits until the
+// monotonic clock has visibly advanced. Windows' clock ticks coarsely (up to
+// ~15.6ms), so an instant mock would otherwise measure a zero duration.
+func newTickingMockProvider(responses []providers.Response, errs []error) *providers.MockProvider {
+	callCount := 0
+	return providers.NewMockProvider("mock", nil, func(req providers.Request) (providers.Response, error) {
+		waitForClockTick()
+		idx := callCount
+		callCount++
+		if idx < len(errs) && errs[idx] != nil {
+			return providers.Response{}, errs[idx]
+		}
+		if idx < len(responses) {
+			return responses[idx], nil
+		}
+		return providers.Response{Content: "default response"}, nil
+	})
+}
+
+func waitForClockTick() {
+	start := time.Now()
+	for time.Since(start) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestExecutor_Run_AllStages(t *testing.T) {
 	responses := []providers.Response{
 		{Content: "spec output"},
@@ -32,7 +58,7 @@ func TestExecutor_Run_AllStages(t *testing.T) {
 		{Content: "code output"},
 		{Content: "refactored output"},
 	}
-	p := newMockProvider(responses, nil)
+	p := newTickingMockProvider(responses, nil)
 	exec := NewExecutor(Config{Provider: p, Model: "test-model", MaxRetries: 2})
 
 	result, err := exec.Run(context.Background(), "build a thing")
@@ -224,7 +250,7 @@ func TestPipelineResult(t *testing.T) {
 		{Content: "code"},
 		{Content: "refactored"},
 	}
-	p := newMockProvider(responses, nil)
+	p := newTickingMockProvider(responses, nil)
 	exec := NewExecutor(Config{Provider: p, Model: "test-model"})
 
 	result, err := exec.Run(context.Background(), "build a thing")
@@ -700,5 +726,46 @@ func TestLooksLikeGo(t *testing.T) {
 	}
 	if !looksLikeGo("\n\npackage main\nfunc main() {}") {
 		t.Error("expected looksLikeGo=true for indented package")
+	}
+}
+
+func TestExecutor_UsesProviderFromContext(t *testing.T) {
+	var gotModel string
+	p := providers.NewMockProvider("mock", nil, func(req providers.Request) (providers.Response, error) {
+		gotModel = req.Model
+		return providers.Response{Content: "spec via agent provider"}, nil
+	})
+	exec := NewExecutor(Config{}) // built the way the pipeline_run tool wiring builds it
+
+	if _, err := exec.RunStage(context.Background(), StageSpec, "x"); err == nil || !strings.Contains(err.Error(), "provider is nil") {
+		t.Fatalf("without a context provider: err = %v, want provider is nil", err)
+	}
+
+	ctx := WithProvider(context.Background(), p, "agent-model")
+	result, err := exec.RunStage(ctx, StageSpec, "build a thing")
+	if err != nil {
+		t.Fatalf("RunStage with context provider: %v", err)
+	}
+	if result.Content != "spec via agent provider" {
+		t.Fatalf("content = %q", result.Content)
+	}
+	if gotModel != "agent-model" {
+		t.Fatalf("model = %q, want agent-model", gotModel)
+	}
+	if exec.provider != nil {
+		t.Fatal("binding a context provider must not mutate the shared executor")
+	}
+}
+
+func TestExecutor_ConfiguredProviderWinsOverContext(t *testing.T) {
+	configured := newMockProvider([]providers.Response{{Content: "configured"}}, nil)
+	other := newMockProvider([]providers.Response{{Content: "context"}}, nil)
+	exec := NewExecutor(Config{Provider: configured, Model: "m"})
+	result, err := exec.RunStage(WithProvider(context.Background(), other, "x"), StageSpec, "in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Content != "configured" {
+		t.Fatalf("content = %q, want configured provider output", result.Content)
 	}
 }

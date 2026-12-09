@@ -19,6 +19,12 @@ func NewSubagentStatusTool(m *subagent.Manager) *SubagentStatusTool {
 }
 
 func (t *SubagentStatusTool) Name() string { return "subagent_status" }
+func (t *SubagentStatusTool) Description() string {
+	return "Get the live status of a contract-driven sub-agent started with delegate_task, including whether it is running and its final report once done. Non-blocking; use subagent_wait to block."
+}
+func (t *SubagentStatusTool) Schema() json.RawMessage { return subagentStatusSchema }
+
+var subagentStatusSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Sub-agent id returned by delegate_task."}},"required":["id"]}`)
 
 type subagentStatusInput struct {
 	ID string `json:"id"`

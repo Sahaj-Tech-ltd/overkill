@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>32 Features Nobody Else Has | overkill</title>
+<meta name="description" content="32 things Overkill does that no other AI harness has. Re-checked in November 2026 against 13 harnesses. The rest we stole (proudly) or share." />
+<link rel="canonical" href="https://overkill.my/exclusives" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>🐘</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/styles.css?v=3" />
+<style>
+  .ex-page { padding: clamp(48px,6vw,100px) 0; }
+  .ex-page h1 { font-family: var(--display); font-size: clamp(32px,5vw,64px); font-weight:700; letter-spacing:-0.04em; margin-bottom:12px; }
+  .ex-page .sub { color: var(--fg-2); font-size: clamp(14px,1.2vw,17px); max-width: 56ch; margin-bottom:48px; line-height:1.65; }
+  .ex-domain { margin-bottom: 56px; }
+  .ex-domain h3 { font-family: var(--display); font-weight:700; font-size: 22px; color: var(--accent); margin-bottom: 6px; letter-spacing:-0.02em; }
+  .ex-domain .dc { color: var(--fg-2); font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+  .ex-table { width:100%; border-collapse:collapse; }
+  .ex-table th, .ex-table td { text-align:left; padding: 12px 16px; border-bottom:1px solid var(--line); font-size:13px; }
+  .ex-table th { color: var(--muted); font-size:11px; letter-spacing:0.08em; text-transform:uppercase; font-weight:600; }
+  .ex-table td:first-child { color: var(--accent); font-family:var(--display); font-weight:600; width:40px; }
+  .ex-table td:nth-child(2) { font-weight:600; color: var(--fg); }
+  .ex-table td:nth-child(3) { color: var(--fg-2); font-size:12px; font-family:var(--mono); max-width: 320px; }
+  .ex-table tr:hover td { background: var(--bg-2); }
+  .back { display:inline-block; margin-top:40px; font-size:13px; color:var(--muted); }
+  .back:hover { color:var(--fg); }
+  .disclaimer { background: var(--bg-2); border: 1px solid var(--line); padding: 20px 24px; border-radius: 8px; margin-bottom: 48px; font-size: 13px; color: var(--fg-2); line-height: 1.6; }
+  .disclaimer strong { color: var(--fg); }
+</style>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/"><span class="glyph">🐘</span>overkill</a>
+      <div class="nav-right">
+        <a class="btn btn-ghost" href="/">← Home</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="ex-page">
+    <div class="wrap">
+      <!-- ⚠️ SYNC BLOCK: exclusives-count -->
+      <!-- SOURCE OF TRUTH: this file (exclusives.html). Count = 32. Re-checked 2026-11-24. -->
+      <!-- Derived files: index.html, README.md, SKILL.md, master plan §12b. Update ALL when count changes. -->
+      <h1>32 things nobody else has.</h1>
+      <p class="sub">Built on top of <b>100+ research papers</b>, months of internal dogfooding, and every gripe we've ever had with existing tools. Re-checked in November 2026 against the current docs, changelogs and code of 13 harnesses: Claude Code, Codex, OpenClaw, Hermes, ZeroClaw, PicoClaw, OpenCode, OpenClaude, pi, Omnigent, Warp, Amp and Cursor. <b>32 rows are listed below.</b> Three fall short, and their rows say so: session encryption at rest is not built yet, Seahorse is ported from PicoClaw, and the speculative engine does not pre-fetch yet. Sixteen we used to list here have since shipped somewhere else, so they moved to the shared list below. The rest we either stole (proudly, from the best) or share with the ecosystem.</p>
+
+      <div class="disclaimer">
+        <strong>No longer exclusive (re-checked November 2026):</strong> DM pairing codes (Hermes, OpenClaw, ZeroClaw, Claude Code channels); Kanban task board (Hermes); /btw side branch you can promote (Claude Code (fork from /btw), Codex /side); Self-writing skills (Hermes, ZeroClaw, OpenClaw Skill Workshop, Codex Record &amp; Replay); Agent-to-agent protocol (Hermes, OpenClaw, ZeroClaw (ACP/A2A), Amp, Warp, Claude Code); Three-level compaction (Hermes); Forked auto-memory extraction (Codex memories); Mid-run steering (pi, Hermes, OpenClaw, PicoClaw, Codex, Amp, Cursor, Warp); Per-tool blast-radius check (Codex Guardian); Crash-safe resume (Claude Code workflows, Codex, ZeroClaw); Post-write syntax checks (Hermes, Claude Code LSP plugins); Shell wrapper reporting exit code and cwd (Claude Code, Codex); Timeouts that return partial output (Claude Code, OpenCode); Harness events piped into context (Hermes, Claude Code); Reading project docs at boot (everyone (AGENTS.md / CLAUDE.md)); Per-item modality routing (Hermes Deliverable Mode); Loop detection (was part of the walls) (OpenClaw, ZeroClaw). Overkill has all of these except the Kanban board; it just isn't the only one.<br><br>
+        <strong>Never claimed:</strong> Ink+React TUI (OpenClaude has the same stack), 104+ providers (models.dev is OpenCode's catalog, we use it), $shell shortcuts (OpenClaude shipped that first), @mentions, history undo/retry, tool approval gating, per-tool allow-lists, semantic recall, context chips, pipeline executors, sub-agent delegation, permission escalation dialogs, path traversal guards, daemon lifecycle, setup wizards.<br><br>
+        <strong>What IS here:</strong> The stuff that makes Overkill feel like Overkill. Personality, paranoia, and features so specific they'd only exist in a harness built by someone who actually uses it at 2am. A row stays only if no harness we checked has a real equivalent; "you could write a hook for it" doesn't count as having it.
+      </div>
+
+      <div class="strip" style="margin-bottom:48px;border-radius:0;">
+        <div class="wrap" style="padding:0;">
+          <div class="strip-grid" style="grid-template-columns: repeat(5, 1fr);">
+            <div class="strip-item"><span class="strip-n">32</span><span class="strip-l">genuine exclusives</span></div>
+            <div class="strip-item"><span class="strip-n">100+</span><span class="strip-l">papers &amp; gripes</span></div>
+            <div class="strip-item"><span class="strip-n">13</span><span class="strip-l">harnesses re-checked</span></div>
+            <div class="strip-item"><span class="strip-n">16</span><span class="strip-l">retired, now shared</span></div>
+            <div class="strip-item"><span class="strip-n">1</span><span class="strip-l">elephant</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. Personality & Soul -->
+      <div class="ex-domain">
+        <h3>1. Personality &amp; Soul <span style="color:var(--muted);font-weight:400;font-size:14px;">(10 exclusives)</span></h3>
+        <div class="dc">Nobody else ships a personality engine. Codex has pets and OpenClaude has a pixel-art buddy; those are cosmetic. We have an elephant, a kitchen brigade, and a movie quote database.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Memo thinking indicator with context-matched elephant phrases</td><td>🐘 "Sniffing out the bug like a truffle pig" — 40+ phrases matched to what the agent is actually doing. Claude Code's spinner verbs are random, not tied to the work</td></tr>
+          <tr><td>2</td><td>Cooking mode — full kitchen brigade personality</td><td>"Heard, chef. Fire in." / "86 the hallucinations" / "*wipes down station*" — say "let him cook" or "yes chef" and the next reply opens with a kitchen line. Late night and early morning get their own lines</td></tr>
+          <tr><td>3</td><td>Frustration detection + tone mirroring</td><td>Spots ALL CAPS shouting, repeated asks and profanity. For the next 5 minutes the system prompt asks for terse replies with no preamble. "i SAID push it" gets a short answer, not a lecture</td></tr>
+          <tr><td>4</td><td>Caveman mode auto-escalation as token budget tightens</td><td>As the context window fills, the system prompt adds curt, then blunt, then caveman directives at 50%, 65% and 80% of the budget. Optional prompt compression (off by default) also shrinks the system prompt with a cheap model. Output styles elsewhere are static</td></tr>
+          <tr><td>5</td><td>DOOM via js-dos</td><td>Shareware DOOM runs in an embedded js-dos 8.5.4 player, served by the local server at /doom and opened from the desktop Fun page. Commander Keen and Blake Stone are not included. Nobody else ships a retro FPS inside an AI harness (pi has an example snake extension). Completely unserious, intentionally shipped</td></tr>
+          <tr><td>6</td><td>Fun facts engine (actual trivia, not LLM hallucinations)</td><td>23 hand-written facts, from Grace Hopper's moth to real CS history, picked by category or time of day. A fixed list, not generated. Spinner tips elsewhere are feature tips</td></tr>
+          <tr><td>7</td><td>Relationship Engine — style inference + cold start</td><td>Infers verbosity, depth, urgency and formality from your first message and saves them. Style inference keeps steering the system prompt after that. A blind-spot detector gives a one-time heads-up when the same kind of task (fix, refactor, debug) keeps coming back. Hermes models the user; nobody infers style from message one or flags blind spots</td></tr>
+          <tr><td>8</td><td>Model Fingerprint Tracker + BootCalibrate</td><td>Identifies model family from ID, maps known context windows. When the model family changes between sessions, the next 3 turns carry a calibration notice</td></tr>
+          <tr><td>9</td><td>Movie Quotes Engine — 60+ quotes, 13 categories</td><td>Context-matched movie quotes with repeat-avoidance. Not generated — curated. "I've seen things you people wouldn't believe" hits different about your CI pipeline</td></tr>
+          <tr><td>10</td><td>BeatRecorder — relationship milestones</td><td>Tracks relationship moments: first failure, first success, first late-night session. Not metrics, not a skills timeline — history together</td></tr>
+        </table>
+      </div>
+      <!-- 2. Situational Awareness -->
+      <div class="ex-domain">
+        <h3>2. Situational Awareness <span style="color:var(--muted);font-weight:400;font-size:14px;">(2 exclusives)</span></h3>
+        <div class="dc">Other harnesses go prompt → action. Voice modes answer voice with voice; Overkill does a pre-action pass over content type, user context, and available tools.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Pre-action situational reflection</td><td>Classifies content type (research/emotional/code/casual), checks user context, inventories available tools (TTS, vision, messaging), decides best modality before responding</td></tr>
+          <tr><td>2</td><td>Adaptive modality selection per content type</td><td>Dense research → offers audio narration when the session has a TTS tool. Code → structured output with line references. Emotional → minimal, just acknowledgment. The hint goes into the system prompt and is chosen by content, not by how you asked</td></tr>
+        </table>
+      </div>
+      <!-- 3. Security & Trust -->
+      <div class="ex-domain">
+        <h3>3. Security &amp; Trust <span style="color:var(--muted);font-weight:400;font-size:14px;">(7 exclusives)</span></h3>
+        <div class="dc">Our security model assumes the agent WILL be jailbroken and builds defense-in-depth around that premise.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Deploy-hours wall — time-based deploy blocking</td><td>"You wouldn't deploy auth at midnight on a Friday" — late at night (22:00-06:00) and on Friday evening (from 16:00) by default, in your time zone and with windows you can change, deploy commands, pushes to protected branches and auth or migration edits wait for your explicit OK, or are refused outright with action = block. Hermes's docs say outright it has no time-based restrictions</td></tr>
+          <tr><td>2</td><td>Receipt chain — cryptographic append-only audit</td><td>Every tool call appends a SHA-256 hash-chained receipt (tool, input and output hashes, error), so the order of calls cannot be edited without breaking the chain. The chain lives in memory per session; nothing saves it or shows it yet. ZeroClaw signs single calls; nothing else chains them</td></tr>
+          <tr><td>3</td><td>Injection scanner with encoded-bypass detection</td><td>11 injection patterns, matched after Unicode normalization, invisible-character stripping and Cyrillic/Greek homoglyph mapping. Base64 runs, URL-safe alphabet included, are decoded and rescanned. Runs on user input in the desktop, the CLI and the chat gateways. Others scan, nobody decodes first</td></tr>
+          <tr><td>4</td><td>Encryption at rest for sessions (not built yet)</td><td>Not shipped. Session data sits unencrypted in the local PostgreSQL database. Provider keys, gateway secrets and the database password are sealed with the OS keychain, which is what other harnesses do too</td></tr>
+          <tr><td>5</td><td>Prompt rewriter — anti-bloat + sycophancy reduction</td><td>Off by default (rewriter.enabled). When on, each user message is cleaned before the model sees it: politeness filler and flattery are stripped, vague requests get specificity hints, and asks to skip tests, hard-code secrets or bypass auth get a guard note. An optional model pass expands complex requests into a short spec. Others let you hook prompts; nobody ships a rewriter</td></tr>
+          <tr><td>6</td><td>Test-quality walls</td><td>Regression bank: the agent records each fixed bug with a test command, and regression_verify re-runs them all. A test-quality check reviews the Go test files the agent writes (edge and error cases, read from source, no coverage run). MCP shield limits configured MCP servers to the tools and paths you allow. The truth-source wall is not wired yet. Loop detection is common now; these gates are not</td></tr>
+          <tr><td>7</td><td>ImpossibleBench Probe</td><td>Off by default (feature flag impossible_probe). When on, the daemon sends the configured model a set of unsolvable tasks every 15 minutes, in a separate call, and logs any answer that claims success. If your agent never says "I can't do that," it's lying</td></tr>
+        </table>
+      </div>
+      <!-- 4. Multi-Agent & Orchestration -->
+      <div class="ex-domain">
+        <h3>4. Multi-Agent &amp; Orchestration <span style="color:var(--muted);font-weight:400;font-size:14px;">(4 exclusives)</span></h3>
+        <div class="dc">Everyone has sub-agents, worktrees and goals now. Nobody has our execution models, contract system, or conflict tracking.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>LATS multi-branch parallel task exploration with winner-cancel</td><td>/lats N &lt;task&gt; (or the lats_race tool) runs 2 to 4 child agents in parallel by default (orchestration.lats.max_branches raises the cap), each in its own git worktree. The first branch to finish with a positive score cancels the rest. An optional check command scores each branch, and a failing check can never win. The winner's commit stays on its own branch for review. Cursor's best-of-N makes you pick by hand and runs every branch to the end</td></tr>
+          <tr><td>2</td><td>Contract-Driven Autonomy with acceptance tests</td><td>A contract sets the goal, scope, out-of-scope paths and acceptance checks. delegate_task {contract} or Run autonomously starts a fresh child agent that has only the fs and patch tools, both gated by the scope; a write outside it ends the run as violated. Acceptance commands run after each turn and decide when the work is done. /goal elsewhere is a judge prompt, not a contract</td></tr>
+          <tr><td>3</td><td>FileStateTracker — subagent conflict detection</td><td>Records every fs and patch read and write by the main agent and its sub-agents. A sub-agent overwriting a file the main agent read, or two sub-agents writing the same file, raises a conflict in the Agents panel and Alerts. Cursor's docs warn subagents "can overwrite each other's changes"; we flag it when it happens</td></tr>
+          <tr><td>4</td><td>playbook_* tools — versioned procedure templates</td><td>Reusable procedure templates the agent can create, rank, use and refine. Refine saves a child version linked to its parent. Recorded successes and failures feed the ranking. Like Makefiles for AI workflows, but they learn</td></tr>
+        </table>
+      </div>
+      <!-- 5. Memory & Context -->
+      <div class="ex-domain">
+        <h3>5. Memory &amp; Context <span style="color:var(--muted);font-weight:400;font-size:14px;">(1 exclusive)</span></h3>
+        <div class="dc">Most harnesses have memory, and several now extract it in the background. One piece of ours is still architecturally distinct.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Seahorse hierarchical DAG summarization</td><td>Compacts long sessions into a DAG of summaries in PostgreSQL: leaf summaries of the raw messages, condensed into deeper nodes. The agent can search the DAG and expand a node back to the original messages, so long sessions do not drift into a summary of a summary. The default when PostgreSQL is set up. Ported from PicoClaw's seahorse package, so PicoClaw has it too; otherwise only a third-party OpenClaw plugin comes close</td></tr>
+        </table>
+      </div>
+      <!-- 6. Execution & Control -->
+      <div class="ex-domain">
+        <h3>6. Execution &amp; Control <span style="color:var(--muted);font-weight:400;font-size:14px;">(1 exclusive)</span></h3>
+        <div class="dc">Steering, risk review and crash-safe resume are standard now. A global kill switch is not.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Emergency stop broadcasting to ALL in-flight runs</td><td>/estop stops every session agent on the server at once and pauses queued follow-up work. The desktop's stop-all button stops the app's own backend and database and refuses new work until you reconnect; Claude Code and Codex sessions in the agent hub keep running. Global, not per-session. Others pause new work or stop one session</td></tr>
+        </table>
+      </div>
+      <!-- 7. Diagnostics & Observability -->
+      <div class="ex-domain">
+        <h3>7. Diagnostics &amp; Observability <span style="color:var(--muted);font-weight:400;font-size:14px;">(3 exclusives)</span></h3>
+        <div class="dc">When things go wrong, Overkill doesn't just error out — it diagnoses.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Diagnostic Escalator — 10-tier error ladder</td><td>Each time an error class comes back, it suggests the next check on a 10-rung ladder: compile → unit test → broader tests → lint → CLI → curl → headless browser → property tests → git bisect → ask you. Emits diagnostic_suggestion events. Ships with failhypo_search to avoid repeating dead-end debugging loops</td></tr>
+          <tr><td>2</td><td>Credit/Correlation Analysis</td><td>Retrospective credit assignment: each finished turn feeds its actions (tool calls, errors, recoveries) and outcome into an analyzer that computes lift per action type with confidence buckets. It lives in memory for the server's lifetime, and no screen or RPC shows the report yet</td></tr>
+          <tr><td>3</td><td>DriftDetector</td><td>Reads commitments such as "no SQLite", "Go + Postgres only" or "don't edit website/" from the goal, plan, standing orders and AGENTS.md / CLAUDE.md, and checks them against the repo's manifests, file types and changed files after each turn, or on demand with overkill drift check. If the plan says "no SQLite" and a SQLite driver lands in go.mod, it raises an alert. A separate baseline flags sessions whose tool calls, errors or length stray from your usual pattern</td></tr>
+        </table>
+      </div>
+      <!-- 8. Speculative Execution & Tooling -->
+      <div class="ex-domain">
+        <h3>8. Speculative Execution &amp; Tooling <span style="color:var(--muted);font-weight:400;font-size:14px;">(3 exclusives)</span></h3>
+        <div class="dc">Idle time isn't wasted. Tools that think before you ask.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Speculative Execution Engine</td><td>Off by default (feature flag speculation). When on, a model call after each turn predicts the next step, and the desktop shows it as a Suggested next step chip. A 32MB TTL+LRU read cache is attached to each agent, but no tool reads through it yet and nothing pre-fetches. The design is ported from Claude Code, so today this matches the next-prompt suggestions others ship</td></tr>
+          <tr><td>2</td><td>segment_* tools — codebase segmentation by labeled globs</td><td>"Show me auth code" → the segment named or tagged 'auth', ranked by keyword match, recency and size. Pure function, no LLM call needed</td></tr>
+          <tr><td>3</td><td>features.Manager — feature flags for prompt behavior</td><td>Gates prompt sections behind feature flags. Ship experimental personality tweaks without rebuilding. A/B test prompt variations in production. Others flag harness features, not prompt sections</td></tr>
+        </table>
+      </div>
+      <!-- 9. Agent Architecture -->
+      <div class="ex-domain">
+        <h3>9. Agent Architecture <span style="color:var(--muted);font-weight:400;font-size:14px;">(1 exclusive)</span></h3>
+        <div class="dc">The harness knows what it's doing, and thinks before it writes.</div>
+        <table class="ex-table">
+          <tr><th>#</th><th>Feature</th><th>Why nobody else has it</th></tr>
+          <tr><td>1</td><td>Two-Step Forethought</td><td>Before every tool call runs, a rule-based check lists the paths it touches, flags protected files (go.mod, .github/, Dockerfile, LICENSE and similar) and rates the risk low, medium or high. The result is published as a tool_impact event; it informs, it does not block. Always on, not an opt-in plan mode</td></tr>
+        </table>
+      </div>
+
+      <a class="back" href="/">← back to overkill.my</a>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <a class="brand" href="/"><span class="glyph">🐘</span>overkill</a>
+      <nav>
+        <a href="https://github.com/Sahaj-Tech-ltd/overkill">GitHub</a>
+        <a href="/memo">Memo</a>
+        <a href="/">Home</a>
+      </nav>
+      <div class="fineprint">© 2026 overkill · 32 things nobody else has · the rest we stole or share</div>
+    </div>
+  </footer>
+</body>
+</html>

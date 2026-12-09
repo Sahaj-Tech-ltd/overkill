@@ -33,9 +33,14 @@ type notifyBots struct {
 	whatsmeowNotifier     gateway.Notifier
 	whatsappCloudNotifier gateway.Notifier
 	mattermostNotifier    gateway.Notifier
+	emailNotifier         gateway.Notifier
+	chatNotifiers         map[string]gateway.Notifier // teams, googlechat, line, feishu, dingtalk
 	slackBot              *slackbot.Bot
 	matrixBot             *matrixbot.Bot
 	signalBot             *signalbot.Bot
+
+	// moreNotifiers holds the IRC/iMessage/WeCom/QQ/Twilio bots by name.
+	moreNotifiers map[string]gateway.Notifier
 }
 
 // startCompletionNotifyPoller spins up a goroutine that reads
@@ -55,12 +60,12 @@ type notifyBots struct {
 // block fan-out to other channels — a wedged WhatsApp won't keep
 // Telegram from delivering.
 func startCompletionNotifyPoller(ctx context.Context, cfg *config.Config, logger *log.Logger, bots notifyBots) func() {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		logger.Printf("notify-poller: skip (no HOME): %v", err)
 		return func() {}
 	}
-	store := journal.NewAlertStore(filepath.Join(home, ".overkill", "alerts"))
+	store := journal.NewAlertStore(filepath.Join(home, "alerts"))
 	if err := store.Load(); err != nil {
 		logger.Printf("notify-poller: alert store load: %v", err)
 		return func() {}
@@ -173,6 +178,59 @@ func buildNotifySenders(cfg *config.Config, bots notifyBots, logger *log.Logger)
 		}
 	}
 
+	if em := cfg.Gateways.Email; strings.TrimSpace(em.NotifyAddress) != "" {
+		notifier := bots.emailNotifier
+		if notifier == nil && em.Enabled {
+			// Not in this hub: build a send-only bot from the config
+			// (NewBot does not connect to IMAP).
+			if bot, err := newEmailBot(cfg, nil); err == nil {
+				notifier = bot
+			} else {
+				logger.Printf("notify-poller: email notify_address set but config invalid: %v", err)
+			}
+		}
+		if notifier != nil {
+			addr := strings.TrimSpace(em.NotifyAddress)
+			out = append(out, notifySender{
+				name: "email",
+				send: func(ctx context.Context, text string) error {
+					return notifier.Notify(ctx, addr, text)
+				},
+			})
+			logger.Printf("notify-poller: email to %s", addr)
+		} else if !em.Enabled {
+			logger.Printf("notify-poller: email notify_address set but email gateway disabled; skipping")
+		}
+	}
+
+	for _, g := range moreGateways {
+		target := g.notifyTarget(cfg.Gateways)
+		if target == "" {
+			continue
+		}
+		notifier := bots.moreNotifiers[g.name]
+		if notifier == nil && g.sendOnly && g.enabled(cfg.Gateways) {
+			// Not in this hub: a REST sender works without Run.
+			if bot, err := g.build(cfg, nil); err == nil {
+				notifier, _ = bot.(gateway.Notifier)
+			} else {
+				logger.Printf("notify-poller: %s notify target set but config invalid: %v", g.name, err)
+			}
+		}
+		if notifier == nil {
+			logger.Printf("notify-poller: %s notify target set but the %s gateway is not running here; skipping", g.name, g.name)
+			continue
+		}
+		name := g.name
+		out = append(out, notifySender{
+			name: name,
+			send: func(ctx context.Context, text string) error {
+				return notifier.Notify(ctx, target, text)
+			},
+		})
+		logger.Printf("notify-poller: %s to %s", name, target)
+	}
+
 	if sl := cfg.Gateways.Slack; sl.NotifyChannelID != "" {
 		// Slack Bot has no Notify() method — always use REST API.
 		token := sl.BotToken
@@ -241,6 +299,9 @@ func buildNotifySenders(cfg *config.Config, bots notifyBots, logger *log.Logger)
 			logger.Printf("notify-poller: whatsapp notify_jid set but no whatsapp bot in this hub; skipping")
 		}
 	}
+
+	// Teams / Google Chat / LINE / Feishu / DingTalk (chat_gateways.go).
+	out = append(out, chatNotifySenders(cfg, bots, logger)...)
 
 	return out
 }

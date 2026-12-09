@@ -1,12 +1,12 @@
 ---
 name: overkill
-description: Configure, extend, or contribute to Overkill — the open-source AI harness with 104+ providers, 10 gateways, and 43 exclusives. Use when the user asks about configuring, setting up, extending, or understanding Overkill itself.
+description: Configure, extend, or contribute to Overkill — the open-source AI harness with 104+ providers, 10 gateways, and 32 exclusives. Use when the user asks about configuring, setting up, extending, or understanding Overkill itself.
 version: 1.0.0
 ---
 
 # Overkill
 
-Overkill is an open-source terminal AI coding agent written in Go with an Ink+React TUI. 104+ LLM providers, 10 messaging gateways, 43 verified exclusives, a personality engine that learns you, and zero telemetry. Ever.
+Overkill is an open-source terminal AI coding agent written in Go with an Ink+React TUI. 104+ LLM providers, 10 messaging gateways, 32 verified exclusives, a personality engine that learns you, and zero telemetry. Ever.
 
 **Repo:** https://github.com/Sahaj-Tech-ltd/overkill
 **Website:** https://overkill.my
@@ -16,7 +16,7 @@ Overkill is an open-source terminal AI coding agent written in Go with an Ink+Re
 
 - **104+ providers** — auto-discovered from models.dev catalog. Never hardcode a model name — use the SmartRouter to pick the cheapest capable model.
 - **10 gateways** — Telegram, Discord, Slack, WhatsApp, Signal, Matrix, Email, SMS, HTTP API, Webhooks. Same agent, full tool access, everywhere.
-- **43 exclusives** — features no competitor codebase has. Verified against 9 open-source codebases. Not "we do it better" — "nobody else does it at all."
+- **32 exclusives** — features no other harness has. Re-checked in November 2026 against 13 harnesses (Claude Code, Codex, Hermes, OpenClaw, ZeroClaw, PicoClaw, OpenCode, OpenClaude, pi, Omnigent, Warp, Amp, Cursor). Not "we do it better" — "nobody else does it at all."
 - **Personality engine** — relationship tracking, mood adaptation, situational awareness. Not a blank-slate chatbot.
 - **Postgres-backed** — sessions, memory, learning. BadgerDB is dead (2GB vlog corruption). SQLite only for third-party/embedded needs.
 - **Zero telemetry** — no analytics, no phoning home, no usage tracking. Ever.

@@ -131,7 +131,9 @@ func TakeSnapshot(ctx context.Context, workDir string) (*Snapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.Files[rel] = fileHash(path)
+		// Keys are slash-separated on every OS so claims (which name files
+		// with forward slashes) match snapshots taken on Windows.
+		s.Files[filepath.ToSlash(rel)] = fileHash(path)
 	}
 
 	return s, nil
@@ -219,7 +221,7 @@ func (a *Auditor) checkFileClaim(ctx context.Context, c Claim, path string, preF
 
 	// If we have a pre-snapshot hash, check if the file actually changed.
 	if preFiles != nil {
-		if oldHash, ok := (*preFiles)[path]; ok {
+		if oldHash, ok := (*preFiles)[filepath.ToSlash(path)]; ok {
 			newHash := fileHash(fullPath)
 			if oldHash == newHash && !info.IsDir() {
 				r.Passed = false

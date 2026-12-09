@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/automation"
 )
@@ -21,6 +22,21 @@ func NewAutocommitStageTool(c *automation.AutoCommitter) *AutocommitStageTool {
 }
 
 func (t *AutocommitStageTool) Name() string { return "autocommit_stage" }
+
+var autocommitStageToolSchema = json.RawMessage(`{"type":"object","properties":{"stage":{"type":"string","description":"Verified stage that was reached, e.g. test-pass, build-green, lint-clean or patch-applied; only stages enabled in config actually commit."},"summary":{"type":"string","description":"Short reason appended to the commit message; defaults to \"agent-driven commit\"."}},"required":["stage"]}`)
+
+func (t *AutocommitStageTool) Description() string {
+	base := "Create an automatic git commit after a verified stage (such as tests passing or the build going green), if that stage is enabled for autocommit. Returns whether a commit was made."
+	if t.committer == nil {
+		return base
+	}
+	if enabled := t.committer.EnabledStages(); len(enabled) > 0 {
+		return base + " Enabled stages in this session: " + strings.Join(enabled, ", ") + "."
+	}
+	return base + " No stage is enabled in this session, so calls will not commit (the user enables stages under [autocommit] or in the desktop Exclusives panel)."
+}
+
+func (t *AutocommitStageTool) Schema() json.RawMessage { return autocommitStageToolSchema }
 
 type autocommitInput struct {
 	Stage   string `json:"stage"`             // test-pass | build-green | lint-clean | patch-applied

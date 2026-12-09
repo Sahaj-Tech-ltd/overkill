@@ -12,7 +12,6 @@
 package agent
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -258,116 +257,6 @@ func cleanItem(item string) string {
 		}
 	}
 	return item
-}
-
-// ─────────────────────────────────────────────────────────────────────
-// Sequential processor: iterate items one at a time.
-// ─────────────────────────────────────────────────────────────────────
-
-// ItemProcessor is the callback that processes one work item.
-// It receives the item context and should return the result text
-// or an error. The processor is called once per item.
-type ItemProcessor func(ctx context.Context, item WorkItem) (result string, err error)
-
-// SequentialResult is the aggregated output of processing all items.
-type SequentialResult struct {
-	Items       []WorkItem
-	TotalItems  int
-	DoneCount   int
-	FailedCount int
-	TotalTime   time.Duration
-	Summary     string
-}
-
-// SequentialProcessor iterates through work items, processing each
-// one independently via the provided ItemProcessor.
-type SequentialProcessor struct {
-	Decomposer *Decomposer
-	MaxPerItem time.Duration // max time per item (default: 5 min)
-	Verbose    bool          // if true, emit progress per item
-}
-
-// NewSequentialProcessor creates a processor with defaults.
-func NewSequentialProcessor() *SequentialProcessor {
-	return &SequentialProcessor{
-		Decomposer: NewDecomposer(),
-		MaxPerItem: 5 * time.Minute,
-		Verbose:    true,
-	}
-}
-
-// Process decomposes input into items and processes them sequentially.
-// Returns the aggregated result. If decomposition yields < 2 items,
-// returns nil — caller should fall back to normal single-item processing.
-func (sp *SequentialProcessor) Process(
-	ctx context.Context,
-	input string,
-	processor ItemProcessor,
-) (*SequentialResult, error) {
-	items := sp.Decomposer.Decompose(input)
-	if len(items) < 2 {
-		return nil, nil // not a multi-item request
-	}
-	if processor == nil {
-		return nil, fmt.Errorf("sequential: nil ItemProcessor")
-	}
-
-	startTime := time.Now()
-	result := &SequentialResult{
-		Items:      items,
-		TotalItems: len(items),
-	}
-
-	var summaryParts []string
-
-	for i := range result.Items {
-		item := &result.Items[i]
-		item.Status = WorkItemActive
-		item.StartedAt = time.Now()
-
-		// Per-item timeout. Wrap in recover() so a panicking processor
-		// doesn't crash the agent loop — mark the item failed and continue.
-		itemCtx, cancel := context.WithTimeout(ctx, sp.MaxPerItem)
-		var output string
-		var err error
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					err = fmt.Errorf("processor panic: %v", r)
-				}
-			}()
-			output, err = processor(itemCtx, *item)
-		}()
-		cancel()
-
-		item.CompletedAt = time.Now()
-
-		if err != nil {
-			item.Status = WorkItemFailed
-			item.Error = err.Error()
-			result.FailedCount++
-			summaryParts = append(summaryParts,
-				fmt.Sprintf("❌ Item %d (%s): %s", item.Index, truncate(item.Description, 60), err.Error()))
-		} else {
-			item.Status = WorkItemDone
-			item.Result = output
-			result.DoneCount++
-			summaryParts = append(summaryParts,
-				fmt.Sprintf("✅ Item %d (%s): done", item.Index, truncate(item.Description, 60)))
-		}
-	}
-
-	result.TotalTime = time.Since(startTime)
-	result.Summary = fmt.Sprintf(
-		"Processed %d items: %d done, %d failed in %s\n%s",
-		result.TotalItems,
-		result.DoneCount,
-		result.FailedCount,
-		result.TotalTime.Round(time.Second),
-		strings.Join(summaryParts, "\n"),
-	)
-
-	return result, nil
 }
 
 // ─────────────────────────────────────────────────────────────────────

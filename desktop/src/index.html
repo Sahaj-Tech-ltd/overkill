@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src data:; frame-src overkill-ext:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Overkill</title>
-  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css">
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css"><link rel="stylesheet" href="git-graph.css">
   <script src="contract-editor.js" defer></script>
+  <script src="orchestration-panel.js" defer></script>
   <script src="request-review.js" defer></script><script src="request-agreements.js" defer></script>
   <script src="usage-reconciliation.js" defer></script>
   <script src="history.js" defer></script><script src="workspace.js" defer></script>
@@ -14,32 +15,950 @@
   <script src="clarification.js" defer></script>
   <script src="flows.js" defer></script>
   <script src="evolution.js" defer></script>
+  <script src="chat-tools.js" defer></script>
+  <script src="harness-core.js" defer></script><script src="harness.js" defer></script>
   <script src="renderer.js" defer></script>
+  <script src="diff-view.js" defer></script><script src="markdown.js" defer></script>
+  <script src="codeintel-panel.js" defer></script>
+  <script src="team.js" defer></script>
+  <script src="git-graph.js" defer></script>
 </head>
 <body>
   <aside>
-    <div class="brand"><span class="brand-mark">O</span><div>OVERKILL <span>Build together.</span></div></div>
-    <button id="workspace">Choose workspace</button>
+    <div class="brand"><span class="brand-glyph" aria-hidden="true">🐘</span><span class="brand-word">overkill</span><span class="brand-tag">harness</span></div>
+    <button id="workspace" type="button" class="workspace-chip" title="Choose the folder the agent works in"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span>Choose workspace</span></button>
     <p id="workspace-path" class="muted">Select a folder for your agent.</p>
-    <button id="new-session" disabled>+ New chat</button>
-    <div class="section-label">Workspace chats</div>
+    <button id="new-session" type="button" class="aside-item new-chat" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+    <div class="section-label">Chats</div>
     <nav id="sessions" aria-label="Chats"></nav>
-    <button id="settings-button" class="settings-button">Provider settings</button>
+    <div class="aside-group" role="group" aria-label="Harness">
+      <button id="exclusives-button" type="button" class="aside-item" aria-controls="exclusives-view" aria-current="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.6L20 10l-4.6 3.6L17 20l-5-3.3L7 20l1.6-6.4L4 10l5.8-1.4z"/></svg><span>Exclusives</span><span id="exclusives-count" class="aside-count">32</span></button>
+      <button id="fun-button" type="button" class="aside-item" aria-controls="fun-view" aria-current="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v2.5a2.5 2.5 0 0 1-4.6 1.4L15 14H9l-1.4 1.9A2.5 2.5 0 0 1 3 14.5V12a4 4 0 0 1 4-4zM8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/></svg><span>Fun</span></button>
+      <button id="team-button" class="team-button aside-item" type="button" aria-pressed="false" aria-controls="team-view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19a5.5 5.5 0 0 1 11 0M16 11a2.5 2.5 0 1 0 0-5M17 14.2a4.5 4.5 0 0 1 3.5 4.8"/></svg><span>AI accounts &amp; team</span></button>
+    </div>
+    <button id="settings-button" type="button" class="settings-button aside-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4L10.7 6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.3 2.5h4l.3-2.5c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4z"/></svg><span>Settings</span></button>
   </aside>
+  <section id="exclusives-view" class="harness-page" aria-labelledby="exclusives-heading" hidden>
+    <div class="page-bar"><button id="exclusives-back" type="button" class="page-back" title="Back to the chat (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Chat</span></button><span class="page-path">overkill / exclusives</span><button id="exclusives-refresh" type="button" class="page-action">Refresh</button></div>
+    <div class="page-scroll">
+      <header class="page-head">
+        <h1 id="exclusives-heading" tabindex="-1">32 things nobody else has.</h1>
+        <p class="page-lede">Features no other harness ships, re-checked against 13 of them in November 2026. Here is what each one is doing in your backend right now. The ones with a switch can be turned on or off.</p>
+        <p id="exclusives-status" class="page-status" role="status"></p>
+        <div id="exclusives-filters" class="filters" role="group" aria-label="Show" hidden></div>
+      </header>
+      <div id="exclusives-list" class="ex-list"></div>
+    </div>
+  </section>
+  <section id="fun-view" class="harness-page" aria-labelledby="fun-heading" hidden>
+    <div class="page-bar"><button id="fun-back" type="button" class="page-back" title="Back to the chat (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Chat</span></button><span class="page-path">overkill / fun</span><span id="fun-level" class="page-path"></span></div>
+    <div class="page-scroll">
+      <header class="page-head">
+        <h1 id="fun-heading" tabindex="-1">Fun</h1>
+        <p class="page-lede">The unserious corner. Shipped on purpose.</p>
+      </header>
+      <div class="fun-grid">
+        <section id="fun-doom-card" class="fun-card fun-doom" aria-labelledby="fun-doom-title" data-available="false">
+          <div class="doom-screen" aria-hidden="true"><span>DOOM</span></div>
+          <div class="fun-card-body">
+            <h2 id="fun-doom-title">DOOM <span class="fun-year">1993 · shareware</span></h2>
+            <p class="fun-meta">Shareware DOOM in js-dos, in its own sandboxed window. Type <kbd>/doom</kbd> in any chat to launch it from there.</p>
+            <p class="doom-keys"><kbd>WASD</kbd> move <kbd>←→</kbd> turn <kbd>Space</kbd> fire <kbd>E</kbd> use <kbd>1–7</kbd> weapons <kbd>Shift</kbd> run <kbd>Esc</kbd> menu</p>
+            <div class="fun-actions"><button id="fun-doom-play" type="button" class="primary" disabled>Play DOOM</button><span id="fun-doom-status" class="fun-meta" role="status"></span></div>
+          </div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-fact-title">
+          <div class="fun-card-head"><h2 id="fun-fact-title">Fun fact</h2><button id="fun-fact-next" type="button" class="link">Another</button></div>
+          <div id="fun-fact" class="fun-card-body" aria-live="polite"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-quote-title">
+          <div class="fun-card-head"><h2 id="fun-quote-title">Movie quote</h2><button id="fun-quote-next" type="button" class="link">Another</button></div>
+          <div id="fun-quote" class="fun-card-body" aria-live="polite"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-kitchen-title">
+          <div class="fun-card-head"><h2 id="fun-kitchen-title">Kitchen</h2></div>
+          <div id="fun-kitchen" class="fun-card-body"></div>
+        </section>
+        <section class="fun-card" aria-labelledby="fun-memo-title">
+          <div class="fun-card-head"><h2 id="fun-memo-title">What Memo knows</h2></div>
+          <div id="fun-memo" class="fun-card-body"></div>
+        </section>
+        <section class="fun-card fun-wide" aria-labelledby="fun-milestones-title">
+          <div class="fun-card-head"><h2 id="fun-milestones-title">Milestones</h2></div>
+          <div id="fun-milestones" class="fun-card-body"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+  <section id="team-view" class="team-view" aria-labelledby="team-heading" hidden>
+    <p id="team-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="team-side">
+      <div class="side-top">
+        <h1 id="team-heading" tabindex="-1">AI accounts &amp; team</h1>
+        <button id="team-close" type="button" class="icon-btn" aria-label="Back to chats" title="Back to chats"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <button id="team-pick-workspace" type="button" class="side-item folder-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span class="sr-only">Workspace: </span><span id="team-workspace">Choose workspace</span></button>
+      <button id="team-palette-open" type="button" class="side-item" aria-haspopup="dialog" title="Every tool and panel (Ctrl+K)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20"/></svg><span>All tools</span><kbd class="side-kbd">Ctrl K</kbd></button>
+      <button id="team-alerts-open" type="button" class="side-item" aria-haspopup="dialog" title="Behaviour monitor, probes, plan drift, finished tasks and safety-hook verdicts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span>Alerts</span><span id="team-alerts-count" class="side-count side-alert" hidden></span></button>
+      <section class="side-group" data-group="build">
+        <h2 class="side-group-title"><button id="side-head-build" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-build"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Build together</span><span class="side-group-count" data-count-for="build" hidden></span></button></h2>
+        <div id="side-grp-build" class="side-group-body" role="group" aria-labelledby="side-head-build">
+          <button id="team-orch-open" type="button" class="side-item orch-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 8v4M12 12l-6 4M12 12l6 4"/></svg><span>Orchestrate a team</span><span id="team-orch-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-compare-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg><span>Ask and compare</span></button>
+          <button id="team-debate-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h10v7H8l-4 3zM10 15h6l4 3v-8h-3"/></svg><span>Debate</span></button>
+          <button id="team-bestof-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v4a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 3M16 6h3a3 3 0 0 1-3 3M12 12v4M9 20h6M10 16h4"/></svg><span>Best of N</span></button>
+          <button id="team-fanout-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h5M9 12l5-6h5M9 12l5 6h5M9 12h10"/></svg><span>Fan out</span></button>
+          <button id="team-room-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12v8H8l-4 3zM18 9h2v8l-3-2h-5"/></svg><span>Group chat</span></button>
+          <button id="team-bots-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span>Bots</span></button>
+          <button id="team-loop-open" type="button" class="side-item" aria-haspopup="dialog" title="Keep the selected session working over several turns"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M20 12a8 8 0 0 1-14 5.3M6 21v-4h4"/></svg><span>Loop until done</span><kbd class="side-kbd">/loop</kbd></button>
+          <button id="team-goal-open" type="button" class="side-item" aria-haspopup="dialog" title="A judge checks each answer of the selected session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11.5h.01"/></svg><span>Work toward a goal</span><kbd class="side-kbd">/goal</kbd></button>
+          <button id="team-limits-open" type="button" class="side-item" aria-haspopup="dialog" title="Budget and tool-call limit for the selected session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a8 8 0 1 1 16 0M12 16l4-5M8 20h8"/></svg><span>Session limits</span><kbd class="side-kbd">/limits</kbd></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="run">
+        <h2 class="side-group-title"><button id="side-head-run" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-run"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Run & automate</span><span class="side-group-count" data-count-for="run" hidden></span></button></h2>
+        <div id="side-grp-run" class="side-group-body" role="group" aria-labelledby="side-head-run">
+          <button id="team-terminal-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-terminal" title="Terminal (Ctrl+`)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></svg><span>Terminal</span></button>
+          <button id="team-browser-toggle" type="button" class="side-item" aria-pressed="false" aria-controls="team-browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 12h17M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg><span>Browser</span></button>
+          <button id="team-auto-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg><span>Automation</span><span id="team-auto-dot" class="side-count gw-live" hidden></span></button>
+          <button id="team-schedules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg><span>Schedules</span><span id="team-schedules-count" class="side-count" hidden></span></button>
+          <button id="team-workflows-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v5H5zM14 15h5v5h-5zM7.5 9v3.5a2 2 0 0 0 2 2H14"/></svg><span>Workflows &amp; triggers</span><span id="team-workflows-dot" class="side-count gw-live" hidden>running</span></button>
+          <button id="team-remoteruns-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18z"/></svg><span>Remote runs</span><span id="team-remoteruns-dot" class="side-count gw-live" hidden></span></button>
+          <button id="team-runtimes-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></svg><span>Runtimes</span></button>
+          <button id="team-worktrees-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v10M7 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 10c0 4-10 2-10 6"/></svg><span>Worktrees</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="review">
+        <h2 class="side-group-title"><button id="side-head-review" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-review"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Review & safety</span><span class="side-group-count" data-count-for="review" hidden></span></button></h2>
+        <div id="side-grp-review" class="side-group-body" role="group" aria-labelledby="side-head-review">
+          <button id="team-git-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v6M17 13c0 2-2 3-4 3H9"/></svg><span>Source control</span><span id="team-git-count" class="side-count" hidden></span></button>
+          <button id="team-codeintel-open" type="button" class="side-item" aria-haspopup="dialog" title="Indexed code search, definitions, references, callers and library docs"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg><span>Code search &amp; docs</span></button>
+          <button id="team-prwatch-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 9v10M17 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 15V9a3 3 0 0 0-3-3h-3M13 4l-2 2 2 2"/></svg><span>PR agent</span></button>
+          <button id="team-security-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg><span>Security scan</span><span id="team-security-count" class="side-count" hidden></span></button>
+          <button id="team-devcheck-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM8 20h8M9 10.5l2 2 4-4"/></svg><span>Dev server check</span></button>
+          <button id="team-usage-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-8M10 19V5M15 19v-6M20 19V9"/></svg><span>Usage and cost</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="connect">
+        <h2 class="side-group-title"><button id="side-head-connect" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-connect"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Connect</span><span class="side-group-count" data-count-for="connect" hidden></span></button></h2>
+        <div id="side-grp-connect" class="side-group-body" role="group" aria-labelledby="side-head-connect">
+          <button id="team-gateways-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4zM8 10h8M8 13h5"/></svg><span>Gateways</span><span id="team-gateways-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-phone-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"/></svg><span>Phone &amp; push</span><span id="team-phone-dot" class="side-count gw-live" hidden>on</span></button>
+          <button id="team-voice-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voice</span><span id="team-voice-dot" class="side-count gw-live" hidden>listening</span></button>
+          <button id="team-telemetry-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>Telemetry</span></button>
+          <button id="team-deskext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 9h16M12 12v5M9.5 14.5h5"/></svg><span>Desktop extensions</span></button>
+          <button id="team-ccplugins-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></svg><span>Claude Code plugins</span></button>
+        </div>
+      </section>
+      <section class="side-group" data-group="settings">
+        <h2 class="side-group-title"><button id="side-head-settings" type="button" class="side-group-head" aria-expanded="true" aria-controls="side-grp-settings"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>Knowledge & settings</span><span class="side-group-count" data-count-for="settings" hidden></span></button></h2>
+        <div id="side-grp-settings" class="side-group-body" role="group" aria-labelledby="side-head-settings">
+          <button id="team-memory-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 4 3 3 0 0 0 5 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 4 3 3 0 0 1-5 1"/></svg><span>Memory</span></button>
+          <button id="team-rules-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4"/></svg><span>Rules</span></button>
+          <button id="team-prompts-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM9 9h6M9 12h4"/></svg><span>Saved prompts</span></button>
+          <button id="team-ext-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4z"/></svg><span>Extensions &amp; health</span></button>
+          <button id="team-import-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg><span>Import from other agents</span></button>
+          <button id="team-repomap-open" type="button" class="side-item" title="Put a ranked map of this repository into the selected session’s message box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14"/></svg><span>Insert repo map</span></button>
+          <button id="team-export-open" type="button" class="side-item" aria-haspopup="dialog" title="Export conversations as JSONL (OpenAI chat or ShareGPT format)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19h14"/></svg><span>Export for training</span></button>
+          <button id="team-keys-open" type="button" class="side-item" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/></svg><span>Keyboard shortcuts</span><kbd class="side-kbd">Ctrl /</kbd></button>
+        </div>
+      </section>
+      <section class="side-section" aria-labelledby="team-sessions-heading">
+        <h2 id="team-sessions-heading" class="side-label">Sessions</h2>
+        <div id="team-tabs" role="tablist" aria-orientation="vertical" aria-label="Live sessions"></div>
+        <p id="team-no-sessions" class="side-empty">No live sessions yet</p>
+      </section>
+      <section class="side-section history-section" aria-labelledby="team-history-heading">
+        <div class="side-label-row">
+          <h2 id="team-history-heading" class="side-label">History</h2>
+          <div class="side-tools">
+            <button id="team-history-archived" type="button" class="icon-btn" aria-pressed="false" aria-label="Show archived" title="Show archived"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/></svg></button>
+            <button id="team-history-refresh" type="button" class="icon-btn" aria-label="Refresh history" title="Refresh history"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V9h-4.5"/></svg></button>
+          </div>
+        </div>
+        <div class="history-search"><label for="team-history-search" class="sr-only">Search history</label><input id="team-history-search" type="search" placeholder="Search history" autocomplete="off" spellcheck="false" aria-controls="team-history"></div>
+        <ul id="team-history" class="history-list" aria-labelledby="team-history-heading"></ul>
+        <p id="team-history-empty" class="side-empty">Past sessions in this workspace show here</p>
+      </section>
+      <section class="side-section accounts-section" aria-labelledby="team-accounts-heading">
+        <div class="side-label-row"><h2 id="team-accounts-heading" class="side-label">Accounts</h2><button id="team-add-open" type="button" class="icon-btn" aria-haspopup="dialog" aria-label="Add an account" title="Add an account"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+        <ul id="team-account-list" class="account-list"></ul>
+      </section>
+      <div class="side-bottom">
+        <div class="default-modes" role="group" aria-labelledby="team-modes-label">
+          <p id="team-modes-label" class="side-label">New sessions start in</p>
+          <label for="team-mode-claude">Claude Code</label><select id="team-mode-claude"></select>
+          <label for="team-mode-codex">Codex</label><select id="team-mode-codex"></select>
+        </div>
+        <div class="switch"><input type="checkbox" id="team-auto-review" role="switch" aria-describedby="team-auto-review-help"><label for="team-auto-review">Auto-review with Codex</label></div>
+        <div class="switch"><input type="checkbox" id="team-safety-hooks" role="switch" aria-describedby="team-safety-hooks-help"><label for="team-safety-hooks">Safety checks</label></div>
+        <p id="team-safety-hooks-help" class="sr-only">Overkill checks every command and file write, even in full access: destructive commands ask first and protected paths are refused.</p>
+      </div>
+      <p id="team-auto-review-help" class="sr-only">After each lead answer, the reviewer checks the changes and sends findings back, for at most two fix rounds.</p>
+    </div>
+    <div class="team-main">
+      <p id="team-error" role="alert" hidden></p>
+      <div id="team-toast" class="team-toast" role="status" aria-live="polite" hidden><span id="team-toast-text"></span><button id="team-toast-action" type="button" class="subtle" hidden></button><button id="team-toast-close" type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div id="team-panels"></div>
+      <div id="team-empty" class="team-empty">
+        <span class="empty-mark" aria-hidden="true">O</span>
+        <h2>What should the team work on?</h2>
+        <ol id="team-steps" class="team-steps" aria-label="Setup steps"></ol>
+      </div>
+      <section id="team-terminal" class="team-terminal" aria-label="Terminal" hidden>
+        <div class="terminal-head">
+          <div id="team-terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Commands"></div>
+          <button id="team-terminal-new" type="button" class="icon-btn" aria-label="New command" title="New command"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="spacer"></span>
+          <button id="team-terminal-open-url" type="button" class="subtle" hidden>Open in browser</button>
+          <button id="team-terminal-send" type="button" class="subtle" disabled>Send to session</button>
+          <button id="team-terminal-stop" type="button" class="subtle" disabled>Stop</button>
+          <button id="team-terminal-remove" type="button" class="icon-btn" aria-label="Remove this command" title="Remove this command" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>
+          <button id="team-terminal-close" type="button" class="icon-btn" aria-label="Hide terminal" title="Hide terminal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        </div>
+        <pre id="team-terminal-output" class="terminal-output" tabindex="0" role="log" aria-label="Command output"></pre>
+        <form id="team-terminal-form" class="terminal-form">
+          <span class="terminal-prompt" aria-hidden="true">&gt;</span>
+          <label for="team-terminal-input" class="sr-only">Command</label>
+          <input id="team-terminal-input" type="text" autocomplete="off" spellcheck="false" placeholder="Run a command in the workspace, e.g. npm test">
+          <button type="submit" class="subtle" id="team-terminal-run">Run</button>
+        </form>
+        <p id="team-terminal-status" class="sr-only" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+    <section id="team-browser" class="team-browser" aria-label="Browser" hidden>
+      <form id="team-browser-bar" class="browser-bar">
+        <button id="team-browser-back" type="button" class="icon-btn" aria-label="Back" title="Back" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button id="team-browser-forward" type="button" class="icon-btn" aria-label="Forward" title="Forward" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button id="team-browser-reload" type="button" class="icon-btn" aria-label="Reload" title="Reload" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V9h-4.5"/></svg></button>
+        <label for="team-browser-address" class="sr-only">Address</label>
+        <input id="team-browser-address" class="browser-address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="localhost:3000 or a web address">
+        <button id="team-browser-ask" type="button" class="accent" disabled>Ask for changes</button>
+        <button id="team-browser-close" type="button" class="icon-btn" aria-label="Close browser" title="Close browser"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </form>
+      <div id="team-browser-viewport" class="browser-viewport">
+        <div id="team-browser-blank" class="browser-blank">
+          <h2>Preview a page</h2>
+          <p>Open your dev server or any site. <strong>Ask for changes</strong> sends a screenshot and the address to the selected session.</p>
+        </div>
+      </div>
+      <p id="team-browser-status" class="sr-only" role="status" aria-live="polite"></p>
+    </section>
+  </section>
+  <dialog id="team-add" aria-labelledby="team-add-heading">
+    <form id="team-add-form">
+      <h2 id="team-add-heading">Add an account</h2>
+      <fieldset class="provider-pick">
+        <legend>App</legend>
+        <label class="provider-option" data-provider="claude"><input type="radio" name="team-add-provider" value="claude" checked><span><strong>Claude Code</strong><small>Best at writing code</small></span></label>
+        <label class="provider-option" data-provider="codex"><input type="radio" name="team-add-provider" value="codex"><span><strong>Codex</strong><small>Plans, checks, browser and computer use</small></span></label>
+      </fieldset>
+      <label for="team-add-name">Name</label>
+      <input id="team-add-name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" spellcheck="false" aria-describedby="team-add-name-help">
+      <p id="team-add-name-help" class="muted">Lowercase letters, digits, hyphens or underscores, for example lead, helper2 or codex-review.</p>
+      <details class="add-role"><summary>Standing job (optional)</summary>
+        <label for="team-add-role">Standing job</label>
+        <select id="team-add-role" aria-describedby="team-add-role-help"></select>
+        <p id="team-add-role-help" class="muted"></p>
+      </details>
+      <div class="inline-check"><input type="checkbox" id="team-add-existing" aria-describedby="team-add-existing-help"><label id="team-add-existing-label" for="team-add-existing">Use the login already on this computer</label></div>
+      <p id="team-add-existing-help" class="muted">Leave unchecked to create a separate profile and sign in with another account.</p>
+      <div class="dialog-actions"><button type="button" id="team-add-cancel" class="subtle">Cancel</button><button type="submit" class="primary">Add account</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-login" aria-labelledby="team-login-title">
+    <div class="login-head"><span id="team-login-avatar" class="avatar" aria-hidden="true"></span><div><h2 id="team-login-title">Sign in</h2><p id="team-login-sub" class="muted"></p></div></div>
+    <ol class="login-steps">
+      <li id="login-step-open"><div class="step-body"><strong>Open the sign-in page</strong><p id="login-step-open-help" class="muted"></p></div><button type="button" id="team-login-open" disabled>Open sign-in page</button></li>
+      <li id="login-step-device" hidden><div class="step-body"><strong>Enter this code on that page</strong><p id="team-login-code-display" class="device-code" role="img"></p></div></li>
+      <li id="login-step-signin"><div class="step-body"><strong id="login-step-signin-title">Sign in</strong><p id="login-step-signin-help" class="muted"></p></div></li>
+      <li id="login-step-wait"><div class="step-body"><strong>Come back here</strong><p id="login-step-wait-help" class="muted"></p></div></li>
+      <li id="login-step-code" class="optional-step" hidden><div class="step-body"><strong>Page showed a code instead? Paste it here</strong>
+        <form id="team-login-code-form" class="code-row"><label for="team-login-code" class="sr-only">Code from the sign-in page</label><input id="team-login-code" autocomplete="one-time-code" maxlength="2048" spellcheck="false" placeholder="Paste code"><button type="submit" class="primary">Submit</button></form></div></li>
+    </ol>
+    <p id="team-login-status" class="login-status" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><button type="button" id="team-login-stop" class="subtle danger-text">Stop sign-in</button><span class="spacer"></span><button type="button" id="team-login-device-option" class="subtle" hidden>Use a device code instead</button><button type="button" id="team-login-close">Close</button></div>
+  </dialog>
+  <dialog id="team-confirm" aria-labelledby="team-confirm-title" aria-describedby="team-confirm-body">
+    <h2 id="team-confirm-title"></h2>
+    <p id="team-confirm-body"></p>
+    <div class="dialog-actions"><button type="button" id="team-confirm-cancel" class="subtle">Cancel</button><button type="button" id="team-confirm-ok" class="danger-solid"></button></div>
+  </dialog>
+  <dialog id="team-rules" class="wide-dialog" aria-labelledby="team-rules-title">
+    <form id="team-rules-form" method="dialog">
+      <h2 id="team-rules-title">Workspace rules</h2>
+      <p class="dialog-help" id="team-rules-help">Instructions every session in this workspace reads first. Claude Code reads <code>CLAUDE.md</code>; Codex reads <code>AGENTS.md</code>.</p>
+      <div class="rules-tabs" role="radiogroup" aria-label="Rules file">
+        <label class="rules-tab"><input type="radio" name="team-rules-file" value="CLAUDE.md" checked><span>CLAUDE.md</span></label>
+        <label class="rules-tab"><input type="radio" name="team-rules-file" value="AGENTS.md"><span>AGENTS.md</span></label>
+        <span id="team-rules-state" class="rules-state" role="status"></span>
+      </div>
+      <label for="team-rules-text" class="sr-only">Rules text</label>
+      <textarea id="team-rules-text" class="rules-text" spellcheck="false" aria-describedby="team-rules-help"></textarea>
+      <p id="team-rules-error" class="danger-text" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="team-rules-copy" class="subtle">Copy into the other file</button>
+        <span class="spacer"></span>
+        <button type="button" id="team-rules-close" class="subtle">Close</button>
+        <button type="submit" id="team-rules-save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="team-prompts" class="wide-dialog" aria-labelledby="team-prompts-title" aria-describedby="team-prompts-help">
+    <h2 id="team-prompts-title">Saved prompts</h2>
+    <p id="team-prompts-help" class="dialog-help">Reusable prompts you run as <code>/name</code> in any session, Claude Code or Codex. Write <code>$ARGUMENTS</code> where the words after the command should go; otherwise they are added at the end.</p>
+    <ul id="team-prompts-list" class="schedule-list" aria-label="Saved prompts"></ul>
+    <p id="team-prompts-empty" class="side-empty">No saved prompts yet.</p>
+    <form id="team-prompts-form" class="schedule-form">
+      <h3 id="team-prompts-form-title">New prompt</h3>
+      <div class="schedule-grid">
+        <label for="team-prompt-name">Command name</label>
+        <input id="team-prompt-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="review-pr" required>
+        <label for="team-prompt-desc">Description</label>
+        <input id="team-prompt-desc" type="text" maxlength="200" autocomplete="off" placeholder="Shown in the / menu (optional)">
+        <label for="team-prompt-text">Prompt</label>
+        <textarea id="team-prompt-text" rows="6" maxlength="32000" required placeholder="Review pull request $ARGUMENTS. Check correctness, tests and edge cases, then list problems by severity."></textarea>
+      </div>
+      <p id="team-prompts-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="team-prompts-from-box" type="button">Use the message box text</button>
+        <span class="spacer"></span>
+        <button id="team-prompts-close" type="button">Close</button>
+        <button id="team-prompts-new" type="button" hidden>New prompt</button>
+        <button type="submit" class="accent" id="team-prompts-save">Save prompt</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="team-compare" class="wide-dialog compare-dialog" aria-labelledby="team-compare-title">
+    <h2 id="team-compare-title">Ask several agents and compare</h2>
+    <form id="team-compare-form">
+      <p class="dialog-help" id="team-compare-help">The same prompt goes to each account you pick, in its open session or a new one in this workspace. Answers appear side by side as they finish.</p>
+      <fieldset class="compare-pick"><legend>Ask</legend><div id="team-compare-accounts"></div></fieldset>
+      <label for="team-compare-prompt" class="sr-only">Prompt</label>
+      <textarea id="team-compare-prompt" rows="3" maxlength="64000" placeholder="e.g. How would you add rate limiting to the API? Outline the approach, don’t change files." aria-describedby="team-compare-help"></textarea>
+      <p id="team-compare-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-compare-close" type="button">Close</button><button type="submit" class="accent" id="team-compare-ask">Ask</button></div>
+    </form>
+    <div id="team-compare-results" class="compare-results" aria-live="polite"></div>
+  </dialog>
+  <dialog id="team-keys" class="wide-dialog" aria-labelledby="team-keys-title">
+    <h2 id="team-keys-title">Keyboard shortcuts</h2>
+    <dl class="keys-list">
+      <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Command palette: every action and session</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Find in the selected conversation</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>Show or hide the terminal</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>/</kbd></dt><dd>This list</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Send (queued if the session is busy)</dd>
+      <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line in the message</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Steer the running answer (Codex)</dd>
+      <dt><kbd>/</kbd></dt><dd>Slash commands, Overkill commands and saved prompts</dd>
+      <dt><kbd>@</kbd></dt><dd>Mention a workspace file</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></dt><dd>Zoom in, out, reset</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Terminal: earlier commands · Palette and menus: move</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Terminal: stop the running command (with an empty input)</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the open dialog, menu, find bar or terminal</dd>
+    </dl>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-keys-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-loop" class="wide-dialog" aria-labelledby="team-loop-title" aria-describedby="team-loop-help">
+    <form id="team-loop-form">
+      <h2 id="team-loop-title">Loop until done</h2>
+      <p id="team-loop-help" class="dialog-help">Sends the task, then a follow-up after each answer, until it is finished, the turn limit is reached, a turn fails, or you stop it. Sending your own message also stops it.</p>
+      <div class="schedule-grid">
+        <label for="team-loop-mode">Finish when</label>
+        <select id="team-loop-mode"><option value="word">the reply says the stop word</option><option value="judge">a judge model says the goal is met</option></select>
+        <label for="team-loop-prompt" id="team-loop-prompt-label">Task</label>
+        <textarea id="team-loop-prompt" rows="4" maxlength="32000" required placeholder="e.g. Make every test in npm test pass. Fix the code, not the tests."></textarea>
+        <label for="team-loop-until" class="loop-word">Stop word</label>
+        <input id="team-loop-until" class="loop-word" type="text" maxlength="60" value="ALL DONE">
+        <label for="team-loop-max">Turn limit</label>
+        <input id="team-loop-max" type="number" min="1" max="50" value="10">
+        <label for="team-loop-follow" class="loop-word">Follow-up</label>
+        <textarea id="team-loop-follow" class="loop-word" rows="2" maxlength="4000" placeholder="Keep going with the task. When it is completely finished and checked, end your reply with the stop word."></textarea>
+      </div>
+      <p id="team-loop-error" class="dialog-error" role="alert" hidden></p>
+      <p id="team-loop-judge-help" class="dialog-help" hidden>After each answer, Haiku on your lead Claude Code account reads it against the goal. If something is missing, its note is sent back as the next message.</p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-loop-cancel" type="button">Cancel</button><button type="submit" class="accent" id="team-loop-submit">Start loop</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-limits" aria-labelledby="team-limits-title">
+    <form id="team-limits-form">
+      <h2 id="team-limits-title">Limits for this session</h2>
+      <p class="dialog-help">On top of the account’s daily cap. When the session reaches a limit, its turn is stopped and new messages are refused until you raise it. Leave a box empty for no limit.</p>
+      <div class="schedule-grid">
+        <label for="team-limits-usd">Budget (USD)</label><input id="team-limits-usd" type="number" min="0.01" step="0.01" placeholder="e.g. 2.50">
+        <label for="team-limits-tools">Tool calls</label><input id="team-limits-tools" type="number" min="1" step="1" placeholder="e.g. 200">
+      </div>
+      <p id="team-limits-used" class="dialog-help" role="status"></p>
+      <p id="team-limits-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-limits-cancel" type="button">Cancel</button><button type="submit" class="accent">Save limits</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-orch" class="wide-dialog" aria-labelledby="team-orch-title">
+    <h2 id="team-orch-title">Orchestrate a team</h2>
+    <form id="team-orch-form">
+      <p class="dialog-help">One account leads. It plans, starts workers on your other accounts (each in its own tab), and gets their reports back. Workers can run their own sub-agents. You talk to the orchestrator; open any worker's tab to watch or step in.</p>
+      <div class="schedule-grid">
+        <label for="team-orch-lead">Orchestrator</label><select id="team-orch-lead"></select>
+      </div>
+      <fieldset class="room-members"><legend>Accounts it can start workers on</legend><div id="team-orch-workers"></div></fieldset>
+      <fieldset class="orch-approvals"><legend>Who approves the workers' actions</legend>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="orchestrator" checked><span><strong>The orchestrator (autopilot)</strong> · workers edit files freely; commands, questions and plans go to the orchestrator</span></label>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="full"><span><strong>Nobody (full access, yolo)</strong> · no approvals; for Claude workers Overkill's safety checks still stop dangerous commands and send them to the orchestrator; Codex workers run with no checks at all</span></label>
+        <label class="gw-bool"><input type="radio" name="team-orch-approvals" value="me"><span><strong>Me</strong> · approval cards in each worker's tab</span></label>
+      </fieldset>
+      <div class="schedule-grid"><label for="team-orch-goal">Goal (optional)</label><textarea id="team-orch-goal" rows="4" maxlength="64000" placeholder="e.g. Add Stripe checkout to the web app: plan it, have the Claude accounts build the API and the UI in parallel, then red-team it."></textarea></div>
+      <p id="team-orch-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="team-orch-cancel" type="button" class="subtle">Cancel</button><span class="spacer"></span><button type="submit" class="accent">Start team</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-bestof" class="wide-dialog compare-dialog" aria-labelledby="team-bestof-title">
+    <h2 id="team-bestof-title">Best of N</h2>
+    <form id="team-bestof-setup">
+      <p class="dialog-help">Runs one task on several accounts at once, each on its own branch in its own Git worktree. When they finish, compare them, open any session to look closer, and use the one you want: its branch is merged and the other worktrees are removed.</p>
+      <fieldset class="room-members"><legend>Accounts (2 to 4)</legend><div id="team-bestof-accounts"></div></fieldset>
+      <div class="schedule-grid"><label for="team-bestof-prompt">Task</label><textarea id="team-bestof-prompt" rows="4" maxlength="32000" placeholder="e.g. Add pagination to the orders API, with tests."></textarea></div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-bestof-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-bestof-status" class="dialog-help" role="status"></p>
+    <ol id="team-bestof-list" class="debate-log bestof-list" aria-live="polite"></ol>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-bestof-discard" type="button" hidden>Discard all</button><button id="team-bestof-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-workflows" class="wide-dialog" aria-labelledby="team-workflows-title">
+    <h2 id="team-workflows-title">Workflows</h2>
+    <p class="dialog-help">A workflow is a saved run of steps across your accounts: prompts, fan-outs over a list, parallel steps, a judge that sends work back until it passes, shell commands and if/else. Built-ins can be copied and changed. Steps that need an approval wait in their session.</p>
+    <p id="team-workflows-error" class="dialog-error" role="alert" hidden></p>
+    <ul id="team-workflows-list" class="plugin-list"></ul>
+    <form id="team-workflows-run" class="schedule-grid" hidden>
+      <h3 id="team-workflows-run-title" class="span-all"></h3>
+      <div id="team-workflows-inputs" class="span-all schedule-grid"></div>
+      <span></span><label id="team-workflows-shell-row" class="gw-bool"><input id="team-workflows-shell" type="checkbox"> Allow its shell commands to run in this workspace</label>
+      <span></span><div class="dialog-actions"><button id="team-workflows-run-cancel" type="button">Cancel</button><span class="spacer"></span><button type="submit" class="accent">Run</button></div>
+    </form>
+    <h3>Runs</h3>
+    <ul id="team-workflows-runs" class="plugin-list"></ul>
+    <details id="team-workflows-editor">
+      <summary>Edit or write a workflow (JSON)</summary>
+      <textarea id="team-workflows-json" rows="14" spellcheck="false" aria-label="Workflow JSON"></textarea>
+      <div class="dialog-actions"><select id="team-workflows-scope" aria-label="Save to"><option value="project">This workspace (.overkill/workflows)</option><option value="user">All my workspaces</option></select><span class="spacer"></span><button id="team-workflows-save" type="button">Save workflow</button></div>
+    </details>
+    <details id="team-triggers">
+      <summary>Webhook triggers</summary>
+      <p class="dialog-help">Each trigger has a secret URL on this computer (127.0.0.1). A POST with JSON starts a workflow (inputs taken from the payload) or sends a prompt with {{payload.path}} filled in. For GitHub or CI, put a tunnel such as cloudflared in front, and set a secret so the request must carry GitHub's signature.</p>
+      <ul id="team-triggers-list" class="plugin-list"></ul>
+      <form id="team-triggers-form" class="schedule-grid">
+        <label for="team-trig-name">Name</label><input id="team-trig-name" type="text" maxlength="80" placeholder="PR opened">
+        <label for="team-trig-type">Runs</label><select id="team-trig-type"><option value="workflow">A workflow</option><option value="prompt">A prompt</option></select>
+        <label for="team-trig-target">Workflow or account</label><input id="team-trig-target" type="text" maxlength="64" placeholder="workflow name, or the account for a prompt">
+        <label for="team-trig-map">Inputs or prompt</label><textarea id="team-trig-map" rows="3" maxlength="20000" placeholder='Workflow: {"task": "pull_request.title"}  Prompt: Review {{payload.pull_request.html_url}}'></textarea>
+        <label for="team-trig-secret">Secret (optional)</label><input id="team-trig-secret" type="password" autocomplete="off" maxlength="256" placeholder="GitHub webhook secret">
+        <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit">Add trigger</button></div>
+      </form>
+    </details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-workflows-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-extensions" class="wide-dialog" aria-labelledby="team-extensions-title">
+    <h2 id="team-extensions-title">Desktop extensions</h2>
+    <p class="dialog-help">An extension is a folder with extension.json in the app's extensions folder, or in this workspace's .overkill/extensions once you trust the workspace. It can add commands, slash commands and panels. Its main.js runs in its own process, and every call it makes into Overkill is checked against the permissions it lists. Panels run in a sandboxed frame.</p>
+    <p id="team-extensions-policy" class="dialog-help" hidden></p>
+    <p id="team-extensions-sandbox" class="dialog-help ext-sandbox" role="status"></p>
+    <div class="dialog-actions"><button id="team-extensions-folder" type="button">Open extensions folder</button><button id="team-extensions-reload" type="button">Reload</button><button id="team-extensions-trust" type="button">Trust this workspace's extensions</button><span class="spacer"></span></div>
+    <p id="team-extensions-error" class="dialog-error" role="alert" hidden></p>
+    <ul id="team-extensions-list" class="plugin-list"></ul>
+    <h3>Commands</h3>
+    <ul id="team-extensions-commands" class="plugin-list"></ul>
+    <h3>Panels</h3>
+    <div id="team-extensions-panels" class="ext-panels"></div>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-extensions-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-telemetry" class="wide-dialog" aria-labelledby="team-telemetry-title">
+    <h2 id="team-telemetry-title">Telemetry export (OpenTelemetry)</h2>
+    <p class="dialog-help">Sends a span per turn and per tool call, plus turn, cost and token metrics, to your own OTLP/HTTP collector (Grafana, Honeycomb, Datadog, a local collector). Prompts and answers are left out unless you include them.</p>
+    <p id="team-telemetry-policy" class="dialog-help" hidden></p>
+    <form id="team-telemetry-form" class="schedule-grid">
+      <span></span><label class="gw-bool"><input id="team-telemetry-enabled" type="checkbox"> Export telemetry</label>
+      <label for="team-telemetry-endpoint">OTLP endpoint</label><input id="team-telemetry-endpoint" type="text" placeholder="http://localhost:4318" maxlength="500">
+      <label for="team-telemetry-headers">Headers</label><textarea id="team-telemetry-headers" rows="3" placeholder="x-honeycomb-team: your-key (one per line; kept encrypted)"></textarea>
+      <span></span><label class="gw-bool"><input id="team-telemetry-content" type="checkbox"> Include prompts, answers and tool output</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Save</button></div>
+    </form>
+    <p id="team-telemetry-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-telemetry-status" class="dialog-help" role="status"></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-telemetry-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-remoteruns" class="wide-dialog" aria-labelledby="team-remoteruns-title">
+    <h2 id="team-remoteruns-title">Remote runs</h2>
+    <p class="dialog-help">Starts Claude Code or Codex detached on an SSH host (from Runtimes) or in a Daytona or E2B sandbox, so the run keeps going while this computer sleeps or is off. The remote must already be signed in to the CLI; no sign-in is copied. The app picks up the output when it is back.</p>
+    <form id="team-remoteruns-form" class="schedule-grid">
+      <label for="team-remoteruns-target">Where</label><select id="team-remoteruns-target"></select>
+      <label for="team-remoteruns-provider">Agent</label><select id="team-remoteruns-provider"><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
+      <label for="team-remoteruns-mode">Permissions</label><select id="team-remoteruns-mode"></select>
+      <label for="team-remoteruns-model">Model</label><input id="team-remoteruns-model" type="text" placeholder="default" maxlength="100">
+      <label for="team-remoteruns-folder">Folder on the remote</label><input id="team-remoteruns-folder" type="text" placeholder="~/project" maxlength="400">
+      <label for="team-remoteruns-prompt">Task</label><textarea id="team-remoteruns-prompt" rows="4" maxlength="60000"></textarea>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-remoteruns-error" class="dialog-error" role="alert" hidden></p>
+    <h3>Runs</h3>
+    <ul id="team-remoteruns-list" class="plugin-list"></ul>
+    <pre id="team-remoteruns-transcript" class="remoterun-transcript" hidden></pre>
+    <details id="team-remoteruns-cloud">
+      <summary>Cloud sandboxes (Daytona, E2B)</summary>
+      <ul id="team-remoteruns-targets" class="plugin-list"></ul>
+      <form id="team-remoteruns-target-form" class="schedule-grid">
+        <label for="team-cloud-name">Name</label><input id="team-cloud-name" type="text" maxlength="40" placeholder="sandbox">
+        <label for="team-cloud-type">Service</label><select id="team-cloud-type"><option value="daytona">Daytona</option><option value="e2b">E2B</option></select>
+        <label for="team-cloud-key">API key</label><input id="team-cloud-key" type="password" autocomplete="off" maxlength="500" placeholder="kept encrypted on this computer">
+        <label for="team-cloud-image">Template, snapshot or image</label><input id="team-cloud-image" type="text" maxlength="300" placeholder="E2B template with the CLI installed, or a Daytona snapshot">
+        <label for="team-cloud-path">Default folder</label><input id="team-cloud-path" type="text" maxlength="400" placeholder="/home/user/project">
+        <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit">Save sandbox</button></div>
+      </form>
+    </details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-remoteruns-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-security" class="wide-dialog" aria-labelledby="team-security-title">
+    <h2 id="team-security-title">Security scan</h2>
+    <p class="dialog-help">Runs the scanners installed on this computer over the workspace: gitleaks for secrets, semgrep with the workspace's own .semgrep.yml, and dependency audits when you turn them on. A reviewer account can then red-team the workspace for security, starting from these findings.</p>
+    <form id="team-security-form" class="schedule-grid">
+      <span></span><label class="gw-bool"><input id="team-security-audits" type="checkbox"> Dependency audits (npm audit, govulncheck; these contact the npm registry and the Go vulnerability database)</label>
+      <span></span><label class="gw-bool"><input id="team-security-review" type="checkbox"> Ask the reviewer account for a security red-team too</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Scan</button></div>
+    </form>
+    <p id="team-security-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-security-status" class="dialog-help" role="status"></p>
+    <ul id="team-security-tools" class="security-tools"></ul>
+    <ul id="team-security-findings" class="devcheck-problems"></ul>
+    <div class="dialog-actions"><button id="team-security-send" type="button" hidden>Send findings to the current session to fix</button><span class="spacer"></span><button id="team-security-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-plugins" class="wide-dialog" aria-labelledby="team-plugins-title">
+    <h2 id="team-plugins-title">Claude Code plugins</h2>
+    <p class="dialog-help">Each Claude Code account has its own marketplaces and plugins. Changes apply to sessions started after them.</p>
+    <div class="schedule-grid">
+      <label for="team-plugins-account">Account</label><select id="team-plugins-account"></select>
+      <label for="team-plugins-scope">Install for</label><select id="team-plugins-scope"><option value="user">This account, every workspace</option><option value="project">This workspace, shared in the repo</option><option value="local">This workspace, only me</option></select>
+    </div>
+    <p id="team-plugins-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-plugins-status" class="dialog-help" role="status"></p>
+    <h3>Installed</h3>
+    <ul id="team-plugins-installed" class="plugin-list"></ul>
+    <h3>Marketplaces</h3>
+    <ul id="team-plugins-markets" class="plugin-list"></ul>
+    <form id="team-plugins-add" class="plugin-add"><label for="team-plugins-source">Add a marketplace</label><input id="team-plugins-source" type="text" placeholder="owner/repo, https URL or folder" maxlength="500"><button type="submit">Add</button></form>
+    <h3>Available</h3>
+    <input id="team-plugins-filter" type="search" placeholder="Filter plugins" aria-label="Filter available plugins" maxlength="100">
+    <ul id="team-plugins-available" class="plugin-list"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-plugins-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-devcheck" class="wide-dialog" aria-labelledby="team-devcheck-title">
+    <h2 id="team-devcheck-title">Dev server check</h2>
+    <p class="dialog-help">Loads your dev server in the browser pane and lists console errors, failed loads and error responses. With the automatic check on, it runs after every turn that changes files and sends any problems, with a screenshot, back to that session (at most 3 rounds in a row).</p>
+    <form id="team-devcheck-form" class="schedule-grid">
+      <label for="team-devcheck-url">Dev server address</label><input id="team-devcheck-url" type="text" placeholder="localhost:3000" maxlength="2000">
+      <span></span><label class="gw-bool"><input id="team-devcheck-auto" type="checkbox"> Check automatically after a turn changes files</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button id="team-devcheck-run" type="button">Check now</button><button type="submit" class="accent">Save</button></div>
+    </form>
+    <p id="team-devcheck-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-devcheck-status" class="dialog-help" role="status"></p>
+    <ul id="team-devcheck-problems" class="devcheck-problems"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-devcheck-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-prwatch" class="wide-dialog" aria-labelledby="team-prwatch-title">
+    <h2 id="team-prwatch-title">PR agent</h2>
+    <p class="dialog-help">Watches GitHub through the <code>gh</code> CLI you are signed in to, for this workspace's repository. When CI fails, review comments arrive or the branch conflicts, the details go to the account you pick, in its open session here or a new one. A repository watch sends each new pull request to an account for review. Checks run every minute while Overkill is open.</p>
+    <ul id="team-prwatch-list" class="schedule-list" aria-label="Watches"></ul>
+    <p id="team-prwatch-empty" class="dialog-help">Nothing watched yet.</p>
+    <form id="team-prwatch-form" class="schedule-grid">
+      <label for="team-prwatch-kind">Watch</label><select id="team-prwatch-kind"><option value="pr">One pull request: fix CI, answer reviews, resolve conflicts</option><option value="repo">The repository: review every new pull request</option></select>
+      <label for="team-prwatch-number" class="prwatch-pr">PR number</label><input id="team-prwatch-number" class="prwatch-pr" type="number" min="1" step="1" placeholder="e.g. 42">
+      <label for="team-prwatch-account">Send to</label><select id="team-prwatch-account"></select>
+      <span></span><label class="gw-bool prwatch-pr"><input id="team-prwatch-push" type="checkbox"> Let the agent push its fixes to the PR branch</label>
+      <span></span><div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Watch</button></div>
+    </form>
+    <p id="team-prwatch-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-prwatch-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-fanout" class="wide-dialog compare-dialog" aria-labelledby="team-fanout-title">
+    <h2 id="team-fanout-title">Fan out</h2>
+    <form id="team-fanout-setup">
+      <p class="dialog-help">Runs one prompt once per item, a few sessions at a time, and collects every answer in a table. Write {{item}} in the prompt where each item goes. Use worktrees when the items change files, so each one works on its own branch.</p>
+      <div class="schedule-grid">
+        <label for="team-fanout-prompt">Prompt</label><textarea id="team-fanout-prompt" rows="4" maxlength="20000" placeholder="e.g. Read {{item}} and list any function longer than 80 lines. Do not edit files."></textarea>
+        <label for="team-fanout-items">Items, one per line</label><textarea id="team-fanout-items" rows="6" maxlength="200000" placeholder="src/api/orders.go&#10;src/api/users.go"></textarea>
+        <label for="team-fanout-concurrency">At the same time</label><input id="team-fanout-concurrency" type="number" min="1" max="6" value="3">
+      </div>
+      <fieldset class="room-members"><legend>Accounts (items are shared out in turn)</legend><div id="team-fanout-accounts"></div></fieldset>
+      <label class="gw-bool"><input id="team-fanout-worktrees" type="checkbox"> Give each item its own Git worktree (up to 12 items; sessions stay open so you can merge)</label>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Start</button></div>
+    </form>
+    <p id="team-fanout-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-fanout-status" class="dialog-help" role="status"></p>
+    <table class="usage-table fanout-table" id="team-fanout-table" hidden><thead><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Answer</th></tr></thead><tbody></tbody></table>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-fanout-copy" type="button" hidden>Copy as Markdown</button><button id="team-fanout-stop" type="button" hidden>Stop</button><button id="team-fanout-new" type="button" hidden>New run</button><button id="team-fanout-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-handoff" class="handoff-dialog" aria-labelledby="team-handoff-title">
+    <h2 id="team-handoff-title">Send this answer to…</h2>
+    <p class="dialog-help">It is quoted into that session’s message box, so you can add what you want done with it before sending.</p>
+    <ul id="team-handoff-list" class="handoff-list"></ul>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-handoff-close" type="button">Cancel</button></div>
+  </dialog>
+  <dialog id="team-usage" class="wide-dialog" aria-labelledby="team-usage-title" aria-describedby="team-usage-help">
+    <h2 id="team-usage-title">Usage and cost</h2>
+    <p id="team-usage-help" class="dialog-help">Tokens and cost as the CLIs report them. Claude Code reports a cost; on a subscription it is what the same use would cost through the API, not a charge. Codex reports tokens only.</p>
+    <h3 class="usage-h">Open sessions</h3>
+    <table class="usage-table" id="team-usage-live"><thead><tr><th scope="col">Session</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cache read</th><th scope="col">Cost</th></tr></thead><tbody></tbody></table>
+    <div class="usage-days-head">
+      <h3 class="usage-h">By day</h3>
+      <label for="team-usage-days" class="sr-only">Period</label>
+      <select id="team-usage-days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+    </div>
+    <h3 class="usage-sub">Limits and failover</h3>
+    <p class="dialog-help">A daily cap stops new messages to that account for the rest of the day (UTC). Failover moves a conversation to another account when this one hits its usage limit.</p>
+    <label class="gw-bool"><input id="team-auto-resume" type="checkbox" checked> With no failover account, wait for the usage limit to reset, then tell the session to carry on</label>
+    <label for="team-restart-resume">When the app starts again, sessions that were open</label>
+    <select id="team-restart-resume">
+      <option value="auto">carry on by themselves if they ran unattended (autopilot, full access, teams); others wait for you</option>
+      <option value="always">all carry on by themselves</option>
+      <option value="never">all wait for you to send a message</option>
+    </select>
+    <table class="usage-table" id="team-usage-policies"><thead><tr><th scope="col">Account</th><th scope="col">Today</th><th scope="col">Daily cap ($)</th><th scope="col">Daily cap (tokens)</th><th scope="col">On usage limit, continue on</th></tr></thead><tbody></tbody></table>
+    <table class="usage-table" id="team-usage-days-table"><thead><tr><th scope="col">Day</th><th scope="col">Account</th><th scope="col">Turns</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cost</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-usage-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-palette" class="palette" aria-label="Command palette">
+    <label for="team-palette-input" class="sr-only">Type a command</label>
+    <input id="team-palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="team-palette-list" aria-autocomplete="list" placeholder="Type a command or a session…">
+    <ul id="team-palette-list" role="listbox" aria-label="Commands"></ul>
+    <p class="palette-hint" aria-hidden="true">↑↓ to move · Enter to run · Esc to close</p>
+  </dialog>
+  <dialog id="team-git" class="wide-dialog git-dialog" aria-labelledby="team-git-title">
+    <div class="git-head">
+      <h2 id="team-git-title">Source control</h2>
+      <span id="team-git-branch" class="git-branch"></span>
+      <span class="spacer"></span>
+      <button id="team-git-refresh" type="button" class="subtle" aria-label="Refresh">Refresh</button>
+      <button id="team-git-pull" type="button" class="subtle">Pull</button>
+      <button id="team-git-push" type="button" class="subtle">Push</button>
+      <button id="team-git-pr-open" type="button" class="subtle">Create pull request</button>
+    </div>
+    <p id="team-git-where" class="dialog-help"></p>
+    <ul id="team-git-files" class="git-files" aria-label="Changed files"></ul>
+    <p id="team-git-clean" class="side-empty" hidden>No uncommitted changes.</p>
+    <div id="team-git-diff" class="git-diff" hidden></div>
+    <form id="team-git-commit" class="git-commit">
+      <label for="team-git-message" class="sr-only">Commit message</label>
+      <textarea id="team-git-message" rows="3" maxlength="20000" placeholder="Commit message"></textarea>
+      <div class="dialog-actions">
+        <button id="team-git-draft" type="button">Write message</button>
+        <span class="spacer"></span>
+        <button type="submit" class="accent" id="team-git-commit-btn">Commit all</button>
+      </div>
+    </form>
+    <form id="team-git-pr" class="git-pr" hidden>
+      <h3>New pull request</h3>
+      <label for="team-git-pr-title">Title</label>
+      <input id="team-git-pr-title" type="text" maxlength="250">
+      <label for="team-git-pr-body">Description</label>
+      <textarea id="team-git-pr-body" rows="5"></textarea>
+      <label class="check"><input id="team-git-pr-draft" type="checkbox"> Draft</label>
+      <div class="dialog-actions"><span class="spacer"></span><button id="team-git-pr-cancel" type="button">Cancel</button><button type="submit" class="accent">Create pull request</button></div>
+    </form>
+    <h3 class="git-recent-title">Recent commits</h3>
+    <ul id="team-git-recent" class="git-recent"></ul>
+    <p id="team-git-error" class="dialog-error" role="alert" hidden></p>
+    <p id="team-git-status" class="sr-only" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-git-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-memory" class="wide-dialog memory-dialog" aria-labelledby="team-memory-title">
+    <h2 id="team-memory-title">Memory</h2>
+    <p class="dialog-help">What Overkill keeps between sessions. Every Claude Code and Codex session can read and add to it through the Overkill tools.</p>
+    <div class="mem-tabs" role="tablist" aria-label="Memory sections" id="team-memory-tabs"></div>
+    <div id="team-memory-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
+    <p id="team-memory-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="team-memory-import" type="button">Import from other agents…</button><span class="spacer"></span><button id="team-memory-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-auto" class="wide-dialog memory-dialog" aria-labelledby="team-auto-title">
+    <h2 id="team-auto-title">Automation</h2>
+    <p class="dialog-help">Alarms, scheduled jobs and routines that run without you. They need Overkill's database and its background daemon.</p>
+    <div class="mem-tabs" role="tablist" aria-label="Automation sections" id="team-auto-tabs"></div>
+    <div id="team-auto-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
+    <p id="team-auto-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-auto-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-ext" class="wide-dialog memory-dialog" aria-labelledby="team-ext-title">
+    <h2 id="team-ext-title">Extensions &amp; health</h2>
+    <div class="mem-tabs" role="tablist" aria-label="Sections" id="team-ext-tabs"></div>
+    <div id="team-ext-panel" class="mem-panel" role="tabpanel" tabindex="-1"></div>
+    <p id="team-ext-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-ext-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-debate" class="wide-dialog compare-dialog" aria-labelledby="team-debate-title">
+    <h2 id="team-debate-title">Debate</h2>
+    <form id="team-debate-form">
+      <p class="dialog-help">Two open sessions argue a question: the first states a position, the second challenges it, back and forth, then the first sums up where they agree and what to do.</p>
+      <div class="schedule-grid">
+        <label for="team-debate-a">Opens</label><select id="team-debate-a"></select>
+        <label for="team-debate-b">Challenges</label><select id="team-debate-b"></select>
+        <label for="team-debate-rounds">Rounds</label><input id="team-debate-rounds" type="number" min="1" max="6" value="2">
+        <label for="team-debate-topic">Question</label><textarea id="team-debate-topic" rows="3" maxlength="8000" placeholder="e.g. Should this service use Postgres or SQLite?"></textarea>
+      </div>
+      <p id="team-debate-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span id="team-debate-status" class="dialog-help" role="status"></span><span class="spacer"></span><button id="team-debate-stop" type="button" hidden>Stop</button><button id="team-debate-close" type="button">Close</button><button type="submit" class="accent" id="team-debate-start">Start debate</button></div>
+    </form>
+    <ol id="team-debate-log" class="debate-log" aria-live="polite"></ol>
+  </dialog>
+  <dialog id="team-room" class="wide-dialog compare-dialog" aria-labelledby="team-room-title">
+    <h2 id="team-room-title">Group chat</h2>
+    <form id="team-room-setup">
+      <p class="dialog-help">Put open sessions in one room. A message goes to everyone, or only to the members you @mention. When a member @mentions another, the message is passed on.</p>
+      <fieldset class="room-members"><legend>Members</legend><div id="team-room-members"></div></fieldset>
+      <div class="schedule-grid"><label for="team-room-name">Name</label><input id="team-room-name" type="text" maxlength="60" placeholder="e.g. Release planning"></div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit" class="accent">Open group chat</button></div>
+    </form>
+    <ol id="team-room-log" class="debate-log" aria-live="polite"></ol>
+    <form id="team-room-say" class="mem-bar" hidden><label for="team-room-text" class="sr-only">Message the group</label><input id="team-room-text" type="text" class="mem-search" maxlength="8000" placeholder="Message the group, or @name someone"><button type="submit" class="accent">Send</button></form>
+    <p id="team-room-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span id="team-room-status" class="dialog-help" role="status"></span><span class="spacer"></span><button id="team-room-stop" type="button" hidden>End chat</button><button id="team-room-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-phone" class="wide-dialog gateways-dialog" aria-labelledby="team-phone-title">
+    <h2 id="team-phone-title">Phone &amp; push</h2>
+    <p class="dialog-help">Follow and drive your sessions from a phone: read answers, send messages and photos, approve or deny tool use. Scan the QR code with your phone’s camera, or open the link on it (same Wi-Fi, or Tailscale), once per phone.</p>
+    <div class="gw-status" role="status"><span id="team-phone-state" class="gw-state">Off</span><span class="spacer"></span>
+      <label class="gw-bool"><input id="team-phone-lan" type="checkbox" checked> Reachable from other devices</label>
+      <button id="team-phone-toggle" type="button" class="accent">Turn on</button></div>
+    <ul id="team-phone-links" class="gw-list" aria-label="Links to open on your phone"></ul>
+    <section class="gw-section" aria-labelledby="team-phone-devices-title">
+      <div class="gw-head"><h3 id="team-phone-devices-title">Paired phones</h3><span class="spacer"></span><button id="team-phone-rotate" type="button" class="subtle">Unpair all and make a new link</button></div>
+      <ul id="team-phone-devices" class="gw-list"></ul>
+    </section>
+    <section class="gw-section" aria-labelledby="team-push-title">
+      <h3 id="team-push-title">Push notifications</h3>
+      <p class="dialog-help">Uses ntfy: install the ntfy app, subscribe to a topic name that only you know, and enter it here. You get a push when an answer finishes or needs approval. Anyone who knows the topic name can read these pushes, so make it long and random.</p>
+      <form id="team-push-form" class="schedule-grid">
+        <label for="team-push-topic">Topic</label><input id="team-push-topic" type="text" maxlength="64" autocomplete="off" placeholder="e.g. overkill-7f3k2q9x">
+        <label for="team-push-server">Server</label><input id="team-push-server" type="url" maxlength="200" placeholder="https://ntfy.sh">
+        <span></span><label class="gw-bool"><input id="team-push-enabled" type="checkbox"> Send pushes</label>
+        <span></span><div class="mem-bar"><button type="submit">Save</button><button id="team-push-test" type="button">Send a test</button></div>
+      </form>
+    </section>
+    <p id="team-phone-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-phone-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-voice" class="wide-dialog" aria-labelledby="team-voice-title">
+    <h2 id="team-voice-title">Voice</h2>
+    <p class="dialog-help">Speak to the selected session. The mic button in the message box takes one message. Hands-free listens for the wake phrase, then for your message, and sends it. Speech recognition runs on this computer (Windows speech).</p>
+    <div class="gw-status" role="status"><span id="team-voice-state" class="gw-state">Off</span><span class="spacer"></span><button id="team-voice-toggle" type="button" class="accent">Start hands-free</button></div>
+    <div class="schedule-grid">
+      <label for="team-voice-wake">Wake phrase</label><input id="team-voice-wake" type="text" maxlength="40" value="hey overkill">
+      <label for="team-voice-voice">Voice</label><select id="team-voice-voice"><option value="">System default</option></select>
+      <span></span><label class="gw-bool"><input id="team-voice-read" type="checkbox"> Read answers aloud</label>
+      <span></span><label class="gw-bool"><input id="team-voice-autosend" type="checkbox" checked> Send dictated messages right away</label>
+      <span></span><label class="gw-bool"><input id="team-voice-converse" type="checkbox"> Conversation mode (hands-free): read each answer aloud, then listen for your reply without the wake phrase. Say “goodbye” to stop.</label>
+    </div>
+    <p id="team-voice-heard" class="voice-heard" aria-live="polite"></p>
+    <p id="team-voice-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-voice-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-runtimes" class="wide-dialog" aria-labelledby="team-runtimes-title">
+    <h2 id="team-runtimes-title">Runtimes</h2>
+    <p class="dialog-help">Run a session's Claude Code or Codex somewhere other than this computer. Over SSH and in a running container, the CLI uses its own sign-in there. A fresh container mounts this workspace and the account's sign-in, and is thrown away when the session ends. Overkill's own tools stay on this computer.</p>
+    <ul id="team-runtimes-list" class="schedule-list" aria-label="Runtimes"></ul>
+    <form id="team-runtimes-form" class="schedule-form">
+      <h3 id="team-runtimes-form-title">New runtime</h3>
+      <div class="schedule-grid">
+        <label for="team-rt-name">Name</label><input id="team-rt-name" type="text" maxlength="32" pattern="[a-z0-9][a-z0-9_-]*" placeholder="e.g. devbox" required>
+        <label for="team-rt-type">Where</label><select id="team-rt-type"><option value="ssh">SSH host</option><option value="docker-exec">Running Docker container</option><option value="docker-run">Fresh Docker container per session</option></select>
+        <label for="team-rt-host" data-rt="ssh">Host</label><input id="team-rt-host" data-rt="ssh" type="text" maxlength="200" placeholder="me@box, or an alias from ~/.ssh/config">
+        <label for="team-rt-port" data-rt="ssh">Port</label><input id="team-rt-port" data-rt="ssh" type="text" inputmode="numeric" maxlength="5" placeholder="22">
+        <label for="team-rt-container" data-rt="docker-exec">Container</label><input id="team-rt-container" data-rt="docker-exec" type="text" maxlength="200" placeholder="container name">
+        <label for="team-rt-image" data-rt="docker-run">Image</label><input id="team-rt-image" data-rt="docker-run" type="text" maxlength="300" placeholder="an image with claude or codex installed">
+        <label for="team-rt-path">Folder there</label><input id="team-rt-path" type="text" maxlength="400" placeholder="/workspace">
+        <label for="team-rt-cli">CLI command</label><input id="team-rt-cli" type="text" maxlength="200" placeholder="claude or codex (default)">
+      </div>
+      <p id="team-runtimes-error" class="dialog-error" role="alert" hidden></p>
+      <p id="team-runtimes-status" class="dialog-help" role="status"></p>
+      <div class="dialog-actions"><button id="team-runtimes-new" type="button" hidden>New runtime</button><span class="spacer"></span><button id="team-runtimes-close" type="button">Close</button><button type="submit" class="accent">Save runtime</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-bots" class="wide-dialog" aria-labelledby="team-bots-title">
+    <h2 id="team-bots-title">Bots</h2>
+    <p class="dialog-help">A bot is one of your accounts with its own name, persona, model and memory. Start one like any session; give it a gateway or put two in a debate.</p>
+    <ul id="team-bots-list" class="schedule-list" aria-label="Bots"></ul>
+    <form id="team-bots-form" class="schedule-form">
+      <h3 id="team-bots-form-title">New bot</h3>
+      <div class="schedule-grid">
+        <label for="team-bot-name">Name</label><input id="team-bot-name" type="text" maxlength="32" pattern="[a-z0-9][a-z0-9_-]*" placeholder="e.g. scout" required>
+        <label for="team-bot-account">Runs on</label><select id="team-bot-account" required></select>
+        <label for="team-bot-model">Model</label><input id="team-bot-model" type="text" maxlength="80" placeholder="optional, e.g. sonnet, haiku, gpt-5.5">
+        <label for="team-bot-effort">Effort</label><select id="team-bot-effort"><option value="">Default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select>
+        <label for="team-bot-persona">Persona</label><textarea id="team-bot-persona" rows="5" maxlength="8000" placeholder="Who this bot is and how it works, e.g. You are a careful reviewer. Look for bugs, missing tests and unsafe changes. Be brief."></textarea>
+      </div>
+      <p id="team-bots-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="team-bots-new" type="button" hidden>New bot</button><button id="team-bots-room" type="button">Group chat…</button><span class="spacer"></span><button id="team-bots-close" type="button">Close</button><button type="submit" class="accent">Save bot</button></div>
+    </form>
+  </dialog>
+  <dialog id="team-skill" class="wide-dialog" aria-labelledby="team-skill-title">
+    <h2 id="team-skill-title">Save as a skill</h2>
+    <p class="dialog-help">The agent wrote this from what it just did. Edit it, then save it where agents will find it next time.</p>
+    <div class="schedule-grid">
+      <label for="team-skill-name">Name</label><input id="team-skill-name" type="text" maxlength="40">
+      <label for="team-skill-scope">Save for</label><select id="team-skill-scope"><option value="user">Every account (Claude Code, Codex and Overkill)</option><option value="workspace">This workspace only (.claude/skills and .codex/skills)</option></select>
+    </div>
+    <label for="team-skill-content" class="sr-only">SKILL.md</label>
+    <textarea id="team-skill-content" class="mem-soul" rows="16" maxlength="64000"></textarea>
+    <p id="team-skill-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><label class="gw-bool"><input id="team-skill-auto" type="checkbox"> Suggest a skill after long tasks</label><span class="spacer"></span><button id="team-skill-close" type="button">Cancel</button><button id="team-skill-save" type="button" class="accent">Save skill</button></div>
+  </dialog>
+  <dialog id="team-import" class="wide-dialog memory-dialog" aria-labelledby="team-import-title">
+    <h2 id="team-import-title">Import from other agents</h2>
+    <p class="dialog-help">Bring persona, memories, rules and skills from Hermes, OpenClaw, Claude Code, Codex and Cursor into Overkill. Nothing is overwritten and the originals are not changed.</p>
+    <div id="team-import-list" class="mem-panel"></div>
+    <p id="team-import-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span id="team-import-status" class="dialog-help" role="status"></span><span class="spacer"></span><button id="team-import-close" type="button">Close</button><button id="team-import-apply" type="button" class="accent">Import selected</button></div>
+  </dialog>
+  <dialog id="team-gateways" class="wide-dialog gateways-dialog" aria-labelledby="team-gateways-title" aria-describedby="team-gateways-help">
+    <h2 id="team-gateways-title">Gateways</h2>
+    <p id="team-gateways-help" class="dialog-help">Chat with your agents from Telegram, Discord, Slack, Signal, Matrix or Mattermost. Each chat gets its own session on the account you pick, in the workspace you pick. Unknown senders must be approved first (pairing). Tokens are stored encrypted on this computer.</p>
+    <div class="gw-status" role="status"><span id="team-gw-state" class="gw-state">Stopped</span><span class="spacer"></span><button id="team-gw-toggle" type="button" class="accent">Start gateways</button></div>
+    <form id="team-gw-form">
+      <div class="schedule-grid">
+        <label for="team-gw-account">Answer as</label>
+        <select id="team-gw-account"></select>
+        <label for="team-gw-workspace">Workspace</label>
+        <div class="gw-workspace"><input id="team-gw-workspace" type="text" readonly><button id="team-gw-use-folder" type="button" class="subtle">Use current workspace</button></div>
+      </div>
+      <div id="team-gw-channels" class="gw-channels"></div>
+      <fieldset class="gw-channel gw-vision" aria-describedby="team-gw-vision-state">
+        <legend>Photos</legend>
+        <p id="team-gw-vision-state" class="dialog-help" role="status"></p>
+        <div class="gw-fields">
+          <div class="gw-field"><label for="team-gw-vision-key">Anthropic API key for describing photos (optional)</label><input id="team-gw-vision-key" type="password" autocomplete="off" maxlength="400"></div>
+          <div class="gw-field"><label for="team-gw-vision-model">Vision model (optional)</label><input id="team-gw-vision-model" type="text" autocomplete="off" maxlength="120" placeholder="claude-opus-4-5"></div>
+          <button id="team-gw-vision-clear" type="button" class="subtle" hidden>Remove key</button>
+        </div>
+      </fieldset>
+      <p id="team-gw-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><span class="spacer"></span><button type="submit">Save</button></div>
+    </form>
+    <section class="gw-section" aria-labelledby="team-gw-pair-title">
+      <div class="gw-head"><h3 id="team-gw-pair-title">Pairing</h3><span class="spacer"></span><button id="team-gw-pair-refresh" type="button" class="subtle">Refresh</button></div>
+      <p class="dialog-help">When someone new messages a bot, they get a code. Enter it here to let them in, or deny them to block them. Turn pairing off per gateway above.</p>
+      <form id="team-gw-approve" class="gw-approve">
+        <label for="team-gw-approve-channel" class="sr-only">Channel</label>
+        <select id="team-gw-approve-channel"></select>
+        <label for="team-gw-approve-code" class="sr-only">Pairing code</label>
+        <input id="team-gw-approve-code" type="text" maxlength="40" placeholder="Pairing code" autocomplete="off">
+        <button type="submit">Approve</button>
+      </form>
+      <ul id="team-gw-pairing" class="gw-list" aria-label="Pairing requests and approved senders"></ul>
+    </section>
+    <section class="gw-section" aria-labelledby="team-gw-traffic-title">
+      <h3 id="team-gw-traffic-title">Recent messages</h3>
+      <ul id="team-gw-traffic" class="gw-list" aria-live="polite"></ul>
+    </section>
+    <details class="gw-log"><summary>Gateway log</summary><pre id="team-gw-log"></pre></details>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-gateways-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-schedules" class="wide-dialog" aria-labelledby="team-schedules-title" aria-describedby="team-schedules-help">
+    <h2 id="team-schedules-title">Scheduled prompts</h2>
+    <p id="team-schedules-help" class="dialog-help">Send a prompt to an account on a schedule, in this workspace. It goes to that account’s open session, or starts one. Schedules run while Overkill is open; one missed while it was closed runs once when it opens.</p>
+    <ul id="team-schedules-list" class="schedule-list" aria-label="Schedules"></ul>
+    <p id="team-schedules-empty" class="side-empty">No schedules yet.</p>
+    <form id="team-schedules-form" class="schedule-form">
+      <h3>New schedule</h3>
+      <div class="schedule-grid">
+        <label for="team-schedule-account">Account</label>
+        <select id="team-schedule-account" required></select>
+        <label for="team-schedule-repeat">Runs</label>
+        <div class="schedule-when">
+          <select id="team-schedule-repeat">
+            <option value="daily">Daily at</option>
+            <option value="interval">Every</option>
+            <option value="once">Once at</option>
+          </select>
+          <label for="team-schedule-time" class="sr-only">Time of day</label>
+          <input id="team-schedule-time" type="time" value="09:00">
+          <label for="team-schedule-minutes" class="sr-only">Minutes between runs</label>
+          <input id="team-schedule-minutes" type="number" min="5" max="10080" step="5" value="60" hidden>
+          <span id="team-schedule-minutes-unit" hidden>minutes</span>
+          <label for="team-schedule-at" class="sr-only">Date and time</label>
+          <input id="team-schedule-at" type="datetime-local" hidden>
+        </div>
+        <label for="team-schedule-prompt">Prompt</label>
+        <textarea id="team-schedule-prompt" rows="3" maxlength="8000" required placeholder="e.g. Run the test suite and fix anything that fails. Summarise what changed."></textarea>
+      </div>
+      <p id="team-schedules-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button id="team-schedules-close" type="button">Close</button>
+        <button type="submit" class="accent">Add schedule</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="team-worktree" class="wide-dialog" aria-labelledby="team-worktree-title" aria-describedby="team-worktree-help">
+    <h2 id="team-worktree-title">Worktree</h2>
+    <p id="team-worktree-help" class="dialog-help"></p>
+    <dl id="team-worktree-facts" class="facts"></dl>
+    <p id="team-worktree-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="team-worktree-remove" type="button" class="danger">Remove worktree</button>
+      <button id="team-worktree-open" type="button">Open folder</button>
+      <button id="team-worktree-copy" type="button">Copy branch name</button>
+      <span class="spacer"></span>
+      <button id="team-worktree-close" type="button">Close</button>
+      <button id="team-worktree-merge" type="button" class="accent">Merge</button>
+    </div>
+  </dialog>
+  <dialog id="team-alerts" class="wide-dialog" aria-labelledby="team-alerts-title">
+    <h2 id="team-alerts-title">Alerts</h2>
+    <p class="dialog-help">What Overkill’s daemon noticed while you were away: behaviour-monitor findings, honesty probes, plan drift, finished tasks and safety-hook verdicts. Acknowledge an alert to clear it.</p>
+    <div class="mem-bar"><label class="gw-bool"><input id="team-alerts-all" type="checkbox"> Show acknowledged too</label><span class="spacer"></span><button id="team-alerts-drift" type="button" class="subtle" title="Compare the plan, goal, standing orders and AGENTS.md with this workspace's dependencies and files">Check plan drift</button><button id="team-alerts-refresh" type="button" class="subtle">Refresh</button><button id="team-alerts-ackall" type="button">Acknowledge all</button></div>
+    <section id="team-alerts-drift-result" class="drift-result" aria-live="polite" hidden></section>
+    <p id="team-alerts-status" class="dialog-help" role="status"></p>
+    <ul id="team-alerts-list" class="mem-list alert-list"></ul>
+    <p id="team-alerts-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><span class="spacer"></span><button id="team-alerts-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-worktrees" class="wide-dialog" aria-labelledby="team-worktrees-title">
+    <h2 id="team-worktrees-title">Worktrees</h2>
+    <p class="dialog-help">Every Git worktree agents work in: Overkill sub-agents (<code>delegate --isolate</code>) in this workspace, and this app’s own sessions started in a worktree.</p>
+    <section class="ext-group"><h3>Sub-agent worktrees</h3><div id="team-worktrees-agents"></div>
+      <div class="mem-bar"><label class="gw-bool"><input id="team-worktrees-force" type="checkbox"> Force (drop uncommitted changes)</label><span class="spacer"></span><button id="team-worktrees-prune" type="button">Prune all</button></div>
+      <pre id="team-worktrees-out" class="mem-raw" hidden></pre></section>
+    <section class="ext-group"><h3>Session worktrees</h3><div id="team-worktrees-desktop"></div></section>
+    <p id="team-worktrees-error" class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="team-worktrees-refresh" type="button" class="subtle">Refresh</button><span class="spacer"></span><button id="team-worktrees-close" type="button">Close</button></div>
+  </dialog>
+  <dialog id="team-export" aria-labelledby="team-export-title">
+    <h2 id="team-export-title">Export conversations for training</h2>
+    <p class="dialog-help">Every saved Claude Code and Codex conversation in this workspace, as JSON Lines. Text that looks like a key is replaced with [REDACTED].</p>
+    <div class="dialog-actions"><button id="team-export-cancel" type="button">Cancel</button><span class="spacer"></span><button id="team-export-sharegpt" type="button">ShareGPT format</button><button id="team-export-openai" type="button" class="accent">OpenAI chat format</button></div>
+  </dialog>
+  <dialog id="team-info" class="wide-dialog" aria-labelledby="team-info-title">
+    <h2 id="team-info-title"></h2>
+    <p id="team-info-help" class="dialog-help"></p>
+    <ul id="team-info-list" class="info-list"></ul>
+    <div class="dialog-actions"><button type="button" id="team-info-close" class="primary">Close</button></div>
+  </dialog>
   <main>
-    <header><div><h1 id="chat-title">Your next idea starts here.</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled>Stop all agents</button></div></header>
+    <header><div class="title-block"><h1 id="chat-title">overkill</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled title="Stop every agent this app runs (/estop)">Stop all agents</button></div></header>
     <div id="error" role="alert" hidden></div>
     <p id="emergency-stop-status" role="status" hidden></p>
     <section id="flow-status" class="muted" aria-live="polite" hidden></section>
     <details id="project-skills"><summary>Project skills</summary><p class="muted">Completed turns are recorded with secrets redacted. Generate proposals using this chat’s provider and budget. Review their contents before applying; only applied skills guide this workspace. You can roll them back.</p><button id="skill-refresh" type="button">Refresh proposals</button><button id="skill-generate" type="button">Generate drafts</button><p id="skill-status" role="status"></p><div id="skill-drafts"></div></details>
-    <section id="transcript" aria-label="Conversation" aria-live="polite"><div class="empty">Choose a workspace, then start a chat.<br><span class="muted">Your conversations stay on this Mac.</span></div></section>
-    <section id="canvas-panel" class="canvas-panel" aria-label="Canvas" hidden><div class="canvas-toolbar"><label for="canvas-surface">Surface</label><select id="canvas-surface"></select><button id="canvas-refresh" type="button">Refresh canvas</button><button id="canvas-save" type="button" disabled>Save PNG</button><span id="canvas-status" class="canvas-status" role="status"></span></div><p id="canvas-error" class="canvas-error" role="alert" hidden></p><p id="canvas-export-status" class="canvas-status" role="status" hidden></p><div id="canvas-content"></div></section>
-    <form id="composer"><label for="message" class="sr-only">Message</label><textarea id="message" placeholder="What would you like to build?" maxlength="64000" rows="3" disabled></textarea><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send ↑</button></div></form>
+    <section id="transcript" aria-label="Conversation" aria-live="polite"></section>
+    <section id="canvas-panel" class="canvas-panel" aria-label="Canvas" hidden><div class="canvas-toolbar"><label for="canvas-surface">Surface</label><select id="canvas-surface"></select><button id="canvas-refresh" type="button">Refresh canvas</button><button id="canvas-save" type="button" disabled>Save PNG</button><button id="canvas-clear" type="button" disabled title="Remove every surface from this chat's canvas">Clear canvas</button><span id="canvas-status" class="canvas-status" role="status"></span></div><p id="canvas-error" class="canvas-error" role="alert" hidden></p><p id="canvas-export-status" class="canvas-status" role="status" hidden></p><div id="canvas-content"></div></section>
+    <div id="advisories" class="advisories" aria-live="polite" hidden></div>
+    <div id="goal-bar" class="goal-bar" hidden><span class="goal-label">Goal</span><span id="goal-text" class="goal-text">No goal set</span><span id="goal-progress" class="goal-progress"></span><span id="goal-budget" class="goal-budget"></span><button type="button" id="goal-set">Set goal</button><button type="button" id="goal-pause" hidden>Pause</button><button type="button" id="goal-resume" hidden>Resume</button><button type="button" id="goal-complete" hidden>Mark done</button><button type="button" id="goal-blocked" hidden>Mark blocked</button><button type="button" id="goal-clear" class="goal-clear" hidden>Clear</button>
+      <form id="goal-form" class="goal-form" hidden><label for="goal-input" class="sr-only">Goal objective</label><input id="goal-input" maxlength="2000" placeholder="What should this chat achieve?" autocomplete="off"><button type="submit">Set</button><button type="button" id="goal-cancel">Cancel</button></form></div>
+    <div id="steer-row" class="steer-row" hidden><label for="steer-input" class="sr-only">Steer the running answer</label><input id="steer-input" maxlength="8000" placeholder="Steer the running answer without stopping it" autocomplete="off"><button type="button" id="steer-send">Steer</button></div>
+    <div id="memo-line" class="memo-line" aria-live="off" hidden><span class="memo-glyph" aria-hidden="true">🐘</span><span id="memo-text" class="memo-text"></span><span class="memo-dots" aria-hidden="true"></span><span id="memo-meta" class="memo-meta"></span></div>
+    <form id="composer"><label for="message" class="sr-only">Message</label><span class="prompt-glyph" aria-hidden="true">❯</span><textarea id="message" placeholder="Talk to Overkill. / for commands, Ctrl+K for everything else" maxlength="64000" rows="3" disabled></textarea><div id="slash-hint" class="slash-hint" role="listbox" aria-label="Slash commands" hidden></div><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><label for="chat-mode" class="mode-label">Mode</label><select id="chat-mode" title="How much this chat asks before using tools" disabled><option value="">Settings default</option><option value="safe">Safe: asks before every tool</option><option value="yolo">Yolo: asks only for dangerous commands</option><option value="auto">Auto: never asks, checks its own work</option><option value="plan">Plan: read-only, writes a plan</option><option value="build">Build: run a plan file…</option></select><span id="mode-chip" class="mode-chip" title="This chat's current mode">Default</span><label for="thinking-level" class="mode-label">Thinking</label><select id="thinking-level" title="Extended thinking level (applies to all chats)" disabled><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="x-high">Extra high</option></select><label for="chat-model" class="sr-only">Model for this chat</label><select id="chat-model" title="Model for this chat" disabled></select><button type="button" id="model-default" class="chip-button" hidden title="Use this chat’s model for new chats too">Make default</button><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send</button></div><div class="composer-meta"><span id="usage-line" class="muted"></span><span class="context-meter"><meter id="context-meter" min="0" max="100" low="60" high="85" optimum="10" value="0" hidden></meter><span id="context-label" class="muted"></span></span><button type="button" id="compact-now" disabled>Compact now</button><button type="button" id="checkpoints-open" disabled>Checkpoints</button><button type="button" id="permissions-open" disabled>Permissions</button><button type="button" id="stash-draft" disabled title="Stash what is in the chat box (Ctrl+S); /stash pop brings it back">Stash</button><button type="button" id="stash-open" disabled title="Stashed drafts (/stash list)">Drafts</button></div></form>
   </main>
   <section id="agents-panel" aria-label="Agents">
     <div class="agents-heading"><div><div class="section-label">WORKSPACE TEAM</div><h2>Agents</h2></div><button id="agents-refresh" type="button">Refresh</button></div>
     <div class="team-tabs" role="tablist" aria-label="Workspace details">
-      <button id="team-tab-tasks" role="tab" aria-selected="true" aria-controls="team-view-tasks">Tasks</button><button id="team-tab-contracts" role="tab" aria-selected="false" aria-controls="team-view-contracts">Contracts</button><button id="team-tab-checks" role="tab" aria-selected="false" aria-controls="team-view-checks">Checks</button>
+      <button id="team-tab-tasks" role="tab" aria-selected="true" aria-controls="team-view-tasks">Tasks</button><button id="team-tab-contracts" role="tab" aria-selected="false" aria-controls="team-view-contracts">Contracts</button><button id="team-tab-checks" role="tab" aria-selected="false" aria-controls="team-view-checks">Checks</button><button id="team-tab-subagents" role="tab" aria-selected="false" aria-controls="team-view-subagents">Sub-agents</button>
     </div>
     <div id="team-view-tasks" role="tabpanel" aria-labelledby="team-tab-tasks">
     <p class="muted">Register this chat to work with agents in this checkout, or opt into the repository’s other Git worktrees. Requests run automatically when the recipient is available; accepted means queued, not completed.</p>
@@ -55,20 +974,36 @@
     </div>
     <div id="team-view-contracts" role="tabpanel" aria-labelledby="team-tab-contracts" hidden><p class="muted">Shared interfaces, owned paths, artifacts, and pinned dependencies.</p><button id="contract-new" type="button" disabled>New contract</button><div id="workspace-contracts"></div></div>
     <div id="team-view-checks" role="tabpanel" aria-labelledby="team-tab-checks" hidden><div id="workspace-checks"></div></div>
+    <div id="team-view-subagents" role="tabpanel" aria-labelledby="team-tab-subagents" hidden><p class="muted">This chat's own sub-agents: LATS races, contract runs and file conflicts. No registration needed.</p><div id="orchestration-view"></div></div>
   </section>
   <dialog id="task-inspector" aria-labelledby="task-title"><div class="inspector-heading"><div><div class="section-label">TASK DETAILS</div><h2 id="task-title">Peer request</h2></div><button id="task-close" type="button" aria-label="Close task details">Close</button></div><div class="task-toolbar"><span id="task-state" class="state-badge">Loading</span><button id="task-refresh" type="button">Refresh task</button></div><p id="task-reference" class="muted"></p><p id="task-error" role="alert"></p><h3>Prerequisite graph</h3><div id="task-dependencies"></div><h3>Reported usage</h3><div id="task-usage"></div><button id="task-review" type="button" hidden>Review budget and replay</button><button id="task-reconcile" type="button" hidden>Inspect usage evidence</button><h3>Message</h3><pre id="task-payload"></pre><h3>Activity</h3><ol id="task-events"></ol><button id="task-more" hidden>Load more activity</button></dialog>
   <dialog id="request-agreements" aria-labelledby="request-agreement-title"><h2 id="request-agreement-title">Required agreements</h2><p class="muted">Choose exact revisions for this request. Saved pins stay selected until you explicitly change them.</p><div id="request-agreement-list"></div><p id="request-agreement-error" role="alert"></p><div class="dialog-actions"><button id="request-agreement-cancel" type="button">Cancel</button><button id="request-agreement-apply" type="button">Use selection</button></div></dialog>
   <dialog id="settings">
     <form id="settings-form">
       <h2>Connect your provider</h2><p class="muted">Your API key is encrypted using your operating system’s credential store. It is never returned to the chat window.</p>
+      <div class="settings-alternative"><p>No API key? Use your Claude Code and Codex subscriptions instead.</p><button type="button" id="settings-use-accounts">Use AI accounts instead</button></div>
       <label>Provider<select id="provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="custom">OpenAI compatible</option></select></label>
       <label>Model ID<input id="model" required maxlength="200" placeholder="Your provider's model ID" autocomplete="off"></label>
       <label>API base URL <span class="muted">(optional for native providers)</span><input id="base-url" type="url" placeholder="https://your-provider.example/v1" autocomplete="off"></label>
       <label>API key<input id="api-key" type="password" autocomplete="off" maxlength="8192" placeholder="Enter API key"></label>
-      <fieldset class="workspace-preferences"><legend>Workspace guidance and review</legend><label><input id="workspace-instructions" type="checkbox"> Use workspace AGENTS.md</label><p class="muted">Authorize guidance from the selected workspace's root AGENTS.md. Files are reread for each request.</p><label><input id="autonomous-mode" type="checkbox"> Autonomous mode with answer review</label><p class="muted">Enable auto mode, which skips tool approval prompts and can revise answers through additional provider calls. Existing safety checks and turn limits still apply. Confidence is not a test result.</p></fieldset>
+      <fieldset class="workspace-preferences"><legend>Workspace guidance and review</legend><label><input id="workspace-instructions" type="checkbox"> Use workspace AGENTS.md</label><p class="muted">Authorize guidance from the selected workspace's root AGENTS.md. Files are reread for each request.</p><label for="autonomy-level">Approvals</label><select id="autonomy-level"><option value="supervised">Default (runs tools without asking)</option><option value="safe">Safe (asks before every tool)</option><option value="yolo">Yolo (asks only for dangerous commands)</option><option value="auto">Auto (never asks, reviews its own answers)</option></select><input id="autonomous-mode" type="checkbox" hidden><p class="muted">Safe and Yolo ask in the chat (Allow once, Allow for the rest of this chat, Deny). Yolo asks only before git push, rm -rf, piping downloads into a shell and similar, and always asks for those. Auto never asks and can revise answers through extra provider calls. Turn limits always apply. You can also type /safe, /yolo or /auto in a chat.</p></fieldset>
+      <fieldset class="workspace-preferences agent-behaviour"><legend>Agent behaviour</legend>
+        <div class="settings-grid"><label>Thinking default<select id="behaviour-thinking"><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="x-high">Extra high</option></select></label><label>Personality<select id="behaviour-personality"><option value="off">Off</option><option value="subtle">Subtle</option><option value="witty">Witty</option><option value="full">Full</option></select></label><label>Language<input id="behaviour-language" maxlength="12" placeholder="en" autocomplete="off"></label><label>Safety profile<select id="behaviour-safety"><option value="yolo">Yolo (default)</option><option value="default">Default</option><option value="paranoid">Paranoid</option><option value="enterprise">Enterprise</option><option value="remote">Remote</option></select></label><label>Compaction<select id="behaviour-compaction"><option value="auto">Auto</option><option value="seahorse">Seahorse (durable)</option><option value="lcm">LCM</option><option value="legacy">Legacy</option></select></label><label>Compact at (soft / hard %)<span class="settings-pair"><input id="behaviour-soft" type="number" min="1" max="99" step="1"><input id="behaviour-hard" type="number" min="2" max="100" step="1"></span></label><label>Keep at most (sessions, 0 = all)<input id="behaviour-max-sessions" type="number" min="0" max="1000000" step="1" aria-describedby="behaviour-max-sessions-help"></label></div>
+        <p id="behaviour-max-sessions-help" class="muted">When a new session goes over this number, the oldest idle sessions are saved as JSON to the session-archive folder in the backend’s data folder (session.archive_dir), then removed from the session list. Open or running sessions are never removed.</p>
+        <label><input id="behaviour-rewriter" type="checkbox"> Clean up prompts (rewriter: strips filler, guards anti-patterns)</label><label><input id="behaviour-memory" type="checkbox"> Remember facts automatically (auto-memory; extra provider calls)</label><label><input id="behaviour-bash-validators" type="checkbox"> Check shell commands before they run (security.bash_validators: refuses process substitution, IFS tricks and control characters; flags command substitution for approval when the safety profile confirms dangerous commands)</label>
+        <label><input id="behaviour-reflexion" type="checkbox"> Reflect on failed tool calls (adds a short "what went wrong" note before the next step)</label><label><input id="behaviour-harness" type="checkbox"> Tell the agent what the harness noticed (red-team advice, compaction, flagged replies, journal alerts; /harness)</label>
+        <label><input id="behaviour-orders" type="checkbox"> Put standing orders in every prompt (/orders, Team → Memory → Standing orders)</label><label><input id="behaviour-introspection" type="checkbox"> Point the agent at this workspace's introspection notes (/introspect regenerate)</label>
+        <label><input id="behaviour-compress" type="checkbox"> Compress the system prompt near the context limit (one extra cheap-model call on those turns; tool guidance is rewritten lossily)</label>
+        <label class="block-label">Fallback models <span class="muted">(same provider, comma separated, up to 5)</span><input id="behaviour-fallbacks" maxlength="1100" placeholder="model-a, model-b" autocomplete="off"></label>
+        <p class="muted">Written into the chat backend's config on every connect. The safety profile is saved to the backend's user.yaml.</p></fieldset>
+      <details class="settings-usage"><summary>Usage</summary><div class="settings-usage-actions"><button type="button" id="usage-chat-today">Chat usage today</button><button type="button" id="usage-chat-all">Chat usage, all time</button><button type="button" id="usage-cli">Overkill usage, last 30 days</button></div><pre id="usage-output" class="usage-output" role="status"></pre></details>
       <p id="settings-stop-warning" role="status" hidden>All agents in this app remain stopped. Reconnecting allows queued requests to resume. Earlier effects cannot be undone; external agents are unaffected.</p>
       <p id="settings-error" role="alert"></p><div class="dialog-actions"><button type="button" id="settings-cancel">Cancel</button><button type="submit" id="settings-save">Save and connect</button></div>
     </form>
   </dialog>
+  <dialog id="stash-dialog" class="checkpoints-dialog" aria-labelledby="stash-title"><h2 id="stash-title">Stashed drafts</h2><p class="muted">Drafts saved with Stash, Ctrl+S or /stash. Restore puts one back in the chat box and removes it from the stash; a draft already in the chat box is stashed first. Shared with the terminal app.</p><p id="stash-status" role="status"></p><ol id="stash-list" class="checkpoints-list"></ol><div class="dialog-actions"><button type="button" id="stash-refresh">Refresh</button><button type="button" id="stash-close">Close</button></div></dialog>
+  <dialog id="checkpoints-dialog" class="checkpoints-dialog" aria-labelledby="checkpoints-title"><h2 id="checkpoints-title">Checkpoints</h2><p class="muted">The agent saves files before destructive tool calls. Restoring puts those files back as they were; later edits to them are lost.</p><p id="checkpoints-status" role="status"></p><ol id="checkpoints-list" class="checkpoints-list"></ol><h3 class="checkpoints-subtitle">Git snapshots</h3><p class="muted">The whole working tree, saved as hidden commits under refs/overkill/snapshots (never your branch, index or stash). Restoring writes the snapshot back and removes newer files; the current state is snapshotted first, so a restore can be undone. Same as /snapshots and /rollback.</p><p id="snapshots-status" role="status"></p><ol id="snapshots-list" class="checkpoints-list"></ol><div class="dialog-actions"><button type="button" id="snapshots-take">Snapshot now</button><button type="button" id="checkpoints-refresh">Refresh</button><button type="button" id="checkpoints-close">Close</button></div></dialog>
+  <dialog id="permissions-dialog" class="checkpoints-dialog" aria-labelledby="permissions-title"><h2 id="permissions-title">Permissions</h2><p class="muted">Recent permission decisions in this chat, newest first: tool approvals you answered, calls refused because nobody could be asked, and blocked commands or read-only writes you were asked to allow.</p><label class="permissions-reader"><input type="checkbox" id="permissions-reader"> Read-only: tools that change files or run commands ask first</label><p id="permissions-status" role="status"></p><ol id="permissions-list" class="checkpoints-list"></ol><div class="dialog-actions"><button type="button" id="permissions-refresh">Refresh</button><button type="button" id="permissions-close">Close</button></div></dialog>
+  <dialog id="chat-palette" class="chat-palette" aria-label="Chat actions"><label for="chat-palette-input" class="sr-only">Search chat actions</label><input id="chat-palette-input" placeholder="Search chat actions and commands" autocomplete="off" role="combobox" aria-controls="chat-palette-list" aria-expanded="true"><ul id="chat-palette-list" role="listbox"></ul></dialog>
 </body>
 </html>

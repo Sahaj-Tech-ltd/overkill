@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -57,6 +58,7 @@ func (s *Server) handleAgentSend(ctx context.Context, params []byte) (interface{
 			return nil, &RPCError{Code: InternalError, Message: fmt.Sprintf("failed to create session: %v", createErr)}
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 
 	release, err := s.beginSessionOperation(sessionID)
@@ -78,6 +80,7 @@ func (s *Server) handleAgentSend(ctx context.Context, params []byte) (interface{
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
+	s.observeTurnInput(sessionID, p.Message)
 	result, err := a.Run(runCtx, p.Message)
 	persistErr := s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	if err != nil {
@@ -229,6 +232,7 @@ func (s *Server) handleSessionCreate(ctx context.Context, params []byte) (interf
 	sess := session.NewSession(folder)
 	if p.Title != "" {
 		sess.Title = p.Title
+		sess.Metadata[titleSourceKey] = titleSourceUser // never replaced by a model title
 	}
 	s.mu.RLock()
 	if p.Model != "" {
@@ -246,6 +250,7 @@ func (s *Server) handleSessionCreate(ctx context.Context, params []byte) (interf
 	if err := s.sessionStore.Create(ctx, sess); err != nil {
 		return nil, &RPCError{Code: InternalError, Message: err.Error()}
 	}
+	s.afterSessionCreate()
 
 	return &SessionCreateResult{Session: toSessionInfo(sess)}, nil
 }
@@ -334,6 +339,10 @@ func (s *Server) handleAgentFork(ctx context.Context, params []byte) (interface{
 	// Override the auto-generated title if the caller supplied a name.
 	if p.Name != "" {
 		child.Title = p.Name
+		if child.Metadata == nil {
+			child.Metadata = map[string]string{}
+		}
+		child.Metadata[titleSourceKey] = titleSourceUser
 		_ = s.sessionStore.Save(ctx, child)
 	}
 
@@ -349,13 +358,28 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		"max_turns":        s.cfg.Agent.MaxTurns,
 		"spec_driven":      s.cfg.Agent.SpecDriven,
 	}
+	// nil (JSON null) means provider default, shown as "unlimited" by the TUI.
+	if s.cfg.Agent.MaxOutputTokens > 0 {
+		agentInfo["max_output_tokens"] = s.cfg.Agent.MaxOutputTokens
+	} else {
+		agentInfo["max_output_tokens"] = nil
+	}
 	uiInfo := map[string]interface{}{
 		"animations": s.cfg.UI.Animations,
 		"theme":      s.cfg.UI.Theme,
 	}
 	thinkingInfo := map[string]interface{}{
-		"level":         string(s.cfg.Thinking.Level),
-		"budget_tokens": s.cfg.Thinking.Level.BudgetTokens(),
+		"level": string(s.cfg.Thinking.Level),
+		// budget_tokens is what a request carries now (0 while off);
+		// budget_tokens_override is the configured override (null = the
+		// level's default) and level_budget_tokens the level's default.
+		"budget_tokens":       s.cfg.Thinking.EffectiveBudgetTokens(),
+		"level_budget_tokens": s.cfg.Thinking.Level.BudgetTokens(),
+	}
+	if s.cfg.Thinking.BudgetTokens > 0 {
+		thinkingInfo["budget_tokens_override"] = s.cfg.Thinking.BudgetTokens
+	} else {
+		thinkingInfo["budget_tokens_override"] = nil
 	}
 	result := &ConfigGetResult{
 		Version:      s.cfg.Version,
@@ -364,31 +388,36 @@ func (s *Server) configSnapshot() *ConfigGetResult {
 		Thinking:     thinkingInfo,
 		SystemPrompt: s.cfg.Agent.SystemPrompt,
 	}
-	result.Security = map[string]interface{}{
-		"autonomy_level":    s.cfg.Security.AutonomyLevel,
-		"sandbox_enabled":   s.cfg.Security.SandboxEnabled,
-		"sandbox_available": config.SandboxAvailable,
-		"sandbox_status":    "unavailable",
-		"sandbox_reason":    config.SandboxUnavailableReason,
-	}
+	result.Security = s.sandboxInfo(context.Background())
+	result.Security["autonomy_level"] = s.cfg.Security.AutonomyLevel
+	result.Security["bash_validators"] = s.cfg.Security.BashValidatorsEnabled()
 	result.Session = map[string]interface{}{
-		"auto_title": s.cfg.Session.AutoTitle,
+		"auto_title":   s.cfg.Session.AutoTitle,
+		"max_sessions": s.cfg.Session.MaxSessions,
+		"archive_dir":  s.cfg.Session.ResolvedArchiveDir(),
+		"retention":    s.retentionStatus(),
 	}
 	if s.cfg.Cost.DailyLimitUSD > 0 {
 		result.Cost = map[string]interface{}{
 			"daily_limit": s.cfg.Cost.DailyLimitUSD,
 		}
 	}
-	if s.cfg.Compaction.SoftTriggerPercent > 0 {
+	if s.cfg.Compaction.SoftTriggerPercent > 0 || s.cfg.Compaction.HardTriggerPercent > 0 {
 		result.Compaction = map[string]interface{}{
+			"soft_trigger": s.cfg.Compaction.SoftTriggerPercent,
+			"hard_trigger": s.cfg.Compaction.HardTriggerPercent,
+			// threshold is the legacy name for the hard trigger.
 			"threshold": s.cfg.Compaction.HardTriggerPercent,
 		}
 	}
+	s.addExclusivesConfig(result)
+	s.addSessionToolsConfig(result)
 	return result
 }
 
 // handleConfigGet returns the current configuration.
-func (s *Server) handleConfigGet(_ context.Context, _ []byte) (interface{}, *RPCError) {
+func (s *Server) handleConfigGet(ctx context.Context, _ []byte) (interface{}, *RPCError) {
+	s.warmSandboxProbe(ctx, false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.configSnapshot(), nil
@@ -401,6 +430,11 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		return nil, err
 	}
 
+	// Probe Docker before taking the lock when the patch switches the sandbox
+	// on; the check below then reads the fresh cached result.
+	if sec, ok := p.Patch["security"].(map[string]interface{}); ok && sec["sandbox_enabled"] == true {
+		s.warmSandboxProbe(ctx, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -422,6 +456,27 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	if err := candidateSecurity.ValidateSupported(); err != nil {
 		return nil, &RPCError{Code: InvalidParams, Message: err.Error()}
 	}
+	// Switching the sandbox on needs Docker now: refuse rather than save a
+	// setting that would stop every new session.
+	if candidateSecurity.SandboxEnabled && !s.cfg.Security.SandboxEnabled {
+		if st := s.sandboxStatus(ctx, candidateSecurity.Sandbox); !st.Available {
+			return nil, &RPCError{Code: InvalidParams, Message: config.ErrSandboxUnsupported.Error() + ": " + st.Reason}
+		}
+	}
+	// Validate the typed keys before mutating anything, so a bad value
+	// leaves the whole patch unapplied.
+	typed, rpcErr := s.validateTypedConfigPatch(p.Patch)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	sessionTools, rpcErr := validateSessionToolsConfigPatch(p.Patch)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	if rpcErr := s.applyExclusivesConfigPatch(p.Patch); rpcErr != nil {
+		return nil, rpcErr
+	}
+	s.applySessionToolsConfigPatch(sessionTools)
 
 	if agentPatch, ok := p.Patch["agent"].(map[string]interface{}); ok {
 		if v, exists := agentPatch["default_provider"]; exists {
@@ -458,10 +513,10 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		}
 	}
 	if secPatch, ok := p.Patch["security"].(map[string]interface{}); ok {
-		if v, exists := secPatch["autonomy_level"]; exists {
-			if str, ok := v.(string); ok {
-				s.cfg.Security.AutonomyLevel = str
-			}
+		if typed.autonomyLevel != nil {
+			// Applies to sessions created from now on; live sessions keep
+			// their mode (use mode.set to change those).
+			s.cfg.Security.AutonomyLevel = *typed.autonomyLevel
 		}
 		if v, exists := secPatch["sandbox_enabled"]; exists {
 			if b, ok := v.(bool); ok {
@@ -475,6 +530,16 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 				s.cfg.Session.AutoTitle = b
 			}
 		}
+		if typed.maxSessions != nil {
+			// Enforced on the next session creation.
+			s.cfg.Session.MaxSessions = *typed.maxSessions
+		}
+	}
+	if typed.bashValidators != nil {
+		// Shell tools are built per session runtime: sessions opened from
+		// now on use the new setting.
+		v := *typed.bashValidators
+		s.cfg.Security.BashValidators = &v
 	}
 	if thinkingPatch, ok := p.Patch["thinking"].(map[string]interface{}); ok {
 		if v, exists := thinkingPatch["level"]; exists {
@@ -502,6 +567,32 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 		}
 	}
 
+	if typed.thinkingBudget != nil {
+		s.cfg.Thinking.BudgetTokens = *typed.thinkingBudget
+		for _, a := range s.agents {
+			a.SetThinkingBudgetTokens(*typed.thinkingBudget)
+		}
+	}
+	if typed.maxOutputTokens != nil {
+		// Token limits are resolved when a session's agent is created.
+		s.cfg.Agent.MaxOutputTokens = *typed.maxOutputTokens
+	}
+	if typed.dailyLimitUSD != nil {
+		// Read live by every session's spend ledger on its next model call.
+		s.cfg.Cost.DailyLimitUSD = *typed.dailyLimitUSD
+	}
+	if typed.softTrigger != nil {
+		s.cfg.Compaction.SoftTriggerPercent = *typed.softTrigger
+	}
+	if typed.hardTrigger != nil {
+		s.cfg.Compaction.HardTriggerPercent = *typed.hardTrigger
+	}
+	if typed.softTrigger != nil || typed.hardTrigger != nil {
+		for _, a := range s.agents {
+			a.SetCompactionTriggers(s.cfg.Compaction.SoftTriggerPercent, s.cfg.Compaction.HardTriggerPercent)
+		}
+	}
+
 	// Persist to disk.
 	cfgPath, err := config.ConfigPath()
 	if err == nil {
@@ -509,6 +600,180 @@ func (s *Server) handleConfigUpdate(ctx context.Context, params []byte) (interfa
 	}
 
 	return s.configSnapshot(), nil
+}
+
+// typedConfigPatch holds validated values for config.update keys that must
+// be numbers in range or members of a fixed set.
+type typedConfigPatch struct {
+	maxOutputTokens *int
+	thinkingBudget  *int
+	dailyLimitUSD   *float64
+	softTrigger     *int
+	hardTrigger     *int
+	autonomyLevel   *string
+	maxSessions     *int
+	bashValidators  *bool
+}
+
+var validAutonomyLevels = []string{"supervised", "safe", "yolo", "auto", "readonly", "full"}
+
+// validateTypedConfigPatch checks agent.max_output_tokens (integer >= 0;
+// null = provider default), cost.daily_limit / daily_limit_usd (dollars >= 0;
+// null = no limit), compaction.soft_trigger / hard_trigger (or the
+// *_percent spellings; integer 0-100, 0 = default, soft <= hard) and
+// security.autonomy_level (one of validAutonomyLevels).
+func (s *Server) validateTypedConfigPatch(patch map[string]interface{}) (typedConfigPatch, *RPCError) {
+	var out typedConfigPatch
+	invalid := func(format string, args ...interface{}) (typedConfigPatch, *RPCError) {
+		return typedConfigPatch{}, &RPCError{Code: InvalidParams, Message: fmt.Sprintf(format, args...)}
+	}
+	section := func(name string) (map[string]interface{}, *RPCError) {
+		raw, exists := patch[name]
+		if !exists || raw == nil {
+			return nil, nil
+		}
+		m, ok := raw.(map[string]interface{})
+		if !ok {
+			return nil, &RPCError{Code: InvalidParams, Message: name + " must be an object"}
+		}
+		return m, nil
+	}
+	lookup := func(m map[string]interface{}, keys ...string) (interface{}, string, bool) {
+		for _, k := range keys {
+			if v, ok := m[k]; ok {
+				return v, k, true
+			}
+		}
+		return nil, "", false
+	}
+	wholeNumber := func(v interface{}, min, max float64) (int, bool) {
+		f, isNum := v.(float64)
+		if !isNum || math.IsNaN(f) || f < min || f > max || f != math.Trunc(f) {
+			return 0, false
+		}
+		return int(f), true
+	}
+
+	agentPatch, rpcErr := section("agent")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(agentPatch, "max_output_tokens"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
+				return invalid("agent.max_output_tokens must be a whole number >= 0 or null, got %v", v)
+			}
+		}
+		out.maxOutputTokens = &n
+	}
+
+	thinkingPatch, rpcErr := section("thinking")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(thinkingPatch, "budget_tokens"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid || (n > 0 && n < config.MinThinkingBudgetTokens) {
+				return invalid("thinking.budget_tokens must be null/0 (the thinking level's budget) or a whole number >= %d, got %v", config.MinThinkingBudgetTokens, v)
+			}
+		}
+		out.thinkingBudget = &n
+	}
+
+	secPatch, rpcErr := section("security")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(secPatch, "autonomy_level"); ok {
+		str, isStr := v.(string)
+		str = strings.ToLower(strings.TrimSpace(str))
+		valid := false
+		for _, level := range validAutonomyLevels {
+			valid = valid || str == level
+		}
+		if !isStr || !valid {
+			return invalid("security.autonomy_level must be one of %s, got %v", strings.Join(validAutonomyLevels, ", "), v)
+		}
+		out.autonomyLevel = &str
+	}
+	if v, _, ok := lookup(secPatch, "bash_validators"); ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return invalid("security.bash_validators must be true or false, got %v", v)
+		}
+		out.bashValidators = &b
+	}
+
+	sessPatch, rpcErr := section("session")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, _, ok := lookup(sessPatch, "max_sessions"); ok {
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, math.MaxInt32); !valid {
+				return invalid("session.max_sessions must be a whole number >= 0 (0 = keep every session), got %v", v)
+			}
+		}
+		out.maxSessions = &n
+	}
+
+	costPatch, rpcErr := section("cost")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if v, key, ok := lookup(costPatch, "daily_limit", "daily_limit_usd"); ok {
+		limit := 0.0
+		if v != nil {
+			f, isNum := v.(float64)
+			if !isNum || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) {
+				return invalid("cost.%s must be a dollar amount >= 0 or null, got %v", key, v)
+			}
+			limit = f
+		}
+		out.dailyLimitUSD = &limit
+	}
+
+	compPatch, rpcErr := section("compaction")
+	if rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	percent := func(keys ...string) (*int, *RPCError) {
+		v, key, ok := lookup(compPatch, keys...)
+		if !ok {
+			return nil, nil
+		}
+		n := 0
+		if v != nil {
+			var valid bool
+			if n, valid = wholeNumber(v, 0, 100); !valid {
+				return nil, &RPCError{Code: InvalidParams, Message: fmt.Sprintf("compaction.%s must be a whole percent 0-100 (0 = default), got %v", key, v)}
+			}
+		}
+		return &n, nil
+	}
+	if out.softTrigger, rpcErr = percent("soft_trigger", "soft_trigger_percent"); rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	if out.hardTrigger, rpcErr = percent("hard_trigger", "hard_trigger_percent"); rpcErr != nil {
+		return typedConfigPatch{}, rpcErr
+	}
+	soft, hard := s.cfg.Compaction.SoftTriggerPercent, s.cfg.Compaction.HardTriggerPercent
+	if out.softTrigger != nil {
+		soft = *out.softTrigger
+	}
+	if out.hardTrigger != nil {
+		hard = *out.hardTrigger
+	}
+	if soft > 0 && hard > 0 && soft > hard {
+		return invalid("compaction.soft_trigger (%d%%) must not exceed compaction.hard_trigger (%d%%)", soft, hard)
+	}
+	return out, nil
 }
 
 // handleProvidersList returns the configured providers with their model lists.
@@ -975,17 +1240,18 @@ func unmarshalParams(data []byte, v interface{}) *RPCError {
 
 func toSessionInfo(s *session.Session) SessionInfo {
 	return SessionInfo{
-		ID:        s.ID,
-		Title:     s.Title,
-		Name:      s.Title,
-		Folder:    s.Folder,
-		CreatedAt: s.CreatedAt,
-		UpdatedAt: s.UpdatedAt,
-		Model:     s.Model,
-		Provider:  s.Provider,
-		Status:    s.Status,
-		ParentID:  s.ParentID,
-		Children:  s.Children,
+		ID:          s.ID,
+		Title:       s.Title,
+		TitleSource: titleSource(s),
+		Name:        s.Title,
+		Folder:      s.Folder,
+		CreatedAt:   s.CreatedAt,
+		UpdatedAt:   s.UpdatedAt,
+		Model:       s.Model,
+		Provider:    s.Provider,
+		Status:      s.Status,
+		ParentID:    s.ParentID,
+		Children:    s.Children,
 	}
 }
 
@@ -1062,6 +1328,12 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	if err := s.cfg.Security.ValidateSupported(); err != nil {
 		return nil, err
 	}
+	// The safety profile the desktop writes to <config dir>/user.yaml. A
+	// profile that cannot be read fails loudly rather than running unguarded.
+	safetyProfile, err := loadSafetyProfile()
+	if err != nil {
+		return nil, fmt.Errorf("api: safety profile: %w", err)
+	}
 	// Load session for metadata (model, provider).
 	var model string
 	var providerName string
@@ -1091,6 +1363,13 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	var prov providers.Provider
 	if p, ok := provMap[providerName]; ok {
 		prov = p
+		// Ordered failover from [agent].fallback_models.
+		if wrapped, fbErr := s.cfg.WithFallbacks(prov, provMap); wrapped != nil {
+			if fbErr != nil {
+				log.Printf("api: %v", fbErr)
+			}
+			prov = wrapped
+		}
 	} else {
 		return nil, fmt.Errorf("api: configured provider %q is unavailable", providerName)
 	}
@@ -1168,6 +1447,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		runtime.ExtensionsManager.AddBackend(extensions.NewSkillsBackend(s.skillsStore.registry))
 	}
 	runtime.ExtensionsManager.AddBackend(extensions.NewMCPBackend(s.cfg.MCP, s.mcpManager))
+	if backend := s.pluginsBackend(); backend != nil {
+		runtime.ExtensionsManager.AddBackend(backend)
+	}
 	instructionSource, err := instructions.New(sess.Folder, s.cfg.Agent.Instructions)
 	if err != nil {
 		if runtime != nil && runtime.Cleanup != nil {
@@ -1183,6 +1465,15 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		return nil, fmt.Errorf("api: compactor: %w", err)
 	}
 	registry = boundRegistry
+	if err := s.requireSandboxedTools(registry); err != nil {
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		return nil, err
+	}
+	// Per-chat grants: "Allow for the rest of this chat" on a blocked command
+	// lives in this manager, which the command scanner consults.
+	permissions := security.NewPermissionManager()
 	a := agent.New(agent.Config{
 		Workspace:         sess.Folder,
 		InstructionSource: instructionSource,
@@ -1199,6 +1490,8 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		MaxTokens:         outputTokens,
 		Scanners: []security.Scanner{
 			security.NewCommandScanner(
+				security.WithProjectPath(sess.Folder),
+				security.WithPermissionManager(permissions),
 				security.WithExtraDenyPatterns(s.cfg.Security.DenyPatterns),
 				security.WithForbiddenPaths(s.cfg.Security.ForbiddenPaths),
 				security.WithMaxCommandLen(s.cfg.Security.MaxCommandLen),
@@ -1207,6 +1500,8 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		},
 	})
 	a.RestoreHistory(sess.Messages)
+	s.wirePermissionSafety(a, sessionID)
+	a.SetCommandsConfig(s.cfg.Commands)
 	var evolution *learning.Engine
 	if runtime.EvolutionFactory != nil {
 		evolution, err = runtime.EvolutionFactory(prov)
@@ -1236,6 +1531,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 		a.SetGoalStore(runtime.GoalStore)
 		a.SetPostWriteVerifier(runtime.PostWriteVerifier)
 		a.SetCheckpointSnapshotter(runtime.CheckpointSnapshotter)
+		runtime.ApplySessionTools(a)
 		a.SetFlowStore(runtime.FlowStore, nil)
 		a.SetCompletionAuditor(runtime.CompletionAuditor)
 		if runtime.SubagentManager != nil {
@@ -1255,6 +1551,56 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	if s.cfg.Security.AutonomyLevel != "" {
 		a.SetAutoMode(s.cfg.Security.AutonomyLevel)
 	}
+	// A mode chosen with mode.set before this agent was loaded carries over.
+	// The caller holds s.mu, so the pending maps are read directly.
+	if mode := s.pendingModeLocked(sessionID); mode != "" {
+		if _, err := a.ApplyMode(mode); err != nil {
+			log.Printf("api: session %s: pending mode %q not applied: %v", sessionID, mode, err)
+		}
+	}
+
+	// soul.md under this process's Overkill home is part of the system
+	// prompt (re-read each turn) unless personality is switched off.
+	if personality.ParseLevel(s.cfg.Personality.Level) != personality.LevelOff {
+		if home, homeErr := config.ConfigDir(); homeErr == nil {
+			a.SetSoulFile(personality.SoulPath(home))
+		}
+	}
+
+	// Context-budget compaction triggers from [compaction].
+	a.SetCompactionTriggers(s.cfg.Compaction.SoftTriggerPercent, s.cfg.Compaction.HardTriggerPercent)
+
+	// The safety profile adds denied tools and approval requirements on top
+	// of the autonomy level, and may cap monthly spend.
+	policy := agent.SafetyPolicyFromOverrides(safetyProfile)
+	policy.ReviewShellSyntax = s.cfg.Security.BashValidatorsEnabled()
+	a.SetSafetyPolicy(policy)
+	// Deploy-hours wall, loop detector and their alerts.
+	if err := s.wireSafetyWalls(a, sess.Folder); err != nil {
+		a.Shutdown()
+		if runtime.Cleanup != nil {
+			runtime.Cleanup()
+		}
+		delete(s.sessionRuntimes, sessionID)
+		return nil, err
+	}
+	var monthlyCap float64
+	var capProfile string
+	if safetyProfile != nil {
+		monthlyCap, capProfile = safetyProfile.Basic.CostCapMonthly, safetyProfile.Profile
+	}
+	// Chat turns are metered in dollars: each model call is recorded in the
+	// cost tracker (session.usage) and refused once a cost limit is used up.
+	if s.costTracker != nil {
+		a.SetSpendLedger(&turnCostLedger{s: s, tracker: s.costTracker, sessionID: sessionID, provider: providerName, prov: prov, model: a.Model, monthlyCapUSD: monthlyCap, capProfile: capProfile})
+	} else if monthlyCap > 0 {
+		log.Printf("api: session %s: the %s safety profile's monthly cost cap cannot be enforced without a cost tracker", sessionID, capProfile)
+	}
+
+	// Long-term memory tools need the shared Postgres pool.
+	if err := s.registerMemoryTools(registry, prov, model); err != nil {
+		log.Printf("api: session %s: memory tools unavailable: %v", sessionID, err)
+	}
 
 	// Wire context chips: directory, git branch, git diff.
 	cm := prompt.NewChipManager()
@@ -1262,10 +1608,14 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	cm.Register(chips.NewGitBranchChip(sess.Folder))
 	cm.Register(chips.NewGitDiffChip(sess.Folder))
 	a.SetChipManager(cm)
+	// Plugins: tools into this session's registry, slash commands, context
+	// providers (after the chips) and event hooks.
+	s.attachPlugins(a, registry, sessionID, cm.ContextProvider())
 
 	// Wire the QuestionFunc so the agent can ask the user questions
 	// via the TUI clarify dialog (§8.6).
 	s.wireQuestionFunc(a, sessionID)
+	s.wireApprovalFunc(a, sessionID)
 	if runtime != nil && !registry.Has("ask_user") {
 		err := registry.Register(tools.NewAskUserTool(func(ctx context.Context, prompt string, choices []string) (string, int, bool) {
 			answer := a.AskQuestion(ctx, agent.Question{Prompt: prompt, Choices: choices})
@@ -1296,7 +1646,9 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 
 	// P1: events/sinks — completion event emitter.
 	emit := events.NewEmitter(eventsinks.NewLogSink(log.Default()))
-	a.SetCompletionEmitter(emit, nil)
+	// The tracker lets completion events carry the session's dollar cost now
+	// that chat turns are recorded (turnCostLedger).
+	a.SetCompletionEmitter(emit, s.costTracker)
 
 	// P1: feature flags.
 	if s.featureMgr != nil {
@@ -1352,6 +1704,7 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	// user's preference is active immediately on agent creation — not
 	// just after they manually toggle in the current session.
 	a.SetThinkingLevel(string(s.cfg.Thinking.Level))
+	a.SetThinkingBudgetTokens(s.cfg.Thinking.BudgetTokens)
 
 	// Honor the same explicit opt-in and private config-root path as CLI.
 	if s.cfg.AutoMemory.Enabled {
@@ -1378,6 +1731,11 @@ func (s *Server) createAgent(ctx context.Context, sessionID string) (*agent.Agen
 	if s.cfg.Rewriter.Enabled {
 		rw := rewriter.NewConfiguredRewriter(prov, model, s.cfg.Rewriter)
 		a.SetRewriter(rw)
+	}
+
+	s.attachExclusives(a, sessionID, sess.Folder, hookRegistry)
+	if runtime != nil && runtime.ConfigureAgent != nil {
+		runtime.ConfigureAgent(a, prov)
 	}
 
 	return a, nil
@@ -1467,29 +1825,109 @@ func (s *Server) handleThinkingSetLevel(_ context.Context, params []byte) (inter
 	return map[string]string{"level": p.Level}, nil
 }
 
-// handleModeSet toggles between plan mode and build mode.
-// Plan mode: agent plans/analyzes only, no write execution.
-// Build mode: full execution enabled (default).
+// handleModeSet switches autonomy mode. Params: {"mode": "...", "session_id"?}.
+// mode is one of supervised, safe, yolo, auto, plan, build. safe/yolo/auto/plan
+// behave like the matching slash commands (plan is read-only); supervised
+// clears interactive policy; build leaves plan mode and restores the
+// configured security.autonomy_level. With session_id only that session
+// changes (now, or when its agent loads); without it every live session
+// changes and new sessions start in the mode. Returns the resulting
+// ModeState fields plus session_id.
 func (s *Server) handleModeSet(_ context.Context, params []byte) (interface{}, *RPCError) {
 	var p struct {
-		Mode string `json:"mode"` // "plan" or "build"
+		Mode      string `json:"mode"`
+		SessionID string `json:"session_id,omitempty"`
 	}
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
-	if p.Mode != "plan" && p.Mode != "build" {
-		return nil, &RPCError{Code: InvalidParams, Message: "mode must be 'plan' or 'build'"}
+	mode := strings.ToLower(strings.TrimSpace(p.Mode))
+	if !validInteractiveMode(mode) {
+		return nil, &RPCError{Code: InvalidParams, Message: fmt.Sprintf("mode must be one of %s", strings.Join(agent.InteractiveModes, ", "))}
 	}
 
 	s.mu.Lock()
-	s.currentMode = p.Mode
-	// Propagate to all active agents so gateways can check mode.
-	for _, a := range s.agents {
-		a.SetMode(p.Mode)
+	defer s.mu.Unlock()
+	configured := s.cfg.Security.AutonomyLevel
+	if configured == "readonly" && (mode == "yolo" || mode == "auto") {
+		return nil, &RPCError{Code: InvalidParams, Message: fmt.Sprintf("configured read-only mode (security.autonomy_level=readonly) prevents switching to %s", mode)}
 	}
-	s.mu.Unlock()
+	if p.SessionID != "" {
+		if s.sessionModes == nil {
+			s.sessionModes = make(map[string]string)
+		}
+		s.sessionModes[p.SessionID] = mode
+		if a, ok := s.agents[p.SessionID]; ok {
+			state, err := a.ApplyMode(mode)
+			if err != nil {
+				return nil, &RPCError{Code: InvalidParams, Message: err.Error()}
+			}
+			return modeResult(p.SessionID, state, true), nil
+		}
+		return modeResult(p.SessionID, agent.ModeStateFor(configured, mode), false), nil
+	}
 
-	return map[string]string{"mode": p.Mode}, nil
+	// Global: every live session and the default for sessions loaded later.
+	s.currentMode = mode
+	s.sessionModes = nil
+	for sid, a := range s.agents {
+		if _, err := a.ApplyMode(mode); err != nil {
+			log.Printf("api: mode.set %q for session %s: %v", mode, sid, err)
+		}
+	}
+	return modeResult("", agent.ModeStateFor(configured, mode), false), nil
+}
+
+// handleModeGet reports a session's autonomy mode. Params: {"session_id"?}.
+// For a loaded session the live agent answers; otherwise the result is the
+// mode the session will start in (pending mode.set, else configuration).
+func (s *Server) handleModeGet(_ context.Context, params []byte) (interface{}, *RPCError) {
+	var p struct {
+		SessionID string `json:"session_id,omitempty"`
+	}
+	if len(params) > 0 {
+		if err := unmarshalParams(params, &p); err != nil {
+			return nil, err
+		}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if p.SessionID != "" {
+		if a, ok := s.agents[p.SessionID]; ok {
+			return modeResult(p.SessionID, a.ModeState(), true), nil
+		}
+	}
+	return modeResult(p.SessionID, agent.ModeStateFor(s.cfg.Security.AutonomyLevel, s.pendingModeLocked(p.SessionID)), false), nil
+}
+
+// pendingModeLocked returns the mode.set choice that applies to sessionID.
+// Callers hold s.mu.
+func (s *Server) pendingModeLocked(sessionID string) string {
+	if mode, ok := s.sessionModes[sessionID]; ok && sessionID != "" {
+		return mode
+	}
+	return s.currentMode
+}
+
+func validInteractiveMode(mode string) bool {
+	for _, m := range agent.InteractiveModes {
+		if m == mode {
+			return true
+		}
+	}
+	return false
+}
+
+func modeResult(sessionID string, state agent.ModeState, live bool) map[string]interface{} {
+	return map[string]interface{}{
+		"session_id":          sessionID,
+		"mode":                state.Mode,
+		"level":               state.Level,
+		"planning":            state.Planning,
+		"configured_level":    state.ConfiguredLevel,
+		"configured_readonly": state.ConfiguredReadonly,
+		"live":                live,
+	}
 }
 
 // handleModelsSelect updates the agent's model for a given session.

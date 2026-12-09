@@ -3,6 +3,7 @@ package instructions
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -39,16 +40,12 @@ func TestSourceTrustAndBounds(t *testing.T) {
 	outside := filepath.Join(parent, "outside.md")
 	put(t, outside, "external-marker")
 	os.Remove(filepath.Join(root, "AGENTS.md"))
-	if err := os.Symlink(outside, filepath.Join(root, "AGENTS.md")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, outside, filepath.Join(root, "AGENTS.md"))
 	got := source.Render()
 	if strings.Contains(got, "external-marker") || !strings.Contains(got, "outside workspace") {
 		t.Fatal(got)
 	}
-	if err := os.Symlink(parent, filepath.Join(root, "escape")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkOrSkip(t, parent, filepath.Join(root, "escape"))
 	if err := source.SetDirectory("escape"); err == nil {
 		t.Fatal("accepted escaping directory symlink")
 	}
@@ -86,5 +83,17 @@ func TestSourceRejectsWholeInvalidFilesAndReportsBudget(t *testing.T) {
 	}
 	if !strings.Contains(source.Render(), "non-regular") {
 		t.Fatal("directory accepted as instruction file")
+	}
+}
+
+// symlinkOrSkip creates a symlink, skipping the test on Windows when the
+// process lacks the symlink privilege (Developer Mode off and not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+		}
+		t.Fatal(err)
 	}
 }

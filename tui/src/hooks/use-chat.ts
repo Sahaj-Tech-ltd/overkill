@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import type { BackendClient } from "../backend/client.ts";
 import type { Message, StreamEvent, FileChange } from "../backend/types.ts";
 import { log } from "../logger.ts";
+import { parseStashCommand, runStashCommand, stashSave } from "../lib/stash-command.ts";
 
 export interface UseChatResult {
   messages: Message[];
@@ -34,6 +35,10 @@ export interface UseChatResult {
   scrollOffset: number;
   /** Set scroll offset for virtual scrolling */
   setScrollOffset: (offset: number) => void;
+  /** Text to put back in the input box (from /stash pop); nonce changes each time. */
+  draftInjection?: { text: string; nonce: number };
+  /** Stash the input box's draft (Ctrl+S). Resolves true when saved. */
+  stashDraft: (text: string) => Promise<boolean>;
 }
 
 let _nextSessionId = 0;
@@ -136,8 +141,37 @@ function estimateDelta(
   return { added, removed };
 }
 
+const ADVISORY_TITLES: Record<string, string> = {
+  red_team_recommended: "Red-team review recommended",
+  reflexion: "Reflection",
+  speculation_ready: "Suggested next step",
+  self_evaluation: "Self-evaluation",
+};
+
+// speculation.next waits at most this long server-side (the server also caps
+// it at the speculation engine's own limit); the RPC times out a bit later.
+const SPECULATION_WAIT_MS = 25_000;
+
+interface SpeculationNext {
+  available?: boolean;
+  state?: string;
+  summary?: string;
+}
+
+/** One-line system note for an advisory stream event, or null to skip it. */
+export function advisoryNote(type: string, content?: string): string | null {
+  const detail = (content ?? "").trim();
+  const title = ADVISORY_TITLES[type];
+  if (type === "advisory") return detail ? `⚑ ${detail}` : null;
+  // Iteration progress already shows in the status line.
+  if (type === "self_evaluation" && !detail) return null;
+  if (!title) return null;
+  return detail ? `⚑ ${title}: ${detail}` : `⚑ ${title}`;
+}
+
 export function useChat(backend: BackendClient): UseChatResult {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [draftInjection, setDraftInjection] = useState<{ text: string; nonce: number } | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [model, setModel] = useState<string | undefined>();
@@ -239,6 +273,28 @@ export function useChat(backend: BackendClient): UseChatResult {
           };
           setMessages((prev) => [...prev, errMsg]);
         }
+        return;
+      }
+
+      // /stash, /stash list, /stash pop [n]: the draft stash (stash.* RPCs);
+      // never sent to the agent.
+      const stashCommand = parseStashCommand(text);
+      if (stashCommand) {
+        let content: string;
+        try {
+          const outcome = await runStashCommand(backend, stashCommand);
+          content = outcome.message;
+          if (outcome.restore !== undefined) {
+            setDraftInjection({ text: outcome.restore, nonce: Date.now() });
+          }
+        } catch (err: unknown) {
+          content = `⚠️ Stash failed: ${(err as Error).message}`;
+        }
+        setMessages((prev) => [
+          ...prev,
+          { id: newMsgId(), role: "user", content: text, startTime: Date.now() },
+          { id: newMsgId(), role: "system", content, startTime: Date.now() },
+        ]);
         return;
       }
 
@@ -367,6 +423,28 @@ export function useChat(backend: BackendClient): UseChatResult {
               }
               break;
 
+            case "advisory":
+            case "red_team_recommended":
+            case "reflexion":
+            case "speculation_ready":
+            case "self_evaluation": {
+              // Show agent advisories as a system note above the reply in
+              // progress (the reply stays the last message).
+              const note = advisoryNote(event.type, event.content);
+              if (note) {
+                setMessages((prev) => {
+                  if (prev.length === 0) return prev;
+                  const last = prev[prev.length - 1]!;
+                  return [
+                    ...prev.slice(0, -1),
+                    { id: newMsgId(), role: "system", content: note },
+                    last,
+                  ];
+                });
+              }
+              break;
+            }
+
             case "reasoning":
               if (event.content) {
                 // Track reasoning start time
@@ -472,6 +550,30 @@ export function useChat(backend: BackendClient): UseChatResult {
                 }
                 return updated;
               });
+              // Idle-time speculation (feature flag "speculation") predicts
+              // the next request after the turn ends, so it is fetched with
+              // speculation.next rather than arriving on this stream.
+              if (!event.blocked) {
+                const turnSession = sessionIdRef.current;
+                backend
+                  .call<SpeculationNext>(
+                    "speculation.next",
+                    { session_id: turnSession, wait_ms: SPECULATION_WAIT_MS },
+                    { timeoutMs: SPECULATION_WAIT_MS + 5_000 },
+                  )
+                  .then((r) => {
+                    if (r?.state !== "ready" || !r.summary) return;
+                    if (sessionIdRef.current !== turnSession || isLoadingRef.current) return;
+                    const note = advisoryNote("speculation_ready", r.summary);
+                    if (note) {
+                      setMessages((prev) => [
+                        ...prev,
+                        { id: newMsgId(), role: "system", content: note },
+                      ]);
+                    }
+                  })
+                  .catch(() => {});
+              }
               break;
             }
 
@@ -609,7 +711,26 @@ export function useChat(backend: BackendClient): UseChatResult {
     });
   }, [backend, sendMessage]);
 
+  const stashDraft = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (!text.trim()) return false;
+      let content: string;
+      let saved = false;
+      try {
+        content = (await stashSave(backend, text)).message;
+        saved = true;
+      } catch (err: unknown) {
+        content = `⚠️ Stash failed: ${(err as Error).message}`;
+      }
+      setMessages((prev) => [...prev, { id: newMsgId(), role: "system", content, startTime: Date.now() }]);
+      return saved;
+    },
+    [backend],
+  );
+
   return {
+    draftInjection,
+    stashDraft,
     messages,
     sendMessage,
     cancelMessage,

@@ -16,10 +16,19 @@ func (w Warning) String() string {
 
 func (c *Config) Validate() []error {
 	var errs []error
+	if b := c.Thinking.BudgetTokens; b < 0 || (b > 0 && b < MinThinkingBudgetTokens) {
+		errs = append(errs, fmt.Errorf("thinking.budget_tokens must be 0 (use the thinking level's budget) or at least %d, got %d", MinThinkingBudgetTokens, b))
+	}
 	if err := c.MCP.ValidateLimits(); err != nil {
 		errs = append(errs, err)
 	}
 	if err := c.Security.ValidateSupported(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.DeployHours.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.LoopDetection.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -37,6 +46,13 @@ func (c *Config) Validate() []error {
 	}
 	if !validAutonomy[c.Security.AutonomyLevel] {
 		errs = append(errs, fmt.Errorf("config: security.autonomy_level must be one of [readonly, supervised, full, safe, yolo, auto], got %q", c.Security.AutonomyLevel))
+	}
+
+	if mc := c.TestQuality.MinCoverage; mc < 0 || mc > 1 || mc != mc {
+		errs = append(errs, fmt.Errorf("config: test_quality.min_coverage must be between 0 and 1, got %v", mc))
+	}
+	if c.Session.MaxSessions < 0 {
+		errs = append(errs, fmt.Errorf("config: session.max_sessions must be 0 (keep all) or more, got %d", c.Session.MaxSessions))
 	}
 
 	validPersonality := map[string]bool{
@@ -127,6 +143,48 @@ func (c *Config) Validate() []error {
 	if c.Gateways.UpdateEveryMs < 1 {
 		errs = append(errs, fmt.Errorf("config: gateways.update_every_ms must be >= 1, got %d", c.Gateways.UpdateEveryMs))
 	}
+	if c.Gateways.Email.Enabled {
+		if err := c.Gateways.Email.Check(); err != nil {
+			errs = append(errs, fmt.Errorf("config: %w", err))
+		}
+	}
+	for _, gw := range []struct {
+		enabled bool
+		check   func() error
+	}{
+		{c.Gateways.Teams.Enabled, c.Gateways.Teams.Check},
+		{c.Gateways.GoogleChat.Enabled, c.Gateways.GoogleChat.Check},
+		{c.Gateways.Line.Enabled, c.Gateways.Line.Check},
+		{c.Gateways.Feishu.Enabled, c.Gateways.Feishu.Check},
+		{c.Gateways.DingTalk.Enabled, c.Gateways.DingTalk.Check},
+	} {
+		if gw.enabled {
+			if err := gw.check(); err != nil {
+				errs = append(errs, fmt.Errorf("config: %w", err))
+			}
+		}
+	}
+	for _, g := range []struct {
+		on    bool
+		check func() error
+	}{
+		{c.Gateways.IRC.Enabled, c.Gateways.IRC.Check},
+		{c.Gateways.IMessage.Enabled, c.Gateways.IMessage.Check},
+		{c.Gateways.WeCom.Enabled, c.Gateways.WeCom.Check},
+		{c.Gateways.QQ.Enabled, c.Gateways.QQ.Check},
+		{c.Gateways.Twilio.Enabled, c.Gateways.Twilio.Check},
+	} {
+		if g.on {
+			if err := g.check(); err != nil {
+				errs = append(errs, fmt.Errorf("config: %w", err))
+			}
+		}
+	}
+	if len(c.Gateways.WebhookGatewaysEnabled()) > 0 {
+		if err := c.Gateways.CheckWebhookListen(); err != nil {
+			errs = append(errs, fmt.Errorf("config: %w", err))
+		}
+	}
 
 	if _, err := c.Compaction.ResolveStrategy(true); err != nil {
 		errs = append(errs, err)
@@ -157,10 +215,10 @@ func (c *Config) Warnings() []Warning {
 
 	// Sandbox warnings for high-autonomy modes (these are safety-relevant, keep them)
 	if c.Security.AutonomyLevel == "auto" && !c.Security.SandboxEnabled {
-		warns = append(warns, Warning("auto autonomy executes without human confirmation; execution sandbox unavailable — tools run on the host"))
+		warns = append(warns, Warning("auto autonomy executes without human confirmation; execution sandbox off (security.sandbox_enabled) — tools run on the host"))
 	}
 	if (c.Security.AutonomyLevel == "full" || c.Security.AutonomyLevel == "yolo") && !c.Security.SandboxEnabled {
-		warns = append(warns, Warning(fmt.Sprintf("%s autonomy: execution sandbox unavailable — tools run on the host", c.Security.AutonomyLevel)))
+		warns = append(warns, Warning(fmt.Sprintf("%s autonomy: execution sandbox off (security.sandbox_enabled) — tools run on the host", c.Security.AutonomyLevel)))
 	}
 
 	return warns

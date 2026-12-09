@@ -1,0 +1,130 @@
+{
+  "name": "overkill-ide",
+  "displayName": "Overkill",
+  "description": "Connects VS Code (and forks such as Cursor or Windsurf) to the Overkill desktop: shares your selection and diagnostics, opens files and shows proposed changes as diffs. Adds line blame and file/line history from your local git.",
+  "version": "0.1.0",
+  "publisher": "overkill",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "overkill.sendSelection",
+        "title": "Send selection to session",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.askAboutFile",
+        "title": "Ask about this file",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.connect",
+        "title": "Connect",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.toggleLineBlame",
+        "title": "Toggle line blame",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.fileHistory",
+        "title": "File history",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.lineHistory",
+        "title": "Line history",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.showCommit",
+        "title": "Show commit",
+        "category": "Overkill"
+      },
+      {
+        "command": "overkill.copyCommitHash",
+        "title": "Copy commit hash",
+        "category": "Overkill"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "overkill.sendSelection",
+          "when": "editorHasSelection",
+          "group": "overkill@1"
+        },
+        {
+          "command": "overkill.askAboutFile",
+          "group": "overkill@2"
+        },
+        {
+          "command": "overkill.fileHistory",
+          "when": "resourceScheme == file",
+          "group": "overkill-git@1"
+        },
+        {
+          "command": "overkill.lineHistory",
+          "when": "resourceScheme == file",
+          "group": "overkill-git@2"
+        },
+        {
+          "command": "overkill.showCommit",
+          "when": "resourceScheme == file",
+          "group": "overkill-git@3"
+        },
+        {
+          "command": "overkill.toggleLineBlame",
+          "when": "resourceScheme == file",
+          "group": "overkill-git@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "overkill.askAboutFile",
+          "when": "!explorerResourceIsFolder",
+          "group": "overkill@1"
+        },
+        {
+          "command": "overkill.fileHistory",
+          "when": "!explorerResourceIsFolder && resourceScheme == file",
+          "group": "overkill@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Overkill",
+      "properties": {
+        "overkill.lockDir": {
+          "type": "string",
+          "default": "",
+          "description": "Folder with the Overkill desktop's lock files. Empty means ~/.overkill/ide."
+        },
+        "overkill.lineBlame.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show who last changed the current line, when, and why, at the end of the line and in the status bar. Toggle with \"Overkill: Toggle line blame\"."
+        }
+      }
+    }
+  }
+}

@@ -15,7 +15,17 @@ type PromptCompressor struct {
 	model          string
 	enabled        bool
 	minSavingRatio float64
+	minTokens      int
+	maxTokens      int
 }
+
+// Defaults for PromptCompressor; config keys compaction.prompt_compress_*
+// override them (internal/config).
+const (
+	defaultCompressMinSavingRatio = 0.3
+	defaultCompressMinTokens      = 500
+	defaultCompressMaxTokens      = 4096
+)
 
 type CompressionResult struct {
 	OriginalTokens   int
@@ -31,7 +41,9 @@ func NewPromptCompressor(provider providers.Provider, model string) *PromptCompr
 		provider:       provider,
 		model:          model,
 		enabled:        true,
-		minSavingRatio: 0.3,
+		minSavingRatio: defaultCompressMinSavingRatio,
+		minTokens:      defaultCompressMinTokens,
+		maxTokens:      defaultCompressMaxTokens,
 	}
 }
 
@@ -57,7 +69,7 @@ func (pc *PromptCompressor) Compress(ctx context.Context, prompt string) (string
 	originalTokens := len(prompt) / 4
 	result.OriginalTokens = originalTokens
 
-	if originalTokens < 500 {
+	if originalTokens < pc.minTokens {
 		result.Skipped = true
 		result.SkippedReason = "too short to compress"
 		return prompt, result, nil
@@ -72,7 +84,7 @@ func (pc *PromptCompressor) Compress(ctx context.Context, prompt string) (string
 			{Role: "system", Content: compressSystemPrompt},
 			{Role: "user", Content: prompt},
 		},
-		MaxTokens: 4096,
+		MaxTokens: pc.maxTokens,
 	})
 	if usageErr := modelusage.RecordSample(ctx, pc.model, resp.Usage, resp.UsageReported); usageErr != nil {
 		return prompt, result, usageErr
@@ -108,6 +120,24 @@ func (pc *PromptCompressor) SetMinSavingRatio(ratio float64) {
 	pc.minSavingRatio = ratio
 }
 
+// SetMinTokens skips prompts shorter than n estimated tokens (n <= 0 keeps
+// the default).
+func (pc *PromptCompressor) SetMinTokens(n int) {
+	if n > 0 {
+		pc.minTokens = n
+	}
+}
+
+// SetMaxTokens caps the compressor's output (n <= 0 keeps the default).
+func (pc *PromptCompressor) SetMaxTokens(n int) {
+	if n > 0 {
+		pc.maxTokens = n
+	}
+}
+
+// Model reports the compressor model.
+func (pc *PromptCompressor) Model() string { return pc.model }
+
 func (pc *PromptCompressor) IsEnabled() bool {
 	return pc.enabled
 }
@@ -122,6 +152,9 @@ type AgentPromptCompressor struct {
 func NewAgentPromptCompressor(provider providers.Provider, model string) *AgentPromptCompressor {
 	return &AgentPromptCompressor{inner: NewPromptCompressor(provider, model)}
 }
+
+// Inner exposes the wrapped compressor for configuration.
+func (a *AgentPromptCompressor) Inner() *PromptCompressor { return a.inner }
 
 func (a *AgentPromptCompressor) Compress(ctx context.Context, prompt string) (string, int, error) {
 	out, res, err := a.inner.Compress(ctx, prompt)

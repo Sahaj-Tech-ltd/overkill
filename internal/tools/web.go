@@ -125,6 +125,16 @@ func (w *WebTool) Name() string {
 	return "web"
 }
 
+var webToolSchema = json.RawMessage(`{"type":"object","properties":{"url":{"type":"string","description":"http or https URL to fetch; private/internal hosts are blocked."},"format":{"type":"string","description":"Reserved; currently ignored (the raw response body is returned)."},"max_size":{"type":"integer","description":"Maximum response bytes to return (default 5 MiB); longer bodies are truncated."}},"required":["url"]}`)
+
+// Description implements the optional tool metadata interface.
+func (w *WebTool) Description() string {
+	return "Fetch a public http(s) URL with a GET request and return the raw body, status code and content type (truncated at max_size). Use for reading docs, APIs or raw files on the internet; use the browser tools for pages that need JavaScript."
+}
+
+// Schema implements the optional tool metadata interface.
+func (w *WebTool) Schema() json.RawMessage { return webToolSchema }
+
 func (w *WebTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in WebInput
 	if err := json.Unmarshal(input, &in); err != nil {

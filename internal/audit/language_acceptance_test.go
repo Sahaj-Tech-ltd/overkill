@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -102,8 +103,15 @@ func TestAuditUnavailableChecksDoNotPass(t *testing.T) {
 func TestAuditClaimsCannotReadOutsideWorkspace(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	auditFile(t, outside, "secret.ts", "secret")
-	require.NoError(t, os.Symlink(outside, filepath.Join(root, "alias")))
-	for _, path := range []string{"../secret.ts", filepath.Join(outside, "secret.ts"), "alias/secret.ts"} {
+	paths := []string{"../secret.ts", filepath.Join(outside, "secret.ts")}
+	if err := os.Symlink(outside, filepath.Join(root, "alias")); err == nil {
+		paths = append(paths, "alias/secret.ts")
+	} else if runtime.GOOS == "windows" {
+		t.Logf("symlink case not exercised: creating symlinks on Windows needs Developer Mode or admin rights: %v", err)
+	} else {
+		require.NoError(t, err)
+	}
+	for _, path := range paths {
 		report := &Report{Passed: true}
 		(&Auditor{WorkDir: root}).checkFileClaim(context.Background(), Claim{Description: "changed file"}, path, nil, report)
 		require.False(t, report.Passed, path)

@@ -44,6 +44,13 @@ func NewTaskOpenTool(store TasksStore, p SessionIDProvider) *TaskOpenTool {
 }
 func (t *TaskOpenTool) Name() string { return "task_open" }
 
+var taskOpenToolSchema = json.RawMessage(`{"type":"object","properties":{"intent":{"type":"string","description":"What the task is meant to accomplish."}},"required":["intent"]}`)
+
+func (t *TaskOpenTool) Description() string {
+	return "Open a new task in the cross-session task graph, recording its intent. Use when starting a distinct piece of work that should be tracked until shipped or abandoned."
+}
+func (t *TaskOpenTool) Schema() json.RawMessage { return taskOpenToolSchema }
+
 type taskOpenInput struct {
 	Intent string `json:"intent"`
 }
@@ -78,6 +85,13 @@ func NewTaskCloseTool(store TasksStore) *TaskCloseTool {
 	return &TaskCloseTool{store: store}
 }
 func (t *TaskCloseTool) Name() string { return "task_close" }
+
+var taskCloseToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Task ID to close."},"abandoned":{"type":"boolean","description":"true to mark the task abandoned; false (default) marks it shipped."}},"required":["id"]}`)
+
+func (t *TaskCloseTool) Description() string {
+	return "Close a task as shipped (default) or abandoned. Use once the task's work is done or deliberately dropped."
+}
+func (t *TaskCloseTool) Schema() json.RawMessage { return taskCloseToolSchema }
 
 type taskCloseInput struct {
 	ID        string `json:"id"`
@@ -115,6 +129,13 @@ func NewTaskLinkCommitTool(store TasksStore) *TaskLinkCommitTool {
 }
 func (t *TaskLinkCommitTool) Name() string { return "task_link_commit" }
 
+var taskLinkCommitToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Task ID."},"sha":{"type":"string","description":"Git commit SHA to link to the task."}},"required":["id","sha"]}`)
+
+func (t *TaskLinkCommitTool) Description() string {
+	return "Link a git commit SHA to a task so the task graph records which commits implemented it. Use after committing work for a tracked task."
+}
+func (t *TaskLinkCommitTool) Schema() json.RawMessage { return taskLinkCommitToolSchema }
+
 type taskLinkCommitInput struct {
 	ID  string `json:"id"`
 	SHA string `json:"sha"`
@@ -145,6 +166,13 @@ type TaskNoteTool struct{ store TasksStore }
 func NewTaskNoteTool(store TasksStore) *TaskNoteTool { return &TaskNoteTool{store: store} }
 func (t *TaskNoteTool) Name() string                 { return "task_note" }
 
+var taskNoteToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Task ID."},"note":{"type":"string","description":"Note text to append."}},"required":["id","note"]}`)
+
+func (t *TaskNoteTool) Description() string {
+	return "Append a progress note to a task. Use to record decisions, blockers or partial progress for later sessions."
+}
+func (t *TaskNoteTool) Schema() json.RawMessage { return taskNoteToolSchema }
+
 type taskNoteInput struct {
 	ID   string `json:"id"`
 	Note string `json:"note"`
@@ -174,6 +202,13 @@ type TaskListTool struct{ store TasksStore }
 
 func NewTaskListTool(store TasksStore) *TaskListTool { return &TaskListTool{store: store} }
 func (t *TaskListTool) Name() string                 { return "task_list" }
+
+var taskListToolSchema = json.RawMessage(`{"type":"object","properties":{"open_only":{"type":"boolean","description":"Only return non-terminal (open) tasks. Default false."},"limit":{"type":"integer","description":"Maximum tasks to return. Default 20."}}}`)
+
+func (t *TaskListTool) Description() string {
+	return "List tasks in the cross-session task graph, optionally only open ones. Use to find outstanding work from earlier sessions."
+}
+func (t *TaskListTool) Schema() json.RawMessage { return taskListToolSchema }
 
 type taskListInput struct {
 	// OpenOnly filters to non-terminal tasks. Default false (all).

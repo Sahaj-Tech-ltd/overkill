@@ -154,6 +154,13 @@ func NewBrowserOpenTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browser
 	return &BrowserOpenTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserOpenTool) Name() string { return "browser_open" }
+func (t *BrowserOpenTool) Description() string {
+	return "Open a URL (http/https/about) in the shared headless browser, launching it if needed. Returns the page title and final URL; use before browser_text/browser_click and friends."
+}
+func (t *BrowserOpenTool) Schema() json.RawMessage { return browserURLSchema }
+
+var browserURLSchema = json.RawMessage(`{"type":"object","properties":{"url":{"type":"string","description":"Absolute http(s) URL to load. Private/internal hosts are blocked."}},"required":["url"]}`)
+
 func (t *BrowserOpenTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		URL string `json:"url"`
@@ -186,6 +193,10 @@ func NewBrowserNavigateTool(mgr *browser.Manager, policy BrowserHostPolicy) *Bro
 	return &BrowserNavigateTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserNavigateTool) Name() string { return "browser_navigate" }
+func (t *BrowserNavigateTool) Description() string {
+	return "Navigate the current browser page to a new URL (http/https/about). Returns the page title and final URL after navigation."
+}
+func (t *BrowserNavigateTool) Schema() json.RawMessage { return browserURLSchema }
 func (t *BrowserNavigateTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		URL string `json:"url"`
@@ -218,6 +229,13 @@ func NewBrowserScreenshotTool(mgr *browser.Manager, policy BrowserHostPolicy) *B
 	return &BrowserScreenshotTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserScreenshotTool) Name() string { return "browser_screenshot" }
+func (t *BrowserScreenshotTool) Description() string {
+	return "Capture a PNG screenshot of the current browser page (or one element when selector is given), returned base64-encoded and capped at 5MB. Use to visually inspect a page."
+}
+func (t *BrowserScreenshotTool) Schema() json.RawMessage { return browserScreenshotSchema }
+
+var browserScreenshotSchema = json.RawMessage(`{"type":"object","properties":{"width":{"type":"integer","description":"Viewport width in pixels (page screenshot only)."},"height":{"type":"integer","description":"Viewport height in pixels (page screenshot only)."},"selector":{"type":"string","description":"CSS selector; when set, only that element is captured."}}}`)
+
 func (t *BrowserScreenshotTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Width    int    `json:"width"`
@@ -260,6 +278,13 @@ func NewBrowserTextTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browser
 	return &BrowserTextTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserTextTool) Name() string { return "browser_text" }
+func (t *BrowserTextTool) Description() string {
+	return "Extract visible text from the current browser page, optionally limited to a CSS selector. Results are scanned for prompt-injection and flagged if suspicious."
+}
+func (t *BrowserTextTool) Schema() json.RawMessage { return browserTextSchema }
+
+var browserTextSchema = json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector to extract text from; empty means the whole page."}}}`)
+
 func (t *BrowserTextTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Selector string `json:"selector"`
@@ -285,6 +310,13 @@ func NewBrowserMarkdownTool(mgr *browser.Manager, policy BrowserHostPolicy) *Bro
 	return &BrowserMarkdownTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserMarkdownTool) Name() string { return "browser_markdown" }
+func (t *BrowserMarkdownTool) Description() string {
+	return "Render the current browser page as markdown. Use to read page content in a compact, structured form; output is flagged if it contains prompt-injection patterns."
+}
+func (t *BrowserMarkdownTool) Schema() json.RawMessage { return emptyObjectSchemaGroupB }
+
+var emptyObjectSchemaGroupB = json.RawMessage(`{"type":"object","properties":{}}`)
+
 func (t *BrowserMarkdownTool) Execute(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	b, err := t.ensureOpen(ctx)
 	if err != nil {
@@ -304,6 +336,13 @@ func NewBrowserClickTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browse
 	return &BrowserClickTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserClickTool) Name() string { return "browser_click" }
+func (t *BrowserClickTool) Description() string {
+	return "Click the element matching a CSS selector on the current browser page. Returns new_url if the click caused navigation."
+}
+func (t *BrowserClickTool) Schema() json.RawMessage { return browserSelectorSchema }
+
+var browserSelectorSchema = json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the target element."}},"required":["selector"]}`)
+
 func (t *BrowserClickTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Selector string `json:"selector"`
@@ -337,6 +376,13 @@ func NewBrowserFillTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browser
 	return &BrowserFillTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserFillTool) Name() string { return "browser_fill" }
+func (t *BrowserFillTool) Description() string {
+	return "Type a value into the input/textarea matching a CSS selector on the current browser page. Use for filling form fields."
+}
+func (t *BrowserFillTool) Schema() json.RawMessage { return browserSelectorValueSchema }
+
+var browserSelectorValueSchema = json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the target element."},"value":{"type":"string","description":"Value to enter/select."}},"required":["selector"]}`)
+
 func (t *BrowserFillTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Selector string `json:"selector"`
@@ -365,6 +411,10 @@ func NewBrowserSelectTool(mgr *browser.Manager, policy BrowserHostPolicy) *Brows
 	return &BrowserSelectTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserSelectTool) Name() string { return "browser_select" }
+func (t *BrowserSelectTool) Description() string {
+	return "Choose an option value in the <select> element matching a CSS selector on the current browser page."
+}
+func (t *BrowserSelectTool) Schema() json.RawMessage { return browserSelectorValueSchema }
 func (t *BrowserSelectTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Selector string `json:"selector"`
@@ -393,6 +443,13 @@ func NewBrowserEvalTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browser
 	return &BrowserEvalTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserEvalTool) Name() string { return "browser_eval" }
+func (t *BrowserEvalTool) Description() string {
+	return "Evaluate a JavaScript expression in the current browser page and return its result. High-risk; network, cookie, storage, redirect and dynamic-import patterns are blocked."
+}
+func (t *BrowserEvalTool) Schema() json.RawMessage { return browserEvalSchema }
+
+var browserEvalSchema = json.RawMessage(`{"type":"object","properties":{"js":{"type":"string","description":"JavaScript to evaluate in the page."}},"required":["js"]}`)
+
 func (t *BrowserEvalTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		JS string `json:"js"`
@@ -424,6 +481,13 @@ func NewBrowserWaitTool(mgr *browser.Manager, policy BrowserHostPolicy) *Browser
 	return &BrowserWaitTool{browserToolBase{mgr: mgr, policy: policy}}
 }
 func (t *BrowserWaitTool) Name() string { return "browser_wait" }
+func (t *BrowserWaitTool) Description() string {
+	return "Wait until an element matching a CSS selector appears on the current browser page (default timeout 30s). Use after navigation or clicks that load content asynchronously."
+}
+func (t *BrowserWaitTool) Schema() json.RawMessage { return browserWaitSchema }
+
+var browserWaitSchema = json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector to wait for."},"timeout_ms":{"type":"integer","description":"Timeout in milliseconds (default 30000)."}},"required":["selector"]}`)
+
 func (t *BrowserWaitTool) Execute(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
 	var args struct {
 		Selector  string `json:"selector"`

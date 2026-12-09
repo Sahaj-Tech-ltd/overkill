@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,7 @@ func TestAuditPaths_FlagsGoTestWithoutCode(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatalf("want 1 finding, got %+v", findings)
 	}
-	if findings[0].ExpectedCode != "internal/auth/auth.go" {
+	if findings[0].ExpectedCode != filepath.FromSlash("internal/auth/auth.go") {
 		t.Errorf("expected path: %q", findings[0].ExpectedCode)
 	}
 }
@@ -42,7 +43,7 @@ func TestAuditPaths_FlagsTSSpecWithoutCode(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatalf("want 1 finding, got %+v", findings)
 	}
-	if findings[0].ExpectedCode != "src/api/login.ts" {
+	if findings[0].ExpectedCode != filepath.FromSlash("src/api/login.ts") {
 		t.Errorf("ts spec → ts: %q", findings[0].ExpectedCode)
 	}
 }
@@ -52,7 +53,7 @@ func TestAuditPaths_FlagsTSTestWithoutCode(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatalf("want 1 finding, got %+v", findings)
 	}
-	if findings[0].ExpectedCode != "src/components/button.tsx" {
+	if findings[0].ExpectedCode != filepath.FromSlash("src/components/button.tsx") {
 		t.Errorf("tsx test → tsx: %q", findings[0].ExpectedCode)
 	}
 }
@@ -62,7 +63,7 @@ func TestAuditPaths_FlagsPythonTestPrefix(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatalf("want 1 finding, got %+v", findings)
 	}
-	if findings[0].ExpectedCode != "app/billing.py" {
+	if findings[0].ExpectedCode != filepath.FromSlash("app/billing.py") {
 		t.Errorf("test_X.py → X.py: %q", findings[0].ExpectedCode)
 	}
 }
@@ -72,7 +73,7 @@ func TestAuditPaths_FlagsPythonTestSuffix(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatal("want 1 finding")
 	}
-	if findings[0].ExpectedCode != "app/billing.py" {
+	if findings[0].ExpectedCode != filepath.FromSlash("app/billing.py") {
 		t.Errorf("X_test.py → X.py: %q", findings[0].ExpectedCode)
 	}
 }
@@ -82,7 +83,7 @@ func TestAuditPaths_FlagsRustTest(t *testing.T) {
 	if len(findings) != 1 {
 		t.Fatal("want 1 finding")
 	}
-	if findings[0].ExpectedCode != "src/parser.rs" {
+	if findings[0].ExpectedCode != filepath.FromSlash("src/parser.rs") {
 		t.Errorf("expected: %q", findings[0].ExpectedCode)
 	}
 }

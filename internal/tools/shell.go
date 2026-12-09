@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/processrunner"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/bash"
 )
 
 var (
@@ -60,6 +62,31 @@ type ShellTool struct {
 	// covers non-agent callers (direct invocation, future plugin API,
 	// tests) and double-scanning is cheap.
 	scanner *security.CommandScanner
+	// sandbox, when set, runs every command in a Docker container with the
+	// workspace mounted (security.sandbox_enabled) instead of on the host.
+	sandbox *sandbox.Docker
+	// bashValidate is the shell validator chain (internal/tools/bash),
+	// installed by WithShellBashValidation. Nil skips it.
+	bashValidate func(string) bash.Result
+}
+
+// WithSandbox runs the tool's commands inside the Docker sandbox. nil keeps
+// host execution.
+func WithSandbox(sb *sandbox.Docker) func(*ShellTool) {
+	return func(s *ShellTool) { s.sandbox = sb }
+}
+
+// WithShellBashValidation runs the bash validator chain before every
+// command: a Deny result refuses the command. Ask results are left to the
+// agent's approval flow (the safety profile decides whether they prompt).
+func WithShellBashValidation(enabled bool) func(*ShellTool) {
+	return func(s *ShellTool) {
+		if enabled {
+			s.bashValidate = bash.Validate
+		} else {
+			s.bashValidate = nil
+		}
+	}
 }
 
 // WithoutCommandScan disables the in-tool security scan. Used by tests
@@ -110,6 +137,16 @@ func NewShellTool(opts ...func(*ShellTool)) *ShellTool {
 func (s *ShellTool) Name() string {
 	return "shell"
 }
+
+var shellToolSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"Shell command to run via sh -c."},"timeout_seconds":{"type":"integer","description":"Optional timeout in seconds (default estimated from the command, capped at 900)."},"working_dir":{"type":"string","description":"Optional working directory, relative to or inside the workspace."},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"Optional extra environment variables (PATH, LD_*, DYLD_* and shell startup variables are ignored)."}},"required":["command"]}`)
+
+// Description implements the optional tool metadata interface.
+func (s *ShellTool) Description() string {
+	return "Run a one-shot shell command (sh -c) in the workspace and return stdout/stderr combined, exit code, final cwd and timing. Use for builds, tests, and CLI commands that finish on their own; use pty_shell for interactive sessions."
+}
+
+// Schema implements the optional tool metadata interface.
+func (s *ShellTool) Schema() json.RawMessage { return shellToolSchema }
 
 func appendMarker(cmd string) string {
 	return appendMarkerWithID(cmd, overkillDoneMarker)
@@ -218,6 +255,13 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	if _, err := security.ShellSyntaxFindings(in.Command); err != nil {
 		return nil, fmt.Errorf("shell: %w", err)
 	}
+	if s.bashValidate != nil {
+		// Dangerous commands (rm -rf, curl | sh) are left to the approval
+		// flow, which already asked before this call (see bash.Refuses).
+		if r := s.bashValidate(in.Command); r.Refuses() {
+			return nil, fmt.Errorf("shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
+		}
+	}
 	if s.scanner != nil {
 		res, err := s.scanner.Scan(in.Command)
 		if err != nil {
@@ -225,7 +269,7 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 			// treat as a block rather than silently allowing.
 			return nil, fmt.Errorf("shell: scanner error: %w", err)
 		}
-		if res != nil && res.Blocked {
+		if res != nil && res.Blocked && !(res.Overridable && security.PatternsApproved(ctx, res.Grants)) {
 			reason := "blocked by command scanner"
 			if len(res.Findings) > 0 {
 				reason = res.Findings[0].Description
@@ -254,26 +298,42 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	marker := overkillDoneMarker + "_" + hex.EncodeToString(nonce[:])
 	command := appendMarkerWithID(in.Command, marker)
 
-	cmd := exec.Command("sh", "-c", command)
-
 	workingDir, err := resolveShellWorkingDir(s.defaultWorkingDir, in.WorkingDir)
 	if err != nil {
 		return nil, err
 	}
-	cmd.Dir = workingDir
-	// Inherited shell startup hooks are just as executable as supplied hooks.
-	// Preserve the application's search path, while rejecting caller overrides.
-	for _, entry := range cmd.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if !shellStartupEnv(key) {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
+	extraEnv := map[string]string{}
 	for k, v := range in.Env {
 		if strings.ContainsAny(k, "=\x00") || k == "" || strings.ContainsRune(v, 0) {
 			return nil, fmt.Errorf("shell: invalid environment entry")
 		}
 		if !dangerousEnv[strings.ToUpper(k)] && !shellStartupEnv(k) && !strings.HasPrefix(strings.ToUpper(k), "LD_") && !strings.HasPrefix(strings.ToUpper(k), "DYLD_") {
+			extraEnv[k] = v
+		}
+	}
+
+	var cmd *exec.Cmd
+	containerName := ""
+	if s.sandbox != nil {
+		// Sandboxed: docker run with the workspace mounted. Only the
+		// variables the call names reach the container; the host
+		// environment stays outside.
+		cmd, containerName, err = s.sandbox.Command(context.Background(), sandbox.Spec{Script: command, Dir: workingDir, Env: extraEnv})
+		if err != nil {
+			return nil, fmt.Errorf("shell: %w", err)
+		}
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+		cmd.Dir = workingDir
+		// Inherited shell startup hooks are just as executable as supplied hooks.
+		// Preserve the application's search path, while rejecting caller overrides.
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			if !shellStartupEnv(key) {
+				cmd.Env = append(cmd.Env, entry)
+			}
+		}
+		for k, v := range extraEnv {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 	}
@@ -285,6 +345,10 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	startedAt := time.Now()
 	err = processrunner.Run(cmdCtx, cmd)
 	elapsed := time.Since(startedAt)
+	if s.sandbox != nil && err != nil && cmdCtx.Err() != nil {
+		// Killing the docker client does not stop the container.
+		s.sandbox.Remove(containerName)
+	}
 
 	text, total, truncated := combined.Snapshot()
 	raw := ansiRe.ReplaceAllString(text, "")
@@ -307,6 +371,9 @@ func (s *ShellTool) Execute(ctx context.Context, input json.RawMessage) (json.Ra
 	// missing (legacy commands, marker stripped by user output).
 	if info.Found {
 		output.ExitCode = info.Exit
+	}
+	if s.sandbox != nil && output.Cwd != "" {
+		output.Cwd = s.sandbox.HostPath(output.Cwd)
 	}
 
 	if err != nil {
@@ -412,7 +479,11 @@ func resolveShellWorkingDir(base, requested string) (string, error) {
 	// Reject lexical escapes even when the workspace is unavailable.
 	if requested != "" {
 		candidate := requested
-		if !filepath.IsAbs(candidate) {
+		if windowsRootedPath(candidate) {
+			if candidate, err = filepath.Abs(candidate); err != nil {
+				return "", fmt.Errorf("shell: resolve working_dir: %w", err)
+			}
+		} else if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(root, candidate)
 		}
 		rel, e := filepath.Rel(root, candidate)
@@ -427,6 +498,10 @@ func resolveShellWorkingDir(base, requested string) (string, error) {
 	dir := requested
 	if dir == "" {
 		dir = root
+	} else if windowsRootedPath(dir) {
+		if dir, err = filepath.Abs(dir); err != nil {
+			return "", fmt.Errorf("shell: resolve working_dir: %w", err)
+		}
 	} else if !filepath.IsAbs(dir) {
 		dir = filepath.Join(root, dir)
 	}
@@ -452,3 +527,6 @@ func shellStartupEnv(key string) bool {
 	}
 	return strings.HasPrefix(key, "BASH_FUNC_")
 }
+
+// Sandboxed reports whether this tool runs commands in the Docker sandbox.
+func (s *ShellTool) Sandboxed() bool { return s != nil && s.sandbox != nil }

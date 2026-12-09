@@ -9,7 +9,7 @@ import (
 
 func TestLoadIdentity_EmbeddedDefault(t *testing.T) {
 	// Resolve fully embedded by passing a HOME that has no identity.toml.
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t, t.TempDir())
 	id, err := LoadIdentity()
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -27,7 +27,7 @@ func TestLoadIdentity_EmbeddedDefault(t *testing.T) {
 
 func TestLoadIdentity_OverridePreferred(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 	overkillDir := filepath.Join(home, ".overkill")
 	if err := os.MkdirAll(overkillDir, 0o750); err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ roastability = "Roast on."
 
 func TestLoadIdentity_MalformedOverrideFallsBackToDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 	overkillDir := filepath.Join(home, ".overkill")
 	_ = os.MkdirAll(overkillDir, 0o750)
 	bad := `this = is = not = valid = toml`
@@ -187,4 +187,12 @@ func TestPersonality_NilIdentityIsSafe(t *testing.T) {
 	if !strings.Contains(got, "hello") {
 		t.Errorf("nil identity must not eat the base prompt: %q", got)
 	}
+}
+
+// setTestHome points os.UserHomeDir at dir on every OS: it reads HOME on
+// Unix and USERPROFILE on Windows.
+func setTestHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 }

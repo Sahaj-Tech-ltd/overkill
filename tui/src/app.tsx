@@ -19,6 +19,7 @@ import { ClarifyDialog } from "./components/dialogs/clarify-dialog.tsx";
 import { ToastContainer } from "./components/toast.tsx";
 import { Sidebar } from "./components/sidebar/sidebar.tsx";
 import { SteerDialog } from "./components/dialogs/steer-dialog.tsx";
+import { SlashInputDialog, type SlashPrompt } from "./components/dialogs/slash-input-dialog.tsx";
 import { SettingsPanel } from "./components/settings/SettingsPanel.tsx";
 import { DashboardCard } from "./components/dashboard/DashboardCard.tsx";
 import { SessionPanel } from "./components/sidebar/session-panel.tsx";
@@ -96,12 +97,26 @@ function useVersion(backend: ReturnType<typeof useBackend>["backend"]): string {
 
   useEffect(() => {
     backend
-      .call<{ version: number }>("health.check")
-      .then((result) => setVersion("v" + result.version))
+      .call<{ version: number; app_version?: string }>("health.check")
+      .then((result) => {
+        // Prefer the binary's release version; fall back to the config
+        // schema number for older backends that only report `version`.
+        const v = result.app_version || String(result.version);
+        // "1.4.0" -> "v1.4.0"; "dev" and "v1.4.0" stay as they are.
+        setVersion(/^\d/.test(v) ? "v" + v : v);
+      })
       .catch(() => {}); // use default "v3" if health check fails
   }, [backend]);
 
   return version;
+}
+
+/** A plugin command as plugins.status lists it. */
+interface PluginCommand {
+  name: string;
+  plugin: string;
+  title?: string;
+  description?: string;
 }
 
 export function App(): React.JSX.Element {
@@ -112,6 +127,7 @@ export function App(): React.JSX.Element {
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<string>("off");
   const [agentMode, setAgentMode] = useState<"plan" | "build">("build");
+  const [slashPrompt, setSlashPrompt] = useState<SlashPrompt | null>(null);
   const { show: showToast } = useToast();
   const {
     messages,
@@ -135,6 +151,8 @@ export function App(): React.JSX.Element {
     fileChanges,
     scrollOffset,
     setScrollOffset,
+    draftInjection,
+    stashDraft,
   } = useChat(backend);
   const {
     openDialog,
@@ -195,8 +213,16 @@ export function App(): React.JSX.Element {
       sessionId,
       themeName,
       setTheme,
+      sendMessage: (text: string) => {
+        void sendMessage(text);
+      },
+      promptSlash: (prompt: SlashPrompt) => {
+        setSlashPrompt(prompt);
+        open("slash-input");
+      },
     }),
     [
+      sendMessage,
       open,
       close,
       exit,
@@ -207,9 +233,54 @@ export function App(): React.JSX.Element {
       sessionId,
       themeName,
       setTheme,
+      sendMessage,
     ],
   );
-  const commands = useMemo(() => allCommands(commandCtx), [commandCtx]);
+  const builtinCommands = useMemo(
+    () => allCommands(commandCtx),
+    [commandCtx],
+  );
+
+  // Plugin commands (plugins.status) join the palette. Choosing one sends
+  // "/<name>" to the agent, which hands it to the plugin.
+  const [pluginCommands, setPluginCommands] = useState<PluginCommand[]>([]);
+  useEffect(() => {
+    if (!connected) return;
+    let cancelled = false;
+    backend
+      .call<{ enabled?: boolean; commands?: PluginCommand[] }>(
+        "plugins.status",
+        {},
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setPluginCommands(
+          res?.enabled && Array.isArray(res.commands) ? res.commands : [],
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPluginCommands([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backend, connected]);
+  const commands = useMemo(
+    () => [
+      ...builtinCommands,
+      ...pluginCommands.map((c) => ({
+        id: `plugin:${c.plugin}:${c.name}`,
+        title: `/${c.name}`,
+        description: `${c.description || c.title || "Plugin command"} (plugin ${c.plugin})`,
+        action: () => {
+          sendMessage(`/${c.name}`).catch((err: unknown) => {
+            showToast(`Failed: ${(err as Error).message}`, "error");
+          });
+        },
+      })),
+    ],
+    [builtinCommands, pluginCommands, sendMessage, showToast],
+  );
 
   const isDialogOpen = openDialog !== null;
 
@@ -302,6 +373,8 @@ export function App(): React.JSX.Element {
             scrollOffset={scrollOffset}
             onScrollChange={setScrollOffset}
             fileChanges={fileChanges}
+            draftInjection={draftInjection}
+            onStash={stashDraft}
           />
           <Sidebar
             title={sessionId || "Overkill"}
@@ -321,7 +394,7 @@ export function App(): React.JSX.Element {
             panels={{
               todos: <TodoPanel key={sessionId} sessionId={sessionId} active={sidebarVisible && activeTab === "todos" && !isDialogOpen} backend={backend} />,
               skills: <SkillsPanel active={sidebarVisible && activeTab === "skills" && !isDialogOpen} backend={backend} />,
-              sessions: <SessionPanel backend={backend} currentSessionId={sessionId} onSessionSelect={handleSessionSelect} active={sidebarVisible && !isDialogOpen} />,
+              sessions: <SessionPanel backend={backend} currentSessionId={sessionId} onSessionSelect={handleSessionSelect} active={sidebarVisible && !isDialogOpen} refreshKey={isLoading ? -1 : messages.length} />,
               agents: <CoordinationPanel backend={backend} sessionId={sessionId} active={sidebarVisible && activeTab === "agents" && !isDialogOpen} />,
               "self-eval": <SelfEvalPanel backend={backend} sessionId={sessionId} />,
               tests: <TestPanel backend={backend} sessionId={sessionId} />,
@@ -369,6 +442,34 @@ export function App(): React.JSX.Element {
           backend.steer(sessionId, msg).catch((err: unknown) => {
             log.error("steer failed:", err);
           });
+        }}
+      />
+      <SlashInputDialog
+        open={openDialog === "slash-input"}
+        prompt={slashPrompt}
+        onClose={close}
+        onSubmit={(message) => {
+          void sendMessage(message);
+        }}
+      />
+      <SteerDialog
+        open={openDialog === "btw"}
+        onClose={close}
+        title="Side Question (/btw)"
+        prompt="Ask without changing the chat: read-only, answered from this chat's context. Promote it afterwards with /btw promote."
+        placeholder="Type your question, press Enter to ask..."
+        onSubmit={(question) => {
+          sendMessage(`/btw ${question}`).catch((err: unknown) => log.error("btw failed:", err));
+        }}
+      />
+      <SteerDialog
+        open={openDialog === "rollback"}
+        onClose={close}
+        title="Roll Back to Git Snapshot"
+        prompt="Snapshot number from /snapshots (0 = latest) or a commit hash. The current state is snapshotted first."
+        placeholder="0"
+        onSubmit={(target) => {
+          sendMessage(`/rollback ${target}`).catch((err: unknown) => log.error("rollback failed:", err));
         }}
       />
       <SettingsPanel

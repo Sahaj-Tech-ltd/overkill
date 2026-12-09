@@ -19,6 +19,9 @@ type Config struct {
 	Timezone string
 	Store    JobStore
 	OnFire   func(job *Job) error
+	// OnFireOutput, when set, is used instead of OnFire and returns the
+	// job's captured output so OnRunLog can persist it.
+	OnFireOutput func(job *Job) (string, error)
 	// OnRunLog is called after each job execution to persist the run record.
 	// Receives job, output text (may be empty), error, and success flag.
 	// Best-effort — errors from this callback are logged but not surfaced.
@@ -33,6 +36,7 @@ type Scheduler struct {
 	wg       sync.WaitGroup // tracks the run goroutine lifecycle (avoids Stop→Start race)
 	store    JobStore
 	onFire   func(job *Job) error
+	onOutput func(job *Job) (string, error)
 	onRunLog func(job *Job, output, errMsg string, success bool)
 	tick     time.Duration
 	running  bool // guarded by mu; prevents double-Start panics
@@ -88,6 +92,7 @@ func NewScheduler(cfg Config) (*Scheduler, error) {
 		stop:     make(chan struct{}),
 		store:    cfg.Store,
 		onFire:   cfg.OnFire,
+		onOutput: cfg.OnFireOutput,
 		onRunLog: cfg.OnRunLog,
 		tick:     time.Second,
 		inflight: make(map[string]bool),
@@ -100,6 +105,15 @@ func NewScheduler(cfg Config) (*Scheduler, error) {
 		}
 		for i := range jobs {
 			j := jobs[i]
+			// A job persisted without a next_run (written by another
+			// process or tool that didn't compute it) would otherwise be
+			// skipped by tickJobs forever. Compute it on load; jobs with
+			// an unparseable schedule stay as-is and simply never fire.
+			if j.Status == StatusActive && j.NextRun.IsZero() {
+				if next, nerr := s.NextRunTime(&j); nerr == nil {
+					j.NextRun = next
+				}
+			}
 			s.jobs[j.ID] = &j
 		}
 	}
@@ -219,7 +233,10 @@ func (s *Scheduler) fireJob(j *Job) {
 	s.mu.Unlock()
 
 	var fireErr error
-	if s.onFire != nil {
+	var output string
+	if s.onOutput != nil {
+		output, fireErr = safeFireOutput(s.onOutput, j)
+	} else if s.onFire != nil {
 		fireErr = safeFire(s.onFire, j)
 	}
 
@@ -235,6 +252,9 @@ func (s *Scheduler) fireJob(j *Job) {
 		s.mu.Unlock()
 	} else {
 		s.mu.Lock()
+		// A success ends the failure streak, so the retry backoff and the
+		// MaxRetries limit start over after the next failure.
+		j.FailureCount = 0
 		next, err := s.NextRunTime(j)
 		if err != nil {
 			j.Status = StatusFailed
@@ -252,7 +272,7 @@ func (s *Scheduler) fireJob(j *Job) {
 			errMsg = fireErr.Error()
 			success = false
 		}
-		s.onRunLog(j, "", errMsg, success)
+		s.onRunLog(j, clipRunOutput(output), errMsg, success)
 	}
 
 	// Snapshot the store ref under the lock, then release BEFORE
@@ -467,6 +487,34 @@ func safeFire(fn func(job *Job) error, job *Job) (err error) {
 		}
 	}()
 	return fn(job)
+}
+
+// safeFireOutput is safeFire for the output-returning hook.
+func safeFireOutput(fn func(job *Job) (string, error), job *Job) (out string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("cron: onFire panicked: %v", r)
+		}
+	}()
+	return fn(job)
+}
+
+// maxRunOutput caps what one run log keeps, so a chatty job cannot grow the
+// run-log table without bound. The tail is kept: errors usually come last.
+const maxRunOutput = 64 << 10
+
+func clipRunOutput(out string) string {
+	if len(out) <= maxRunOutput {
+		return out
+	}
+	tail := out[len(out)-maxRunOutput:]
+	for i := 0; i < 4 && i < len(tail); i++ { // don't start mid-rune
+		if tail[i]&0xC0 != 0x80 {
+			tail = tail[i:]
+			break
+		}
+	}
+	return fmt.Sprintf("[%d bytes cut]\n", len(out)-len(tail)) + tail
 }
 
 func jobKey(id string) []byte {

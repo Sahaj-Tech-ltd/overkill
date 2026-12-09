@@ -8,10 +8,13 @@ package subagent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -90,6 +93,27 @@ type ContractBudget struct {
 	WallSeconds time.Duration `json:"wall_seconds"`
 }
 
+// wall_seconds is seconds on the wire (models send seconds); in Go it is a
+// time.Duration.
+type contractBudgetWire struct {
+	Tokens      int     `json:"tokens"`
+	Steps       int     `json:"steps"`
+	WallSeconds float64 `json:"wall_seconds"`
+}
+
+func (b ContractBudget) MarshalJSON() ([]byte, error) {
+	return json.Marshal(contractBudgetWire{Tokens: b.Tokens, Steps: b.Steps, WallSeconds: b.WallSeconds.Seconds()})
+}
+
+func (b *ContractBudget) UnmarshalJSON(data []byte) error {
+	var wire contractBudgetWire
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*b = ContractBudget{Tokens: wire.Tokens, Steps: wire.Steps, WallSeconds: time.Duration(wire.WallSeconds * float64(time.Second))}
+	return nil
+}
+
 // Contract is the frozen agreement between parent and child.
 type Contract struct {
 	ID                string              `json:"id"`
@@ -103,7 +127,37 @@ type Contract struct {
 	Acceptance        []AcceptanceCheck   `json:"acceptance"`
 	Budget            ContractBudget      `json:"budget"`
 	OnContextFull     OnContextFullAction `json:"on_context_full"`
+	// Isolation requests a private working copy for the child. "worktree"
+	// runs it in a dedicated git worktree (see Manager.SetWorkdirIsolator);
+	// empty shares the parent's workdir.
+	Isolation string `json:"isolation,omitempty"`
+	// MergeBack, with worktree isolation, merges the child's branch into
+	// the parent's current branch when the child completed and the merge
+	// is clean. Otherwise the branch is left for review.
+	MergeBack bool `json:"merge_back,omitempty"`
+	// KeepOnFailure, with worktree isolation, leaves a failed child's
+	// worktree and branch in place instead of deleting them.
+	KeepOnFailure bool `json:"keep_on_failure,omitempty"`
 }
+
+// IsolationReport describes what happened to an isolated child's worktree
+// and branch once it finished.
+type IsolationReport struct {
+	Branch     string   `json:"branch"`
+	Base       string   `json:"base,omitempty"`
+	Head       string   `json:"head,omitempty"`
+	Worktree   string   `json:"worktree,omitempty"` // still on disk when set
+	Files      []string `json:"files,omitempty"`    // "M path (+3 -1)"
+	DiffStat   string   `json:"diff_stat,omitempty"`
+	Merged     bool     `json:"merged"`
+	Conflict   bool     `json:"conflict,omitempty"`
+	BranchKept bool     `json:"branch_kept"`
+	Discarded  bool     `json:"discarded,omitempty"`
+	Note       string   `json:"note,omitempty"`
+}
+
+// IsolationWorktree asks the manager to run the child in its own git worktree.
+const IsolationWorktree = "worktree"
 
 // ContractViolation describes a criterion the child failed to satisfy.
 type ContractViolation struct {
@@ -173,6 +227,12 @@ func (c *Contract) Validate() error {
 		return fmt.Errorf("contract: invalid on_context_full %q", c.OnContextFull)
 	}
 
+	switch c.Isolation {
+	case "", IsolationWorktree:
+	default:
+		return fmt.Errorf("contract: invalid isolation %q (want \"worktree\" or empty)", c.Isolation)
+	}
+
 	if c.Budget.Steps < 0 || c.Budget.Tokens < 0 || c.Budget.WallSeconds < 0 {
 		return errors.New("contract: budget fields must be >= 0")
 	}
@@ -197,7 +257,7 @@ func (c *Contract) CheckScope(path string) (allowed bool, reason string) {
 	if c == nil {
 		return true, ""
 	}
-	clean := filepath.Clean(path)
+	clean := normalizeScopePath(path)
 
 	// Out-of-scope wins.
 	for _, pat := range c.OutOfScope {
@@ -218,25 +278,67 @@ func (c *Contract) CheckScope(path string) (allowed bool, reason string) {
 	return false, fmt.Sprintf("path %q is outside contract scope", clean)
 }
 
+// CheckScopeUnder is CheckScope for a child running in its own working copy
+// rooted at root (for example an isolated git worktree). Absolute paths
+// inside root are judged by their root-relative form, so scope patterns keep
+// working when the child writes by absolute path; paths that leave root are
+// refused outright. An empty root behaves like CheckScope.
+func (c *Contract) CheckScopeUnder(root, path string) (allowed bool, reason string) {
+	if root == "" {
+		return c.CheckScope(path)
+	}
+	rootClean := filepath.Clean(root)
+	target := path
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(rootClean, target)
+	}
+	rel, err := filepath.Rel(rootClean, filepath.Clean(target))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false, fmt.Sprintf("path %q is outside the isolated working copy", path)
+	}
+	if c == nil {
+		return true, ""
+	}
+	return c.CheckScope(rel)
+}
+
+// normalizeScopePath cleans p and puts it in the slash-separated form that
+// contract patterns are written in. On Windows it also folds case, because
+// "Internal\Foo\x.go" and "internal/foo/x.go" name the same file there;
+// without this an out_of_scope entry could be dodged by changing separators
+// or case. On other systems it is a plain filepath.Clean.
+func normalizeScopePath(p string) string {
+	clean := filepath.ToSlash(filepath.Clean(p))
+	if runtime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	return clean
+}
+
 // matchPathOrGlob accepts both a literal directory prefix ("internal/foo")
-// and a filepath.Match-style glob ("internal/foo/**", "*.go"). For directory
-// prefixes we also accept any descendant.
-func matchPathOrGlob(pattern, path string) bool {
+// and a path.Match-style glob ("internal/foo/**", "*.go"). For directory
+// prefixes we also accept any descendant. target must already be normalized
+// with normalizeScopePath; the pattern is normalized the same way here.
+func matchPathOrGlob(pattern, target string) bool {
 	if pattern == "" {
 		return false
 	}
-	if matched, err := filepath.Match(pattern, path); err == nil && matched {
+	pattern = filepath.ToSlash(pattern)
+	if runtime.GOOS == "windows" {
+		pattern = strings.ToLower(pattern)
+	}
+	if matched, err := path.Match(pattern, target); err == nil && matched {
 		return true
 	}
 	// Recursive glob support: "foo/**" matches "foo/anything".
 	if strings.HasSuffix(pattern, "/**") {
 		base := strings.TrimSuffix(pattern, "/**")
-		if path == base || strings.HasPrefix(path, base+string(filepath.Separator)) {
+		if target == base || strings.HasPrefix(target, base+"/") {
 			return true
 		}
 	}
 	// Plain prefix match (treat scope entry as a directory prefix).
-	if path == pattern || strings.HasPrefix(path, pattern+string(filepath.Separator)) {
+	if target == pattern || strings.HasPrefix(target, pattern+"/") {
 		return true
 	}
 	return false
@@ -246,7 +348,8 @@ func matchPathOrGlob(pattern, path string) bool {
 // Defaults to the OS shell; tests inject a fake.
 type AcceptanceRunner func(ctx context.Context, cmd string, timeout time.Duration, workdir string) (exitCode int, stdout, stderr string, err error)
 
-// DefaultAcceptanceRunner runs the command with `sh -c` in workdir.
+// DefaultAcceptanceRunner runs the command with `sh -c` (or `cmd /C` on
+// Windows without sh) in workdir.
 //
 // WARNING: This executes arbitrary shell commands from AcceptanceCheck.Cmd,
 // which may be LLM-generated or user-authored. Callers should prefer
@@ -267,7 +370,8 @@ func DefaultAcceptanceRunner(ctx context.Context, cmd string, timeout time.Durat
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	c := exec.CommandContext(cctx, "sh", "-c", cmd)
+	shell, flag := acceptanceShell()
+	c := exec.CommandContext(cctx, shell, flag, cmd)
 	if workdir != "" {
 		c.Dir = workdir
 	}
@@ -283,6 +387,18 @@ func DefaultAcceptanceRunner(ctx context.Context, cmd string, timeout time.Durat
 		return -1, so.String(), se.String(), runErr
 	}
 	return exit, so.String(), se.String(), nil
+}
+
+// acceptanceShell picks the shell acceptance commands run under: `sh -c`
+// everywhere it exists (Git for Windows provides one), and `cmd /C` on
+// Windows machines without sh, so acceptance checks still run there.
+func acceptanceShell() (string, string) {
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("sh"); err != nil {
+			return "cmd", "/C"
+		}
+	}
+	return "sh", "-c"
 }
 
 // AcceptanceScanner is a minimal command-scanning interface. Accept any

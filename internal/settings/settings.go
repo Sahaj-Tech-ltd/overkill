@@ -404,3 +404,9 @@ func fieldTypeName(t reflect.Type) string {
 		return t.Kind().String()
 	}
 }
+
+// DefaultGroups returns the groups registered with the default registry,
+// for `overkill settings`.
+func DefaultGroups() []Group {
+	return defaultRegistry.Groups()
+}

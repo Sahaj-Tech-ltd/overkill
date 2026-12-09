@@ -36,6 +36,16 @@ func New(cfg config.TTSConfig) *Tool {
 
 func (t *Tool) Name() string { return "tts.speak" }
 
+var speakToolSchema = json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"Text to synthesize."},"provider":{"type":"string","enum":["edge","kittentts","openai","elevenlabs"],"description":"TTS provider; defaults to the configured provider, then edge."},"voice":{"type":"string","description":"Optional per-call voice override (provider-specific voice name or ID)."}},"required":["text"]}`)
+
+// Description implements the optional tool-description interface.
+func (t *Tool) Description() string {
+	return "Synthesize speech from text and save it as an audio file (mp3 or ogg), returning the file path. Use when the user wants spoken audio output."
+}
+
+// Schema implements the optional tool-schema interface.
+func (t *Tool) Schema() json.RawMessage { return speakToolSchema }
+
 // SpeakInput is the JSON input for the tts.speak tool.
 type SpeakInput struct {
 	Text     string `json:"text"`

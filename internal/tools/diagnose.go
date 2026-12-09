@@ -18,6 +18,16 @@ func NewDiagnoseNextTierTool() *DiagnoseNextTierTool { return &DiagnoseNextTierT
 
 func (t *DiagnoseNextTierTool) Name() string { return "diagnose_next_tier" }
 
+var diagnoseNextTierToolSchema = json.RawMessage(`{"type":"object","properties":{"current_tier":{"type":"string","enum":["compile","unit-test","broader-test","lint","cli","curl","headless-browser","property","bisect","hitl-bash"],"description":"Tier just attempted; omit to get the first tier."},"language":{"type":"string","description":"Project language used to tailor the suggested command, e.g. go, rust, typescript, python."}}}`)
+
+// Description implements the optional tool metadata interface.
+func (t *DiagnoseNextTierTool) Description() string {
+	return "Return the next, deeper verification step on the diagnostic ladder (compile, unit-test, broader-test, lint, cli, curl, headless-browser, property, bisect, hitl-bash) with a suggested command. Use after a fix attempt fails instead of guessing what to check next."
+}
+
+// Schema implements the optional tool metadata interface.
+func (t *DiagnoseNextTierTool) Schema() json.RawMessage { return diagnoseNextTierToolSchema }
+
 type diagnoseNextInput struct {
 	CurrentTier string `json:"current_tier,omitempty"` // "compile" | "unit-test" | ...
 	Language    string `json:"language,omitempty"`

@@ -54,7 +54,14 @@ func TestWindowsPowerShellHookReceivesEvent(t *testing.T) {
 	require.NoError(t, err)
 	warm, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	require.NoError(t, exec.CommandContext(warm, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0").Run())
+	policy, err := exec.CommandContext(warm, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy").Output()
+	require.NoError(t, err)
+	// Hooks deliberately keep the machine execution policy; an unsigned
+	// fixture script cannot run where that policy is AllSigned or Restricted.
+	switch strings.TrimSpace(string(policy)) {
+	case "AllSigned", "Restricted":
+		t.Skipf("PowerShell execution policy %q forbids the unsigned fixture hook", strings.TrimSpace(string(policy)))
+	}
 	root := t.TempDir()
 	dir := filepath.Join(root, "hooks")
 	require.NoError(t, os.Mkdir(dir, 0700))

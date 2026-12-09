@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"regexp"
@@ -97,8 +98,9 @@ func WithMaxCommandLen(n int) CommandScannerOption {
 	}
 }
 
-// WithSandbox injects additional deny patterns that restrict what the agent
-// can do on the host. When enabled:
+// WithSandbox injects additional deny patterns (regular expressions over the
+// command text, not an execution sandbox). Nothing passes it today, and
+// security.sandbox_enabled=true is refused at load. When enabled:
 //   - No privilege escalation (sudo, su, pkexec)
 //   - No network exfiltration tools (nc, socat beyond localhost)
 //   - No writes outside the project directory
@@ -342,14 +344,20 @@ func (s *CommandScanner) Scan(input string) (*ScanResult, error) {
 	}
 	// An approval applies to its pattern only. A command with multiple hazards
 	// requires all grants; unknown/encoded hazards cannot inherit another grant.
-	if s.permissions != nil && blocked && !nonOverridable && len(requiredPatterns) > 0 {
+	var grants []string
+	overridable, overridden := false, false
+	if blocked && !nonOverridable && len(requiredPatterns) > 0 {
 		ids := make([]string, 0, len(requiredPatterns))
 		for id := range requiredPatterns {
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
-		if s.permissions.consumeAll(ids, input, s.projectPath) {
+		grants = ids
+		overridable = true
+		if s.permissions != nil && s.permissions.consumeAll(ids, input, s.projectPath) {
 			blocked = false
+			overridable = false
+			overridden = true
 			for _, id := range ids {
 				findings = append(findings, Finding{Type: "permission_override", Level: ThreatNone, Description: fmt.Sprintf("blocked by %s, but allowed by permission", id), Confidence: 1})
 			}
@@ -357,11 +365,67 @@ func (s *CommandScanner) Scan(input string) (*ScanResult, error) {
 	}
 
 	return &ScanResult{
-		Findings:  findings,
-		MaxLevel:  maxLevel,
-		Blocked:   blocked,
-		Sanitized: input,
+		Findings:    findings,
+		MaxLevel:    maxLevel,
+		Blocked:     blocked,
+		Sanitized:   input,
+		Grants:      grants,
+		Overridable: overridable,
+		Overridden:  overridden,
 	}, nil
+}
+
+// Grant records the user's decision to let the given deny patterns through
+// this scanner: once (consumed by the next scan that needs exactly them) or
+// for the scanner's project (ActionAllowProject). It reports false when the
+// scanner has no PermissionManager to hold the grant.
+func (s *CommandScanner) Grant(patterns []string, action PermissionAction) bool {
+	if s == nil || s.permissions == nil || len(patterns) == 0 {
+		return false
+	}
+	switch action {
+	case ActionAllowOnce, ActionAllowProject:
+	default:
+		return false
+	}
+	for _, id := range patterns {
+		s.permissions.Allow(PermissionDecision{Action: action, Pattern: id, ProjectPath: s.projectPath})
+	}
+	return true
+}
+
+type approvedPatternsKey struct{}
+
+// WithApprovedPatterns marks ctx with deny-pattern ids the user approved for
+// one tool call (after an escalation prompt or an existing grant), so a tool's
+// own defense-in-depth scan does not re-block what the agent already cleared.
+func WithApprovedPatterns(ctx context.Context, ids []string) context.Context {
+	if len(ids) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, approvedPatternsKey{}, append([]string(nil), ids...))
+}
+
+// PatternsApproved reports whether every id in need was approved on ctx.
+// An empty need is never approved: only overridable blocks qualify.
+func PatternsApproved(ctx context.Context, need []string) bool {
+	if ctx == nil || len(need) == 0 {
+		return false
+	}
+	have, _ := ctx.Value(approvedPatternsKey{}).([]string)
+	for _, id := range need {
+		found := false
+		for _, h := range have {
+			if h == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // checkAndRecord evicts expired timestamps, decides whether this call

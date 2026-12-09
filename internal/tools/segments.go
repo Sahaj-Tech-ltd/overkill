@@ -36,6 +36,13 @@ type SegmentCreateTool struct{ store SegmentsStore }
 func NewSegmentCreateTool(s SegmentsStore) *SegmentCreateTool { return &SegmentCreateTool{store: s} }
 func (t *SegmentCreateTool) Name() string                     { return "segment_create" }
 
+var segmentCreateToolSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Human-readable segment label, e.g. 'auth module'."},"description":{"type":"string","description":"What the segment covers."},"globs":{"type":"array","items":{"type":"string"},"minItems":1,"description":"File globs that define the segment's files."},"root_dir":{"type":"string","description":"Directory the globs are relative to."},"tags":{"type":"array","items":{"type":"string"},"description":"Optional tags for search and ranking."}},"required":["name","globs"]}`)
+
+func (t *SegmentCreateTool) Description() string {
+	return "Define a named codebase segment (a labeled set of file globs such as 'payment tests'). Use in large repos so later turns can load a relevant slice instead of grepping everything."
+}
+func (t *SegmentCreateTool) Schema() json.RawMessage { return segmentCreateToolSchema }
+
 type segmentCreateInput struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
@@ -75,6 +82,13 @@ type SegmentListTool struct{ store SegmentsStore }
 func NewSegmentListTool(s SegmentsStore) *SegmentListTool { return &SegmentListTool{store: s} }
 func (t *SegmentListTool) Name() string                   { return "segment_list" }
 
+var segmentListToolSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Optional search text; omit to list all segments."}}}`)
+
+func (t *SegmentListTool) Description() string {
+	return "List defined codebase segments, optionally filtered by a search query. Use to discover which segments exist before loading one."
+}
+func (t *SegmentListTool) Schema() json.RawMessage { return segmentListToolSchema }
+
 type segmentListInput struct {
 	Query string `json:"query,omitempty"`
 }
@@ -111,6 +125,13 @@ type SegmentRankTool struct{ store SegmentsStore }
 func NewSegmentRankTool(s SegmentsStore) *SegmentRankTool { return &SegmentRankTool{store: s} }
 func (t *SegmentRankTool) Name() string                   { return "segment_rank" }
 
+var segmentRankToolSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Query describing the code you need."},"top_k":{"type":"integer","description":"Number of segments to return. Default 5."}}}`)
+
+func (t *SegmentRankTool) Description() string {
+	return "Rank codebase segments by relevance to a query and return the top K hits. Use to pick which segment to load for the current task."
+}
+func (t *SegmentRankTool) Schema() json.RawMessage { return segmentRankToolSchema }
+
 type segmentRankInput struct {
 	Query string `json:"query,omitempty"`
 	TopK  int    `json:"top_k,omitempty"`
@@ -142,6 +163,13 @@ type SegmentLoadTool struct{ store SegmentsStore }
 
 func NewSegmentLoadTool(s SegmentsStore) *SegmentLoadTool { return &SegmentLoadTool{store: s} }
 func (t *SegmentLoadTool) Name() string                   { return "segment_load" }
+
+var segmentLoadToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Segment ID."}},"required":["id"]}`)
+
+func (t *SegmentLoadTool) Description() string {
+	return "Resolve a segment's globs and return the list of files it contains. Use after segment_rank/segment_list to know which files to read."
+}
+func (t *SegmentLoadTool) Schema() json.RawMessage { return segmentLoadToolSchema }
 
 type segmentLoadInput struct {
 	ID string `json:"id"`
@@ -177,6 +205,13 @@ type SegmentDeleteTool struct{ store SegmentsStore }
 
 func NewSegmentDeleteTool(s SegmentsStore) *SegmentDeleteTool { return &SegmentDeleteTool{store: s} }
 func (t *SegmentDeleteTool) Name() string                     { return "segment_delete" }
+
+var segmentDeleteToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Segment ID to delete."}},"required":["id"]}`)
+
+func (t *SegmentDeleteTool) Description() string {
+	return "Delete a codebase segment definition by ID. Use when a segment is obsolete or was defined incorrectly."
+}
+func (t *SegmentDeleteTool) Schema() json.RawMessage { return segmentDeleteToolSchema }
 
 type segmentDeleteInput struct {
 	ID string `json:"id"`

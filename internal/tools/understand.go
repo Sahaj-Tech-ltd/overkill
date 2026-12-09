@@ -33,6 +33,12 @@ func NewUnderstandTool(r *multimodal.Registry, cwd string) *UnderstandTool {
 }
 
 func (u *UnderstandTool) Name() string { return "understand_anything" }
+func (u *UnderstandTool) Description() string {
+	return "Extract readable text and metadata from any file (PDF, office docs, audio, images, code, configs; unknown binaries are summarized). Use when you need the content of a non-plain-text file."
+}
+func (u *UnderstandTool) Schema() json.RawMessage { return understandSchema }
+
+var understandSchema = json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"File path, absolute or relative to the working directory."},"prompt":{"type":"string","description":"Optional hint for image/audio extraction (currently not forwarded to extractors)."}},"required":["path"]}`)
 
 type understandInput struct {
 	Path string `json:"path"`

@@ -12,7 +12,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/db"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/slack"
@@ -105,7 +107,9 @@ func runSlack(cmd *cobra.Command, args []string) error {
 	// ── Tools registry ──────────────────────────────────────────────
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(cfg, cwd),
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -171,7 +175,15 @@ func runSlack(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  sysPrompt,
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
+	if home, herr := config.ConfigDir(); herr == nil {
+		wireGatewayContextEngines(ag, prov, cfg, home, cwd)
+	}
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "slack", nil)
 
 	// ── Postgres session store ──────────────────────────────────────
 	connString := os.Getenv("DATABASE_URL")

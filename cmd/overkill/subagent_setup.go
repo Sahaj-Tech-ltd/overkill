@@ -48,9 +48,9 @@ func setupSubagentSystemForWorkspace(cfg *config.Config, cwd string) *subagentIn
 	}
 
 	// 4. Create and populate the agent registry.
-	home, _ := os.UserHomeDir()
+	home, _ := overkillHomeDir()
 	projectDir := filepath.Join(cwd, ".overkill", "agents")
-	userDir := filepath.Join(home, ".overkill", "agents")
+	userDir := filepath.Join(home, "agents")
 	registry := subagent.NewAgentRegistry(projectDir, userDir)
 
 	// Register built-in agents with router-resolved models.
@@ -78,6 +78,12 @@ func setupSubagentSystemForWorkspace(cfg *config.Config, cwd string) *subagentIn
 
 	// Every child gets a fresh agent history and a contained tool registry.
 	manager.SetWorkerFactory(childWorkerFactory(cfg, cwd))
+
+	// Contract children (delegate_task {contract}, the desktop's "Run
+	// autonomously"): a fresh scope-enforced agent per contract, working in
+	// the session workspace unless the contract asks for a worktree.
+	manager.SetDefaultWorkdir(cwd)
+	manager.SetWorkdirDriverFactory(contractDriverFactory(cfg, cwd, manager))
 
 	return &subagentInfra{
 		Manager:  manager,

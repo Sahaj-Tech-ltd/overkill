@@ -21,6 +21,12 @@ func NewMemoryRememberTool(o *memory.Orchestrator) *MemoryRememberTool {
 }
 
 func (t *MemoryRememberTool) Name() string { return "memory_remember" }
+func (t *MemoryRememberTool) Description() string {
+	return "Store a long-term memory (fact, event, or procedure) with optional tags; it is embedded for semantic recall when embeddings are configured. Use for information worth remembering across sessions."
+}
+func (t *MemoryRememberTool) Schema() json.RawMessage { return memoryRememberSchema }
+
+var memoryRememberSchema = json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"The memory text to store."},"type":{"type":"string","enum":["episodic","semantic","procedural"],"description":"Memory type; anything else defaults to semantic."},"tags":{"type":"array","items":{"type":"string"},"description":"Optional tags for filtering."},"session_id":{"type":"string","description":"Optional session id to associate."}},"required":["content"]}`)
 
 type memoryRememberInput struct {
 	Content   string   `json:"content"`
@@ -69,6 +75,12 @@ func NewMemoryRecallTool(o *memory.Orchestrator) *MemoryRecallTool {
 }
 
 func (t *MemoryRecallTool) Name() string { return "memory_recall" }
+func (t *MemoryRecallTool) Description() string {
+	return "Search stored long-term memories by semantic relevance to a query, optionally filtered by type and tags. Use to retrieve prior facts, decisions or procedures."
+}
+func (t *MemoryRecallTool) Schema() json.RawMessage { return memoryRecallSchema }
+
+var memoryRecallSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Search query."},"top_k":{"type":"integer","description":"Maximum results (default 10)."},"types":{"type":"array","items":{"type":"string","enum":["episodic","semantic","procedural"]},"description":"Only return memories of these types."},"tags":{"type":"array","items":{"type":"string"},"description":"Only return memories sharing at least one of these tags."}},"required":["query"]}`)
 
 type memoryRecallInput struct {
 	Query string   `json:"query"`
@@ -148,6 +160,12 @@ func NewMemoryForgetTool(o *memory.Orchestrator) *MemoryForgetTool {
 }
 
 func (t *MemoryForgetTool) Name() string { return "memory_forget" }
+func (t *MemoryForgetTool) Description() string {
+	return "Delete a stored long-term memory (and its vector embedding) by id. Use when a memory is wrong or obsolete."
+}
+func (t *MemoryForgetTool) Schema() json.RawMessage { return memoryForgetSchema }
+
+var memoryForgetSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Id of the memory to delete (from memory_recall/memory_remember)."}},"required":["id"]}`)
 
 type memoryForgetInput struct {
 	ID string `json:"id"`

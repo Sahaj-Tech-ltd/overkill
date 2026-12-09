@@ -39,6 +39,13 @@ func NewAutomationListTool(s AutomationLister) *AutomationListTool {
 
 func (t *AutomationListTool) Name() string { return "automation_list" }
 
+var automationListToolSchema = json.RawMessage(`{"type":"object","properties":{"status":{"type":"string","description":"Optional SOP status filter (e.g. active, running, paused, completed, failed, cancelled, degraded). Empty = all."}}}`)
+
+func (t *AutomationListTool) Description() string {
+	return "List automation SOPs (standard operating procedures) known to the daemon with their status and step count. Read-only; use to check whether scheduled procedures are running, paused or failed."
+}
+func (t *AutomationListTool) Schema() json.RawMessage { return automationListToolSchema }
+
 type automationListInput struct {
 	// Status optionally filters to one of "pending", "running", "completed",
 	// "failed", "paused", "cancelled". Empty = no filter.
@@ -95,6 +102,13 @@ func NewCronListTool(s CronLister) *CronListTool {
 }
 
 func (t *CronListTool) Name() string { return "cron_list" }
+
+var cronListToolSchema = json.RawMessage(`{"type":"object","properties":{"upcoming_only":{"type":"boolean","description":"Drop jobs with no future next run. Default false."},"within_minutes":{"type":"integer","description":"Only jobs firing within this many minutes from now (implies upcoming_only). 0 = no time filter."}}}`)
+
+func (t *CronListTool) Description() string {
+	return "List scheduled cron jobs sorted by next run time, with schedule, status and run counts. Read-only; use to see what scheduled work fires soon."
+}
+func (t *CronListTool) Schema() json.RawMessage { return cronListToolSchema }
 
 type cronListInput struct {
 	// UpcomingOnly drops jobs whose NextRun is in the past or zero (i.e.

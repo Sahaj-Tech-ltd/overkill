@@ -87,16 +87,17 @@ func TestSkip(t *testing.T) {
 }
 
 func TestDirsToCheck(t *testing.T) {
-	dirs := dirsToCheck("/home/user/.overkill")
+	home := filepath.Join(string(filepath.Separator)+"home", "user", ".overkill")
+	dirs := dirsToCheck(home)
 	if len(dirs) != 5 {
 		t.Fatalf("expected 5 dirs, got %d", len(dirs))
 	}
 	expected := []string{
-		"/home/user/.overkill",
-		"/home/user/.overkill/sessions",
-		"/home/user/.overkill/plugins",
-		"/home/user/.overkill/cache",
-		"/home/user/.overkill/journal",
+		home,
+		filepath.Join(home, "sessions"),
+		filepath.Join(home, "plugins"),
+		filepath.Join(home, "cache"),
+		filepath.Join(home, "journal"),
 	}
 	for i, d := range dirs {
 		if d.path != expected[i] {
@@ -449,8 +450,9 @@ func TestLSP_NotConfigured(t *testing.T) {
 		t.Fatal("expected at least one LSP check")
 	}
 	for _, c := range s.Checks {
-		// All should be info (no servers) or skip or warn (if LSP on PATH)
-		if c.Status != doctor.SevInfo && c.Status != doctor.SevSkip && c.Status != doctor.SevWarn {
+		// Info (no servers), skip (not on PATH), warn (on PATH but fails to
+		// start) or ok (on PATH and initializes, e.g. gopls installed).
+		if c.Status != doctor.SevInfo && c.Status != doctor.SevSkip && c.Status != doctor.SevWarn && c.Status != doctor.SevOK {
 			t.Errorf("unexpected LSP status for %s: %s", c.ID, c.Status)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/pty"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/bash"
 )
@@ -30,6 +31,13 @@ type PTYShellTool struct {
 	// (the validator chain from internal/tools/bash/). When nil,
 	// only the generic CommandScanner runs. Set via WithBashSecurity().
 	bashValidate func(string) bash.Result
+	// sandbox, when set, runs commands in the Docker sandbox with a TTY.
+	sandbox *sandbox.Docker
+}
+
+// WithPTYSandbox runs pty_shell commands inside the Docker sandbox.
+func WithPTYSandbox(sb *sandbox.Docker) func(*PTYShellTool) {
+	return func(t *PTYShellTool) { t.sandbox = sb }
 }
 
 // BashSecurityOption controls whether the bash validator chain runs
@@ -42,6 +50,8 @@ func WithBashSecurity(enabled BashSecurityOption) func(*PTYShellTool) {
 	return func(t *PTYShellTool) {
 		if enabled {
 			t.bashValidate = bash.Validate
+		} else {
+			t.bashValidate = nil
 		}
 	}
 }
@@ -59,6 +69,16 @@ func NewPTYShellTool(cwd string, opts ...func(*PTYShellTool)) *PTYShellTool {
 }
 
 func (t *PTYShellTool) Name() string { return "pty_shell" }
+
+var ptyShellToolSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"Shell command to run via sh -c inside a pseudo-terminal."},"cwd":{"type":"string","description":"Optional working directory; must stay inside the workspace."},"timeout_seconds":{"type":"integer","description":"Optional timeout in seconds (default estimated from the command, capped at 900)."}},"required":["command"]}`)
+
+// Description implements the optional tool metadata interface.
+func (t *PTYShellTool) Description() string {
+	return "Run a shell command inside a pseudo-terminal (80x24) and return the combined terminal output and exit code. Use when a program behaves differently without a TTY (progress bars, colour, isatty checks); prefer shell for ordinary commands."
+}
+
+// Schema implements the optional tool metadata interface.
+func (t *PTYShellTool) Schema() json.RawMessage { return ptyShellToolSchema }
 
 type ptyShellInput struct {
 	Command        string `json:"command"`
@@ -84,14 +104,12 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 	// Bash security validator chain (port from Claude Code):
 	// runs before the generic CommandScanner for shell-specific checks.
 	if t.bashValidate != nil {
-		r := t.bashValidate(in.Command)
-		switch r.Behavior {
-		case bash.Deny:
-			return nil, fmt.Errorf("pty_shell: blocked: %s (%s)", r.Message, r.Reason)
-		case bash.Ask:
-			// The agent loop's checkToolApproval will prompt the user.
-			// We pass through here — the agent sees the Ask result and
-			// surfaces it in the approval dialog.
+		// Ask verdicts and dangerous commands (rm -rf, curl | sh) are left
+		// to the agent's approval flow, which re-runs the chain: the safety
+		// profile decides whether they prompt (agent.PolicyRequiresApproval),
+		// and an approved command must still run.
+		if r := t.bashValidate(in.Command); r.Refuses() {
+			return nil, fmt.Errorf("pty_shell: blocked by bash validator: %s (%s); set security.bash_validators = false to turn the validator chain off", r.Message, r.Reason)
 		}
 	}
 
@@ -106,7 +124,7 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 			// (fail-closed, mirroring shell.go behaviour).
 			return nil, fmt.Errorf("pty_shell: scanner error: %w", err)
 		}
-		if res != nil && res.Blocked {
+		if res != nil && res.Blocked && !(res.Overridable && security.PatternsApproved(ctx, res.Grants)) {
 			reason := "blocked by command scanner"
 			if len(res.Findings) > 0 {
 				reason = res.Findings[0].Description
@@ -145,9 +163,20 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", in.Command)
-	if cwd != "" {
-		cmd.Dir = cwd
+	var cmd *exec.Cmd
+	containerName := ""
+	if t.sandbox != nil {
+		var err error
+		cmd, containerName, err = t.sandbox.Command(ctx, sandbox.Spec{Script: in.Command, Dir: cwd, TTY: true})
+		if err != nil {
+			return nil, fmt.Errorf("pty_shell: %w", err)
+		}
+		defer t.sandbox.Remove(containerName)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", in.Command)
+		if cwd != "" {
+			cmd.Dir = cwd
+		}
 	}
 
 	sess := pty.New()
@@ -218,4 +247,27 @@ func (t *PTYShellTool) Execute(ctx context.Context, input json.RawMessage) (json
 		}
 		return json.Marshal(ptyShellOutput{ExitCode: code, Output: out})
 	}
+}
+
+// Sandboxed reports whether this tool runs commands in the Docker sandbox.
+func (t *PTYShellTool) Sandboxed() bool { return t != nil && t.sandbox != nil }
+
+// UnsandboxedShells lists the registry's command tools that would run on the
+// host. A runtime with security.sandbox_enabled refuses to start a session
+// while this is non-empty.
+func UnsandboxedShells(reg *Registry) []string {
+	if reg == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range []string{"shell", "pty_shell"} {
+		tool, err := reg.Get(name)
+		if err != nil || tool == nil {
+			continue
+		}
+		if s, ok := tool.(interface{ Sandboxed() bool }); !ok || !s.Sandboxed() {
+			out = append(out, name)
+		}
+	}
+	return out
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/config"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	bridgegw "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/bridge"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -91,7 +92,9 @@ func runBridge(cmd *cobra.Command, args []string) error {
 	}
 
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(cfg, cwd),
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -152,7 +155,12 @@ func runBridge(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "bridge", nil)
 
 	// Gateway session router.
 	homeDir, _ := config.ConfigDir()
@@ -165,7 +173,11 @@ func runBridge(cmd *cobra.Command, args []string) error {
 
 	// Gateway dispatcher.
 	disp := gateway.NewDispatcher(ag, router)
+	wireGatewaySafety(disp, cfg)
 	disp.Logger = logger
+	wireGatewayRecovery(disp, ag, homeDir, cwd, nil)
+	attachGatewayLedger(ag)
+	wireGatewayContextEngines(ag, prov, cfg, homeDir, cwd)
 
 	// Bridge config.
 	listen := "127.0.0.1:7799"

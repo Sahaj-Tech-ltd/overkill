@@ -1,0 +1,324 @@
+{
+  "slice": 4,
+  "by": "checker-0",
+  "verdicts": [
+    {
+      "id": "acp-durable-tasks",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "NewACPTaskTools builds the five acp_* tools only for configured peers (internal/tools/acp_tasks.go:28-40, factory.go:173); acp_submit calls Client.SubmitTask (acp_tasks.go:114); /v1/tasks is registered only when a TaskStore is set (internal/acp/server.go:223-226, store built in cmd/overkill/acp_cmd.go:77); TaskStore.Submit/Await at task_store.go:85,162 and taskWorker at task_server.go:78. via_chat chain hops checked (react.go:436, stream.go:702, server.go:775). No UI found."
+    },
+    {
+      "id": "agent-coordination",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "sendTx kind whitelist (internal/coordination/store.go:240-244), Inbox lifecycle.go:282, Reply/Await query.go:46,94, agent_* tools coordination.go:25-48, Dispatcher started at coordination_dispatch.go:71. Chain checked: agent-registration submit (renderer.js:368-371) -> preload registerAgent (preload.cjs:22) -> shared desktop:coordination:* handler (main.cjs:810-812) which names coordination.cancel only because one JS node serves every coordination channel (known gap); the peer-composer chain is also reached."
+    },
+    {
+      "id": "agent-to-agent-protocol",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Routes /v1/messages, /v1/sessions, /v1/tasks, /v1/jobs (internal/acp/server.go:220-232); Services tab acpToggle click -> teamApi.acpStart/acpStop (desktop/src/team.js:3583-3585, preload.cjs:94, team-extras.cjs:345). Chain is real. No A2A agent-card code found; the A2A mention is website-only."
+    },
+    {
+      "id": "alarms",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Daemon registers alarm.set/list/cancel (cmd/overkill/alarm_rpc.go:23-27); fire runs runAlarmSubAgent, a single provider.Complete with a 60 s timeout (alarm_dispatch.go:113-131, Complete at ~:172), only flow-resume prompts re-enter an agent (:82-93). Tool text at internal/tools/alarm.go:73 says it runs in this session, so partial stands. Chain is the seed handler itself (team.js:3349 Cancel button); the Go link is lost because autoCall passes the tool name as a runtime string (mapper gap)."
+    },
+    {
+      "id": "alerts",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only store.Create callers are behavior_ticker.go:140 (monitor findings) and task_completion.go:39 (finished tasks); impossible probes print to stderr (behavior_ticker.go:186-201). Chain checked: Acknowledge button -> teamApi.alertAck (team.js:4515). #team-alerts-open is unreached because the SIDE_ACTIONS click map (team.js:4431-4442) gives no binds edge (extractor gap)."
+    },
+    {
+      "id": "autocommit-stages",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only constructor call is NewAutoCommitter(workspace, nil, nil) (cmd/overkill/runtime_setup.go:306); no SetEnabled caller for AutoCommitter (grep: the SetEnabled hits are other types); Commit returns false when the stage is disabled (internal/automation/autocommit.go:92-96) and the tool just reports committed=false (internal/tools/autocommit.go:52-61). Stub/contradicts confirmed. via_chat chain hops real."
+    },
+    {
+      "id": "background-task-ledger",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "daemonLedger 500 entries (cmd/overkill/daemon.go:42), EnablePersistence (daemon.go:153), Sweeper (daemon.go:336-343), loadTaskLedger reads the file (cmd/overkill/task.go:35-56). Searched desktop/src and tui/src for a ledger or task list UI: none (desktop usage-ledger in agent-hub.cjs:2280 is account cost, unrelated). ?? stands."
+    },
+    {
+      "id": "btw-side-branch",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No /btw, side-branch or promote-back code in internal/, cmd/, desktop/src, tui/src (grep -w btw outside website/ returns nothing). Missing/contradicts stands."
+    },
+    {
+      "id": "clarifying-questions",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "AskQuestion blocks on questionFn (internal/agent/question.go:36-44), clarify.poll/agent.answer in handleRPC (internal/api/server.go:576-580), desktop reply -> api.answerQuestion (clarification.js:19-24). Chain real. ui:tui#ClarifyDialog stays unreached because onAnswer calls clarifyCallback held in React state (tui/src/app.tsx:388-391), which the extractor leaves js:?unresolved (gap)."
+    },
+    {
+      "id": "codebase-segments",
+      "verdict": "fixed",
+      "changes": "claim_note",
+      "reason": "Code and chain are right (segments.go:236 Rank, team.js:3228-3234), but the desktop Notes tab runs through ToolsPool session \"desktop\" -> tools-mcp session id \"mcp-desktop\" (main.cjs:344, tools_mcp_cmd.go:86), and the store is per session directory (runtime_setup.go:308, segments.go:502-503), so the tab never lists segments created by chat agents. Added to the note; implementation/claim_check unchanged because the claim is about the tools."
+    },
+    {
+      "id": "completion-actions",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only LogSink is ever passed to events.NewEmitter (internal/api/handlers.go:1526-1529, cmd/overkill/run.go:538); NewWebhookSink/NewGatewaySink have no caller; serve starts startCompletionNotifyPoller (serve_cmd.go:86); oven wrapping only with advanced.board.oven_actions (daemon.go:355-363). Derived chain hops (handlers.go:1529, server.go:1041, server.go:768) are real."
+    },
+    {
+      "id": "coordination-budgets",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Limits 8/32/128/512/3 at internal/coordination/budgets.go:13-19. Chain checked: renderCorrespondence \"Review and resend\" -> api.taskUsage (renderer.js:312-318, preload.cjs:30); peer-token-limit is read at renderer.js:384."
+    },
+    {
+      "id": "coordination-contracts",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "CreateContract/UpdateContract/AcknowledgeContract at contracts.go:448,478,573, ContractReadiness at contract_readiness.go:13. Chain checked: contract-editor form submit -> api.createContract/updateContract (contract-editor.js:62-80, preload.cjs:35-36)."
+    },
+    {
+      "id": "coordination-dependencies",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "MaxDependencies = 32 and DB CHECK <=32 (dependencies.go:14-21). Chain checked: Inspect task (renderer.js:310) -> workspaceView.openTask -> api.taskGraph (workspace.js:272-280, preload.cjs:28)."
+    },
+    {
+      "id": "coordination-history-view",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "history.js parse/render (history.js:7-29) and renderer message() uses it for saved user messages (renderer.js:51-55); route refresh in renderPeers (renderer.js:270-273). Chain is the seed handler itself (history.js:29 Inspect button)."
+    },
+    {
+      "id": "coordination-peer-ingress",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "DefaultPeerCredentialTTL 24h, min 1 min, max 30 days (credential_expiry.go:12-14); /v1/coordination/ registered when coordination is set (acp/server.go:219-221); bind-acp/clear-acp call coordination.transport.bind/clear (agent_peers_transport_cmd.go:22-24, api/server.go:483). Desktop only lists \"overkill agent-peers configure\" under CLI only (team.js:3604); no UI. ?? stands."
+    },
+    {
+      "id": "coordination-presence",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Presence table states ready/working/waiting_for_input/busy, TTL 20 s, application-only publish (presence.go:12-40); renderPeers writes presence labels into #agent-peers (renderer.js:280-292). #agent-peers is only rendered (no binds), so entry chains cannot end there; derived chain via peer-older (renderer.js:367) is real."
+    },
+    {
+      "id": "coordination-repository-scope",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "repository_scope switches to RegisterRepositorySessionPeer (internal/api/coordination_handlers.go:55-70, repository_scope.go:143); desktop sends repositoryScope (renderer.js:371, coordination.cjs:48-50). Chain real."
+    },
+    {
+      "id": "coordination-request-review",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ReviewRequest (request_review.go:20-37) with revision checks; desktop Review only for blocked requests owned by this peer (workspace.js:287); request-review.js form submit -> api.reviewRequest (request-review.js:25-35); TUI model calls client.review (coordination-model.ts:111). Chain real."
+    },
+    {
+      "id": "coordination-usage-reconciliation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Desktop form submit -> api.reconcileUsage (usage-reconciliation.js:34-42), desktop:usage:* handlers (main.cjs:813), TUI accounting.reconcile (coordination-model.ts:168). Chain real."
+    },
+    {
+      "id": "coordination-webhooks",
+      "verdict": "fixed",
+      "changes": "seeds -ValidateCallbackDestinations; claim_note",
+      "reason": "The via_chat chain started at ValidateCallbackDestinations, a shared validator that peer_transport.go:39 also uses for remote coordination tools, so the chain went through a neighbour feature. Removed it; the feature is now ?? (honest: no UI). Added that destinations come only from OVERKILL_COORDINATION_CALLBACK_DESTINATIONS (internal/api/coordination_dispatch.go:39-46)."
+    },
+    {
+      "id": "cron-jobs",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Jobs run sh -c (cron_gateway.go:79), retries/backoff (scheduler.go:246-291), idle -> gateway disp.Handle with cronReply{} else buf.MaybeFire (cron_gateway.go:105-110), buffer flush prints to stderr (daemon.go:214-218). Chain checked: Runs button -> cli.cronRuns -> cli:overkill cron runs (team.js:3368, main.cjs:432). The Add form stays unreached because cronAdd builds args in a variable (main.cjs:419-422), which the extractor does not resolve to cli:overkill cron add (gap)."
+    },
+    {
+      "id": "daemon-lifecycle",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "pingHandler registered at daemon.go:428; daemon install only prints a unit (daemon.go:666-688). Chain checked: Start daemon button -> daemonApi.start (team.js:3337, preload.cjs:73). The Stop daemon busyButton on the same line has no ui node (mapper gap)."
+    },
+    {
+      "id": "desktop-chat-admission",
+      "verdict": "fixed",
+      "changes": "claim_note citation",
+      "reason": "server.go:656-659 is handleSSE; the /stream 409 check is handleStream at server.go:759-762. Rest checked: admitSend (renderer.js:20-26), admitted event (main.cjs:806). Chain composer submit -> submitMessage (renderer.js:154-157) real."
+    },
+    {
+      "id": "desktop-chat-palette",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "paletteActions (renderer.js:830-864) includes Checkpoints, goal, thinking levels and every SLASH command; Ctrl+K at renderer.js:894-900. Chain: palette input keydown Enter (renderer.js:887-889) real."
+    },
+    {
+      "id": "desktop-chat-view",
+      "verdict": "fixed",
+      "changes": "claim_note line swap",
+      "reason": "Stop is wired at renderer.js:148 and chat-mode at renderer.js:184 (the note had them reversed). Workspace picker renderer.js:140-141, /stream via main.cjs:799-808. Chain real."
+    },
+    {
+      "id": "desktop-exclusives-view",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "32 catalogue rows with ID fields in internal/api/exclusives.go; exclusives.status and setExclusive (chat-controls.cjs:191-212). Chain: row input change -> toggle (harness.js:271-276) real."
+    },
+    {
+      "id": "desktop-provider-settings",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Provider types openai/anthropic/custom (settings.cjs:7,79); desktop:settings saves, stops and restarts (main.cjs:743-760); Backend.start writes config.toml (backend.cjs:65). Chain real (renderer.js:133)."
+    },
+    {
+      "id": "desktop-task-inspector",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "openTask fetches task, usage and graph in parallel (workspace.js:272-289), Review/Reconcile shown at 285-287, refresh at 295. Chain real."
+    },
+    {
+      "id": "draft-stash",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "No caller of NewStashStore/StashStore outside internal/session/stash.go; no /stash in desktop/src, tui/src, gateway or agent slash code; docs/src/commands.md:40 lists it. Stub/contradicts stands."
+    },
+    {
+      "id": "extensions-registry",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "NewConfiguredManager adds skills, plugins, hook files and MCP backends (runtime_backends.go:20-37); hook files Enable/Disable unsupported (:96-97); desktop toggle -> overkill extensions enable/disable (main.cjs:402, team.js:3501). Chain real."
+    },
+    {
+      "id": "file-hooks",
+      "verdict": "fixed",
+      "changes": "ui_expected += EXT_TABS[installed] row",
+      "reason": "Hooks load from <home>/hooks per session (runtime_setup.go:227), eight points (hooks.go:11-18), AfterCompaction fired in Compact (agent.go:2343) so the /compact chain is real but incidental. HookFilesBackend.List feeds the desktop Installed tab read-only (runtime_backends.go:80-92, team.js:3499-3501); added as ui_expected, now confirmed through that chain."
+    },
+    {
+      "id": "goals",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "[GOAL] appended per turn (agent.go:1984-1989). Chain hops checked: goal-form submit -> submitMessage(\"/goal set\") (renderer.js:664) -> goalControl (renderer.js:168, 644-647) -> preload chat.goalClear (preload.cjs:82) -> createChatCalls.goal* -> goal.clear (chat-controls.cjs:144-146). The chain names goal.clear but the form path sets a goal; goal* is one JS node for three channels (known gap)."
+    },
+    {
+      "id": "history-undo-retry",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "handleAgentUndo (handlers.go:172), Retry/Undo buttons (renderer.js:686-687) -> undoLast (renderer.js:698), TUI undo/retry commands (builtin.ts:83-93), gateway /undo /retry (dispatch.go:1072-1084). Chain real."
+    },
+    {
+      "id": "kanban-board",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "BoardUserConfig has Enabled/AutoDispatch/MaxConcurrent/ReviewPipeline etc. (user_overrides.go:190-198) but only OvenActions is read (daemon.go:359-360); WrapTerminalSinkWithOven fires on any ledger task (oven.go:225-232). No kanban/oven UI in desktop or TUI. Partial/contradicts stands."
+    },
+    {
+      "id": "mcp-servers",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "mcp.NewManager when servers configured (api/server.go:299-300), startMCP (mcp_runtime.go:12-17), supervise (manager.go:171), mcpshield policy per server (manager.go:67,121). Chain: MCPBackend -> Manager.List -> overkill extensions -> Installed tab is real (runtime_backends.go:194, extensions.go:146, extensions_cmd.go:15, main.cjs:402)."
+    },
+    {
+      "id": "modules-updater",
+      "verdict": "fixed",
+      "changes": "implementation real->partial, claim_check matches->partial, ui_expected += Check modules button, claim_note",
+      "reason": "CheckForUpdates never reports updates for Go-module or git sources (modules.go:207-215) and updateGoModule is a no-op (:462-467); GitHub tarballs unpack into ~/.overkill/modules/<name> (:392), which no loader reads (skills load from ~/.overkill/skills, root.go:157). The Updates tab Check modules button exists (team.js:3624 -> main.cjs:412 modules check) but busyButton creates no ui node, so the feature is now claimed_only (extractor gap)."
+    },
+    {
+      "id": "overkill-tools-mcp",
+      "verdict": "fixed",
+      "changes": "ui_expected += renderAccountActions/primary; claim_note",
+      "reason": "The old best chain ended at the Runtimes dialog Start button, which always passes runtime (team.js:3820), and startSession skips toolsServer when a runtime is set (agent-hub.cjs:1227). An account Start button (team.js:347-348 -> startSession team.js:536-543 -> hub.start without runtime) is the real path; added it and the chain now ends there (confirmed)."
+    },
+    {
+      "id": "plugins",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "plugin.NewManager (internal/plugin/manager.go:35) has no production caller; plugin.Discover only in plugin_cmd.go:33,126, doctor checks and runtime_backends.go:49; doctor starts one client (plugin_cmd.go:141-150). Chain: plugins form submit -> cli.pluginInstall (team.js:3522) real."
+    },
+    {
+      "id": "prompt-feature-flags",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "bucket fnv32 %100 (flags.go:153-159), promptFlagSections appended via directives (fun_rpc.go:307, 316-328) installed by SetPersonalityProvider (fun_rpc.go:396); speculation gated at agent_wiring.go:115. Chain: Settings flag checkbox -> teamApi.setFeature (team.js:3546, team-extras.cjs:224) real."
+    },
+    {
+      "id": "routines",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "routine.fire over the daemon socket (routine_forwarder.go:39-51), attached per agent in sessionAgentConfigurator (agent_wiring.go:39), cooldown and action (routines.go:108-112), engine built in daemon.go:280-285. Chain real (team.js:3391)."
+    },
+    {
+      "id": "session-fork",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Branch at parent.TurnCount (handlers.go:331) and len(History) (gateway_recovery.go:131); desktop hub forkSession resumes the whole conversation (agent-hub.cjs:1495-1508). No pick-a-message fork. Chain: Fork button -> forkChat (renderer.js:688, 713) real."
+    },
+    {
+      "id": "session-plans-todos",
+      "verdict": "fixed",
+      "changes": "claim_note",
+      "reason": "The note said the desktop has no todo panel, but Memory > Tasks lists task_list from the same tasks.Store (team.js:3244, PANEL_TOOLS main.cjs:345). sessionTasks.All filters to its own session (runtime_setup.go:464-473), and the panel session is mcp-desktop, so the tab shows only that session despite saying \"across sessions\". todo.* rows are keyed by session_id (todo_handlers.go:95-115), not cross-session. TUI chain (todo-panel.tsx:55,75) real."
+    },
+    {
+      "id": "session-share",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "share loads from PostgreSQL, Render, NewUploader gist/transfer-sh (share_cmd.go:36-58, upload.go:25-40); desktop share runs the CLI (team-extras.cjs:364-366). Chain real (team.js:3590-3592)."
+    },
+    {
+      "id": "session-snapshots-export",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "dailySnapshotTick at daemon start and every 24 h (daemon.go:317,325, snapshot.go:139). Searched desktop/src and tui/src: no snapshot export/list caller; the desktop \"Export conversations\" dialog (team.js:4461-4468) exports hub trajectories, a different feature. ?? stands."
+    },
+    {
+      "id": "session-sync",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "maybeAutoPush after each streamed turn (server.go:809, 1094-1100). Settings tab syncForm writes sync.backend via teamApi.configSet (team.js:3561-3564); it stays unreached because configSet with a literal key produces no writes_cfg edge to cfg:sync.backend (gap). Derived chain real."
+    },
+    {
+      "id": "session-titles",
+      "verdict": "fixed",
+      "changes": "seeds -cfg:session.auto_title, -config.SessionConfig.AutoTitle",
+      "reason": "GenerateTitle (title.go:18) has no caller; titles come from Session.AutoTitle in PersistAgentSession (persistence.go:26-33). session.auto_title gates nothing and no exclusive row or UI writes it, so the old derived chain through the generic config.update (harness toggle) was not a title path. The chain now runs PersistAgentSession <- saveSessionState <- handleStream (server.go:1052, 787), which is how titles are actually set."
+    },
+    {
+      "id": "sessions-store",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "session.list/create/delete/audit/messages/load in handleRPC (server.go:506-530); overkill session list/show (session_cmd.go); TUI handleSessionSelect -> session.load (app.tsx:167-169). Chain real."
+    },
+    {
+      "id": "skills-manager",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Install refuses without a scanner and runs ScanDir on the staged dir (registry.go:146-171); scanner is VirusTotal only with OVERKILL_VT_API_KEY (skill_cmd.go:26-38); 13 dirs under skills/ embedded (bundled_skills.go:8). Chain real (team.js:3511)."
+    },
+    {
+      "id": "sop-procedures",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SOPEngine Execute/ApproveStep/Pause/Resume/Cancel (sop.go:125-364); daemon sop.list/create/act (procedure_rpc.go:112-128); webhook only with a token (sop_webhook_runtime.go:60-82). Chain real (team.js:3430)."
+    },
+    {
+      "id": "speculative-execution",
+      "verdict": "fixed",
+      "changes": "claim_note; ui_expected += exclusives row toggle",
+      "reason": "A Prefetcher is created and started in the CLI run path (cmd/overkill/run.go:549-551) but nothing enqueues into it; ReadCache has no reader (only SetReadCache/ReadCache accessors, agent.go:1184-1194). Prediction is a 120-token Complete of the next request (agent_wiring.go:118-136). The speculation row (exclusives.go:90, ConfigKey features.speculation) toggles it from the Exclusives view (harness.js:271-284); added as ui_expected, now confirmed."
+    },
+    {
+      "id": "standing-orders",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "PromptSnippet (standing_orders.go:176) has no caller; the store is only used by the standing_order_* tools (factory.go:279-283) and the CLI (orders.go:112-117); no prompt provider reads standing-orders.jsonl. Chain real (team.js:3210)."
+    },
+    {
+      "id": "usage-cost-tracking",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "turnCostLedger.Check evaluates daily/per-task/rolling limits (turn_cost.go:62-92, budget.go:26); usage buttons -> api.chat.usage (renderer.js:771-773). Chain real."
+    }
+  ]
+}

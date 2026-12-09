@@ -1,0 +1,173 @@
+{
+  "slice": 2,
+  "by": "reviewer-4",
+  "decisions": [
+    {
+      "id": "api-server",
+      "final": "new",
+      "reason": "slice sweep: ui_expected ui:desktop#message -> ui:desktop#composer (message is reached only through the keydown /build slash-completion branch, renderer.js:814,819; composer submit is the send control, renderer.js:154-157)"
+    },
+    {
+      "id": "at-mentions",
+      "final": "new",
+      "reason": "removed seed Agent.runAdmitted (the whole Run loop; its TUI chain via rpc:agent.send -> handleAgentSend is not the TUI path); ui_expected ui:desktop#message -> ui:desktop#composer (the old chain ended at the message keydown /build slash-completion branch, renderer.js:814,819); kept ui:tui#ChatInput"
+    },
+    {
+      "id": "beat-recorder",
+      "final": "checker",
+      "reason": "no change: verified first_success only via recordRecoverySuccess in runAdmitted (agent.go:1565; learning.go:44); stream path never calls it"
+    },
+    {
+      "id": "caveman-mode",
+      "final": "checker",
+      "reason": "no change: verified thresholds (caveman.go) and the static checkCaveman row (exclusives.go:175-176)"
+    },
+    {
+      "id": "context-budgeting",
+      "final": "new",
+      "reason": "kept checker's partial (verified: taskTimeoutFor/preCompactCheck only in runAdmitted agent.go:1365,1378; withTaskTimeout task_timeout.go:102 has no caller); added ui_expected ui:desktop#settings-form (configTOML writes soft/hard_trigger_percent, settings.cjs:193)"
+    },
+    {
+      "id": "context-chips",
+      "final": "checker",
+      "reason": "no change: verified chips wired only in createAgent (handlers.go:1486-1491)"
+    },
+    {
+      "id": "contract-driven-autonomy",
+      "final": "checker",
+      "reason": "removed seeds subagent.EnforcedTool and EnforcedTool.Execute: NewEnforcedTool (enforcer.go:162) has no caller, so their only UI chains were static interface dispatch (EnforcedTool.Name/Execute <-dispatch- tools.Tool.*); status is now via_chat through tool:delegate_task"
+    },
+    {
+      "id": "cooking-mode",
+      "final": "new",
+      "reason": "slice sweep: added ui_expected ui:desktop#settings-form (the personality level gate, fun_rpc.go:240, is set there and written by configTOML settings.cjs:191)"
+    },
+    {
+      "id": "database-migration-safety",
+      "final": "mapper",
+      "reason": "no change: verified apply() advisory locks in one tx (schema.go:17-44), 10s bound (db.go:51) and the unlocked stores cited; derived chain is the generic DB-open path"
+    },
+    {
+      "id": "desktop-backend-server",
+      "final": "new",
+      "reason": "slice sweep: ui_expected ui:desktop#message -> ui:desktop#composer plus ui:desktop#settings-form (saving settings restarts the backend: main.cjs:743-753 -> startBackend -> Backend.start, backend.cjs:65-79)"
+    },
+    {
+      "id": "docker-deployment",
+      "final": "checker",
+      "reason": "no change: verified Dockerfile/docker-compose.yml; ?? is honest"
+    },
+    {
+      "id": "doctor",
+      "final": "new",
+      "reason": "removed seeds checks.RegisterAll and checks.DefaultDeps: doctorCmd reaches both (doctor.go:57-58), and from RegisterAll the config search produced an unrelated chain (RegisterGatewayEnv -> discord token -> credentialFields -> RedactionSecrets -> chat box); now claimed_only, honest given the EXT_TABS dynamic render gap"
+    },
+    {
+      "id": "frustration-detection",
+      "final": "new",
+      "reason": "added ui_expected ui:desktop#settings-form: the personality level that gates the detector (fun_rpc.go:240,281) is set in the Settings form and written by configTOML (settings.cjs:191)"
+    },
+    {
+      "id": "hot-reload",
+      "final": "new",
+      "reason": "claim_check partial->matches (the claim promises only the watch and the live model change, both true); removed coarse seed gopkg:internal/hotreload (specific seeds cover it; best chain now starts at WireAgent, handlers.go:1559)"
+    },
+    {
+      "id": "lats-parallel-branches",
+      "final": "checker",
+      "reason": "no change: verified run.go:669-690 and the Agent.Run concurrency guard (agent.go:1292-1295)"
+    },
+    {
+      "id": "learnings",
+      "final": "checker",
+      "reason": "no change: verified Learnings add form (team.js:3223) and PANEL_TOOLS runtime dispatch (main.cjs:345-350); corrections only in runAdmitted (agent.go:1488,1572)"
+    },
+    {
+      "id": "memory-personality-soul",
+      "final": "new",
+      "reason": "slice sweep: added ui_expected ui:desktop#settings-form (behaviour-personality/behaviour-language are fields of it; configTOML writes personality.level and language, settings.cjs:191)"
+    },
+    {
+      "id": "model-fingerprint",
+      "final": "mapper",
+      "reason": "no change: verified applyRecalibrationProbe (agent_wiring.go:189-218) via ConfigureAgent (handlers.go:1614-1615) and the static context map (fingerprint.go:32-62)"
+    },
+    {
+      "id": "one-line-installer",
+      "final": "checker",
+      "reason": "no change: verified install.sh/install.ps1 headers and next steps (install.sh:1-16,215)"
+    },
+    {
+      "id": "per-item-modality-routing",
+      "final": "checker",
+      "reason": "no change: verified streamSequential (stream.go:179; sequential_stream.go:68-83) and per-request modality hint (agent.go:1921)"
+    },
+    {
+      "id": "pipeline-executors",
+      "final": "new",
+      "reason": "removed gopkg:internal/pipeline and pipeline.WithProvider: WithProvider is called by Agent.executeTool for every tool call (react.go:435), so it made the feature look directly reachable (derived) from any chat message; added pipeline.Executor and NewExecutor; status now via_chat through tool:pipeline_run"
+    },
+    {
+      "id": "project-docs-at-boot",
+      "final": "new",
+      "reason": "added ui_expected ui:desktop#settings-form: its submit saves workspaceInstructions, written as [agent.instructions] enabled by configTOML (renderer.js:135; settings.cjs:189)"
+    },
+    {
+      "id": "project-skill-evolution",
+      "final": "checker",
+      "reason": "no change: verified desktop:evolution handler builds the RPC name at runtime (main.cjs:783-797)"
+    },
+    {
+      "id": "relationship-engine",
+      "final": "new",
+      "reason": "added ui_expected ui:desktop#settings-form (personality level gate, fun_rpc.go:240; written by configTOML settings.cjs:191); fun-memo stays (renderPersonality shows the inferred style, harness.js:197-206) but is display-only"
+    },
+    {
+      "id": "retro-games-doom",
+      "final": "checker",
+      "reason": "no change: verified the embed (doom.go:15) and that wdosbox.js defines no Dos()"
+    },
+    {
+      "id": "runtime-settings-registry",
+      "final": "checker",
+      "reason": "no change: verified AgentSettings only registered (settings.go:17); MaxToolOutputChars never set from it"
+    },
+    {
+      "id": "self-update",
+      "final": "mapper",
+      "reason": "no seed or status change; corrected citations (rollback is update_cmd.go:131-149, the desktop .app refusal is rejectDesktopSelfUpdate update_integrity.go:307); claimed_only is the EXT_TABS dynamic-render gap (team.js:3624,3634), not a missing UI"
+    },
+    {
+      "id": "subagent-delegation",
+      "final": "mapper",
+      "reason": "no change: verified builtins (builtins.go:35-96), delegate modes (delegate.go:49-56) and delegate --isolate/--merge/--keep (delegate_cmd.go:61-75)"
+    },
+    {
+      "id": "terminal-ui-packaging",
+      "final": "checker",
+      "reason": "removed seeds cli:overkill tui, tuiCmd and runInkTUI (runInkTUI -> newRuntimeServices produced an unrelated cfg:vision.api_key -> credentialFields -> chat box chain); added frontendCommand (tui_launch.go:67, picks dist/entry.js or tsx); cleared ui_expected ui:tui#App (the Go launcher spawns node, no UI exposes packaging); status ??"
+    },
+    {
+      "id": "three-level-compaction",
+      "final": "new",
+      "reason": "removed seed cfg:compaction.strategy (its chains were the Exclusives ConfigKey label exclusives.go:82 plus the /doom-only detour harness.js:162,170); added ui_expected ui:desktop#settings-form (submit writes [compaction] strategy/soft/hard via configTOML, settings.cjs:193); best chain is now the real writer"
+    },
+    {
+      "id": "zero-telemetry",
+      "final": "checker",
+      "reason": "no change: verified startTelemetry gate (main.cjs:658) and the form submit (team.js:2114-2116)"
+    }
+  ],
+  "systematic_issues": [
+    "Display-only Settings fields as expected UI: behaviour-*, workspace-instructions have only renders/contains edges (fillBehaviour/readBehaviour, renderer.js:753-762), so chains can never end at them. The bindable control is ui:desktop#settings-form, whose submit (renderer.js:133-135) saves the settings and restarts the backend with configTOML writing the keys (main.cjs:743-753; settings.cjs:189-193). Swept the slice and added ui:desktop#settings-form to ui_expected in context-budgeting, three-level-compaction, frustration-detection, project-docs-at-boot, relationship-engine, cooking-mode and memory-personality-soul.",
+    "ui:desktop#message as the expected chat UI: the only binds chains into it run through the keydown slash-completion branch (renderer.js:819 -> completeSlash -> chooseBuildPlan, the /build path at renderer.js:814), not through sending. The send control is ui:desktop#composer (renderer.js:154-157). Replaced it in at-mentions, api-server and desktop-backend-server.",
+    "Whole-command or registry seeds trigger an unrelated config chain: from any seed that reaches a secret config field within 3 hops (RegisterAll -> RegisterGatewayEnv -> discord bot_token, runInkTUI -> newRuntimeServices -> vision.api_key), the search goes cfg key -> Config.credentialFields -> RedactionSecrets -> NewSessionEvolution -> createAgent -> chat box (internal/config/credentials.go:71,101; redaction.go:13). Fixed by seed choice in doctor and terminal-ui-packaging. desktop-backend-server still shows it in config[0], but its best chain is a real entry chain.",
+    "Extractor: TUI chat is mis-joined. use-chat.ts:337 streamCall(\"agent.send\") is recorded as invokes rpc:agent.send, but streamCall is GET /stream?method=agent.send (tui/src/backend/client.ts:126), handled by handleStream -> Agent.Stream (internal/api/server.go:717-775), not handleAgentSend -> Agent.Run. Every chain ending \"runAdmitted <- Run <- handleAgentSend <- rpc:agent.send <- useChat -> ui:tui#App\" is false, so Run-path-only code (preCompactCheck, taskTimeoutFor, injectLearningCorrections, recordCorrectionIfNeeded, recordRecoverySuccess, runSequential) looks reachable from the TUI. Checker-3 was right that both chat frontends stream. The fix belongs in jsextract (map streamCall(method) to http:GET /stream). For at-mentions I removed the runAdmitted seed.",
+    "/doom detour: submitMessage calls harness.handleCommand for every message (renderer.js:166), and handleCommand -> openDoom -> doomCheck -> chat.exclusives (harness.js:148-170) runs only for /doom. Anything reachable from exclusives.status (exclusiveCatalogue ConfigKey labels, check* functions) therefore seems to end at compact-now or any other submitMessage caller. Removed cfg:compaction.strategy from three-level-compaction. compact-now still counts as reached for it only through this detour (via checkSeahorse -> ResolveStrategy). The real path goes through the handleSlashCommand dispatcher, which the graph does not cross.",
+    "Always-called plumbing as seeds makes model-called tools look directly reachable: pipeline.WithProvider runs in Agent.executeTool on every tool call (react.go:435), and EnforcedTool.Name/Execute reach createAgent only through static interface dispatch, although NewEnforcedTool has no caller. Removed both (pipeline-executors and contract-driven-autonomy are now via_chat). Not changed, outside the work list: harness-events-in-context has the same pattern with Agent.emit (its best chain is emit <- Compact <- slash autocompletion).",
+    "Coarse gopkg seeds remain where specific seeds already cover the feature: hot-reload (removed) and pipeline-executors (removed). Removing them moved the best chain off arbitrary package members (NewLogReporter, WithProvider).",
+    "Fun page: show() is one function for open, back and Escape. The open button binds through a loop over navButtons (harness.js:136), so the graph has no binds edge for it. Fun-page features (beat-recorder, model-fingerprint) therefore end at the Escape keydown (harness.js:138), which calls show(\"chat\"). They stay derived, and the expected fun-memo/fun-milestones are display-only.",
+    "EXT_TABS dynamic render (team.js:3634) confirmed: Health, Services and Updates tabs call cli.doctor, doctorBackup/doctorRestore and cli.updateCheck (team.js:3530,3596-3598,3624) with no binds edge (busyButton). doctor and self-update are claimed_only for this reason, not for a missing UI.",
+    "Accepted weak first hop: entry chains from cfg:personality.level, cfg:agent.instructions.enabled and similar keys start with settings.cjs validateExclusives, which only names the key in EXCLUSIVE_MANAGED (settings.cjs:44,63) to drop it from the generic Exclusives map. The rest of the chain is real (persist <- save <- ipc:desktop:settings, main.cjs:750; settings.cjs:140-146), and the same handler restarts the backend with configTOML writing the key (settings.cjs:189-191). So the endpoint, ui:desktop#settings-form, is correct, and the config[0] chain shows the true writer."
+  ]
+}

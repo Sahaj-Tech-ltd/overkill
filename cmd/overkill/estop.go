@@ -150,8 +150,8 @@ func collectEstopTargets() []int {
 	}
 
 	// 2. Session owners.
-	if home, err := os.UserHomeDir(); err == nil {
-		root := filepath.Join(home, ".overkill", "sessions")
+	if home, err := overkillHomeDir(); err == nil {
+		root := filepath.Join(home, "sessions")
 		entries, _ := os.ReadDir(root)
 		for _, e := range entries {
 			if !e.IsDir() {

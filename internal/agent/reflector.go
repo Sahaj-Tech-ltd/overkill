@@ -87,3 +87,21 @@ func (a *Agent) getReflector() (Reflector, int) {
 	defer a.verifierMu.RUnlock()
 	return a.reflector, a.reflectionBudget
 }
+
+// reflexionNoticeText is the one-line status shown to streaming clients
+// when a reflexion note is added after a failed tool call.
+func reflexionNoticeText(toolName string, r Reflection) string {
+	text := "after " + toolName + " failed"
+	if r.Mode != "" {
+		text += " (" + r.Mode + ")"
+	}
+	if r.Hypothesis != "" {
+		text += ": " + r.Hypothesis
+	} else if r.RootCause != "" {
+		text += ": " + r.RootCause
+	}
+	if runes := []rune(text); len(runes) > 200 {
+		text = string(runes[:200]) + "…"
+	}
+	return text
+}

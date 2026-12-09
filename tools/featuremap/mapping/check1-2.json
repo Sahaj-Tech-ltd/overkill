@@ -1,0 +1,330 @@
+{
+  "slice": 2,
+  "by": "checker-3",
+  "verdicts": [
+    {
+      "id": "adaptive-modality",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "decideModality (reflect_before.go:215-275) and the hint append (agent.go:1921) match the note; HasADHD/IsOnMobile are never set (only reflect_before.go:134,136,222,251 mention them); tts.speak is a real tool (internal/tools/tts/tts.go:37). Best chain hops verified (stream.go:301,94,59,51; server.go:775,367; backend.cjs:149; main.cjs:806,799; preload.cjs:17; renderer.js:175,603)."
+    },
+    {
+      "id": "api-server",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "server.go:363-367 mounts the routes; output chain hops verified (server.go:686,838,904; renderer.js:218,195,24). The chain starts at handleSSE although the desktop only uses /stream (backend.cjs:149); consumeStreamEvents is shared with handleStream (server.go:786), so the event path is still real."
+    },
+    {
+      "id": "at-mentions",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "mentions.go:25-26,45 and agent.go:1462-1476 confirm 10 files / 16 KB; the stream path also loads mentions (stream.go:221); child agents disable it (childruntime/runtime.go:155)."
+    },
+    {
+      "id": "beat-recorder",
+      "verdict": "fixed",
+      "changes": "claim_check matches->partial; removed seed api.Server.attachExclusives",
+      "reason": "first_success is fired only by recordRecoverySuccess in runAdmitted (agent.go:1565; learning.go:44); stream.go never calls it, so desktop/TUI chats over /stream (server.go:775) never record first_success. attachExclusives is a generic wiring function (fun_rpc.go:393-397)."
+    },
+    {
+      "id": "caveman-mode",
+      "verdict": "fixed",
+      "changes": "claim_note corrected",
+      "reason": "Thresholds verified (caveman.go:36-75, applyCaveman caveman.go:110-125, agent.go:1993; tokenizer at handlers.go:1384). The note said there is no indicator, but the best chain ends at a static Exclusives row (exclusives.go:58,175-176); note now says so."
+    },
+    {
+      "id": "config-editor",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Subcommands at config_cmd.go:18-187; desktop configShow/configSet via team-extras.cjs:234-235 and team.js:3553-3563; best chain hops verified (team.js:3561,3563)."
+    },
+    {
+      "id": "context-budgeting",
+      "verdict": "fixed",
+      "changes": "claim_check matches->partial",
+      "reason": "taskTimeoutFor (agent.go:1365, task_timeout.go:24-36) and preCompactCheck (agent.go:1378) are only called from runAdmitted; the streaming chat path runs only checkBudget (stream.go:291). Best chain hops verified (handlers.go:542; server.go:534; ConfigTab.tsx:262,201)."
+    },
+    {
+      "id": "context-chips",
+      "verdict": "fixed",
+      "changes": "removed seed api.Server.createAgent",
+      "reason": "createAgent is the whole API agent builder and produced an unrelated config chain to agent.max_turns (handlers.go:1383 -> settings.cjs:189). Chips are wired at handlers.go:1487-1491; SetChipManager still reaches the chat UI through createAgent."
+    },
+    {
+      "id": "contract-driven-autonomy",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Values agree (SetDriverFactory has no caller; delegate.go:104-106 returns the driver-factory error; NewEnforcedTool enforcer.go:162 has no caller). But the best chain entry[2] is not a runtime path: EnforcedTool.Name <-dispatch- tools.Tool.Name <-uses- Registry.Register (enforcer.go:171, tool.go:99) is a static interface-dispatch edge; no EnforcedTool is ever constructed or registered, so ui_status derived overstates it (honest status would be via_chat through tool:delegate_task)."
+    },
+    {
+      "id": "cooking-mode",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "fun_rpc.go:248-250 adds the Acknowledge directive; gated by Level()!=off (fun_rpc.go:240). Best chain hops verified (chat-controls.cjs:180; main.cjs:866; preload.cjs:82; harness.js:61,220,126,138)."
+    },
+    {
+      "id": "database-migration-safety",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Best chain hops verified (runtimedb/database.go:91; database_runtime.go:47; cron_cmd.go:170,457,451; main.cjs:432,480; preload.cjs:68; team.js:3368). The chain is a generic DB-open path to the cron Runs button; there is no migration UI, which is expected for this feature."
+    },
+    {
+      "id": "desktop-app-distribution",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "package-desktop-dev.mjs:2,79-81 and windows-package-desktop.mjs:111-122 carry distributionReady:false; main.cjs:119-120 resolves bundled bin/postgres. Packaging scripts are outside the graph."
+    },
+    {
+      "id": "desktop-backend-server",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "desktop_cmd.go:33 (hidden), 76-78 (gateways cleared), 87 (localdb), 156-158 (serveDesktopAPI starts api.Server); backend.cjs:79 spawns it."
+    },
+    {
+      "id": "desktop-fun-view",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "harness.js:175-224 renders fact, quote, kitchen, memo and milestones; the unreached expected ids are display-only (renders, no binds), so entry chains cannot end at them."
+    },
+    {
+      "id": "docker-deployment",
+      "verdict": "fixed",
+      "changes": "removed seeds commandDatabaseOptions and runInkTUI",
+      "reason": "Both are generic helpers (DATABASE_URL for every command; the TUI launcher) and produced a chain to the cron Runs button. Dockerfile:1-40 and docker-compose.yml confirm the note; with the files outside the graph the honest status is ??."
+    },
+    {
+      "id": "doctor",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Values agree (doctor.go; Health tab team.js:3528-3530; Services backup/restore team.js:3596-3598). The best chain config[0] is unrelated to doctor: RegisterGatewayEnv -> cfg:gateways.discord.bot_token -> Config.credentialFields -> RedactionSecrets -> NewSessionEvolution -> chat box (gateway_env.go:105, credentials.go:71, redaction.go:13, evolution_runtime.go:68). The real UI (Health tab) is missed because EXT_TABS render functions are dispatched dynamically (team.js:3634)."
+    },
+    {
+      "id": "failed-hypotheses",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "behavior_ticker.go:107-114, factory.go:320-322 verified. The desktop Memory dialog lists them (team.js:3274) via memCall -> overkillTools.call -> desktop:tools:call with a runtime tool name (main.cjs:345-350); the graph cannot join that, so via_chat is the extractor limit."
+    },
+    {
+      "id": "file-state-tracker",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "RecordRead/RecordWrite (filestate.go:28,45) have no callers (grep). No frontend references it."
+    },
+    {
+      "id": "frustration-detection",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "score needs >=2 (frustration.go:61,98-150); IsHot directive at fun_rpc.go:289; observeTurnInput is called on agent.send, /sse and /stream (handlers.go:82; server.go:674,774)."
+    },
+    {
+      "id": "fun-facts",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "FunFact has only Category and Fact (funfacts.go:12-15); 23 entries; the \"23% more bugs\" line is at funfacts.go:114."
+    },
+    {
+      "id": "git-worktrees",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Worktree tools at factory.go:345-350; team-extras.cjs:303-322 calls overkill worktree list/prune. team-worktrees-open is unreached because SIDE_ACTIONS binds by a loop (team.js:4431-4441)."
+    },
+    {
+      "id": "harness-events-in-context",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only bus subscriber agent_wiring.go:67; preToolRedTeamCheck only emits (red_team_trigger.go:84-95; react.go:172). Best chain hops verified (agent.go:2448; slash_commands.go:195; chat-tools.js:16,38; renderer.js:821,823)."
+    },
+    {
+      "id": "hot-reload",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Code facts agree (hotreload_runtime.go:26-29 watches skills/agents/plugins/user.yaml; agent_wiring.go:197-240 applies only basic.model). But the claim says only that it watches those paths and applies the model change live, which is what the code does, so claim_check could be matches rather than partial. Left as partial."
+    },
+    {
+      "id": "ide-integration",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "ide-bridge.cjs protocol and team.js:1148 (Open) verified; ide/vscode/extension.js is outside the graph."
+    },
+    {
+      "id": "knowledge-introspection",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "generators.go:15,37-50 send only the file-type name. Note: the desktop allow-lists overkill_introspect and skill_extract in PANEL_TOOLS (main.cjs:345), but no renderer calls them, so there is still no UI."
+    },
+    {
+      "id": "lats-parallel-branches",
+      "verdict": "fixed",
+      "changes": "removed seeds cmd/overkill.runCmd and cli:overkill run; claim_note adds the Agent.Run guard",
+      "reason": "runCmd/cli:overkill run produced an unrelated config chain to agent.max_turns (run.go:67,258). Agent.Run rejects concurrent calls (agent.go:1294-1296), so the second branch fails immediately: not parallel and not isolated (run.go:669-690). No frontend references --lats, so ?? is honest."
+    },
+    {
+      "id": "learnings",
+      "verdict": "fixed",
+      "changes": "claim_check matches->partial; added seed MEMORY_TABS[learnings].render.on:add:submit",
+      "reason": "Corrections are injected and recorded only in runAdmitted (agent.go:1488,1572), not on the /stream chat path. The Learnings tab add form (team.js:3223) is the feature UI; it now chains (confirmed). The backend leg is a runtime tool name (main.cjs:346-350)."
+    },
+    {
+      "id": "managed-local-database",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Local DB flags on run/tui/serve/daemon start (database_runtime.go:50-53; also tools mcp, tools_mcp_cmd.go:138); database.cjs:1-15 Docker postgres:16."
+    },
+    {
+      "id": "memo-thinking-indicator",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "createMemo (harness-core.js:31) and harness.js:34-45 drive memo-line; those ids are display-only, so the chain ends at the Exclusives row instead."
+    },
+    {
+      "id": "memory-personality-soul",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "handlers.go:1455-1460 (soul file), 1330 (WithPromptStyle), exclusives_config.go:42-48 verified; Save soul.md chain verified (team.js:3201)."
+    },
+    {
+      "id": "model-fingerprint",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "sessionAgentConfigurator -> applyRecalibrationProbe (agent_wiring.go:41,189; runtime_setup.go:381)."
+    },
+    {
+      "id": "movie-quotes",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "renderQuote chain verified (harness.js:224); fun.quote gating per note."
+    },
+    {
+      "id": "one-line-installer",
+      "verdict": "fixed",
+      "changes": "removed seeds updateAssetName and defaultUpdateRepo",
+      "reason": "Both are self-update code (update_integrity.go:125; update_cmd.go:24), not the installer. install.sh:1-16,215 and install.ps1:1-10,172 confirm the note; the website line (index.html:218) is wrong."
+    },
+    {
+      "id": "open-source-dual-license",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "LICENSE-MIT and LICENSE-APACHE exist; README.md:12 badge."
+    },
+    {
+      "id": "per-item-modality-routing",
+      "verdict": "fixed",
+      "changes": "removed seed Agent.handleSlashCommand; added Agent.streamSequential",
+      "reason": "handleSlashCommand dispatches every slash command (its chain ended at ui:tui#key:global:toggleMode); /think is already seeded (slash_commands.go:181-193). The /stream chats run items through streamSequential (stream.go:179; sequential_stream.go:11), which the mapper missed."
+    },
+    {
+      "id": "pipeline-executors",
+      "verdict": "fixed",
+      "changes": "removed seed Agent.executeTool",
+      "reason": "executeTool dispatches every tool; pipeline.WithProvider (react.go:435) keeps the provider link. runtime_setup.go:309 and context.go:40-50 verified."
+    },
+    {
+      "id": "playbooks",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Refine cap (playbooks.go:198-201), tools at factory.go:302-310. The Memory dialog lists playbooks (team.js:3227) through memCall with a runtime tool name, so via_chat is an extractor limit."
+    },
+    {
+      "id": "pre-push-check",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "runCheck has no test step (check.go:39-78); push.go never calls runCheck; scripts/pre-push.sh:25-26 runs go test. No frontend calls overkill check/push (desktop git panel uses plain git push, git-panel.cjs:109)."
+    },
+    {
+      "id": "project-docs-at-boot",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "Only AGENTS.md is read (source.go:116); limits 32/64 KB; disabled by default; desktop toggle workspace-instructions written by settings.cjs:189."
+    },
+    {
+      "id": "project-skill-evolution",
+      "verdict": "fixed",
+      "changes": "added seed js:desktop/src/main.cjs#ipc:desktop:evolution",
+      "reason": "The Project skills panel calls preload overkill.evolution -> ipc desktop:evolution whose handler calls backend.call('evolution.'+operation) (main.cjs:783-797); with that handler seeded the chain reaches ui:desktop#skill-generate (evolution.js:15,50)."
+    },
+    {
+      "id": "prompt-compression",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SetPromptCompressor (agent.go:615), NewAgentPromptCompressor (prompt_compress.go:122) and PromptCompress (config.go:708) have no production callers/readers (grep)."
+    },
+    {
+      "id": "reflexion-notes",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SetReflector (reflector.go:57) and newReflectorAdapter (reflector_adapter.go:21) have no callers; getReflector gate at stream.go:781."
+    },
+    {
+      "id": "relationship-engine",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "fun_rpc.go:243-266 (style, blind spot, cold start) and 291-303 (style directives) verified."
+    },
+    {
+      "id": "repo-map",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "insertRepoMap palette chain verified (team.js:2756,2808,2841). team-repomap-open is unreached because SIDE_ACTIONS binds sidebar buttons in a loop (team.js:4438,4441)."
+    },
+    {
+      "id": "retro-games-doom",
+      "verdict": "fixed",
+      "changes": "claim_note corrected",
+      "reason": "The embed is //go:embed *.wasm *.js *.conf *.json *.jsdos (doom.go:15), so dosbox.conf and jsdos.json ship too; wdosbox.js defines no Dos(), and the page calls Dos() (doom.go:35). Contradicts stays."
+    },
+    {
+      "id": "runtime-settings-registry",
+      "verdict": "fixed",
+      "changes": "removed seed internal/agent.defaultMaxToolOutput",
+      "reason": "defaultMaxToolOutput serves agent.Config.MaxToolOutputChars (agent.go:1076,1092-1099), which nothing sets from the registry; its chain to the chat box described the agent, not the registry. No frontend references settings.toml or UISchema, so ?? is honest."
+    },
+    {
+      "id": "self-update",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "update_cmd.go/update_integrity.go verified; CheckUpdateAsync has no caller. The desktop Updates tab \"Check backend\" button calls cli.updateCheck (team.js:3624 -> main.cjs:411), but the tab render is dispatched via EXT_TABS.find(...).render (team.js:3634), so the chain is missed (false ??claimed)."
+    },
+    {
+      "id": "self-writing-skills",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "factory.go:182-183 (skill_extract dir), 330-331 (learn_record); agent-hub.cjs:2149 suggests after 8+ tool calls."
+    },
+    {
+      "id": "setup-wizards",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "wizard.tsx:5-10 imports welcome/provider/model/tts/vision/gateway; internal/auth is imported only by internal/providers/oauth.go."
+    },
+    {
+      "id": "situational-reflection",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "reflectBeforeAction sets only IsLateNight (agent.go:3029-3038)."
+    },
+    {
+      "id": "subagent-delegation",
+      "verdict": "agree",
+      "changes": "",
+      "reason": "SubagentPanel chain verified (subagent-panel.tsx:72,61); contract mode unwired per delegate.go:104-106."
+    },
+    {
+      "id": "terminal-ui-packaging",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Values agree (tui_launch.go:20-62; release.sh:2; no tui in install.sh/install.ps1/desktop packagers; Dockerfile:29-31). But the best chain config[0] is unrelated: runInkTUI -> newRuntimeServices -> cfg:vision.api_key -> credentialFields -> RedactionSecrets -> chat box (runtime_setup.go:167; credentials.go:101). No UI exposes packaging; honest status would be ??."
+    },
+    {
+      "id": "three-level-compaction",
+      "verdict": "dispute",
+      "changes": "",
+      "reason": "Values agree (lcm levels compactor.go:14-19; auto resolves to seahorse with durable PG, compaction_strategy.go:25-29). The best chain entry[1] reaches compact-now through a /doom-only branch (renderer.js:166 -> harness.js:170 handleCommand -> openDoom -> doomCheck harness.js:162,148) and an Exclusives row that only names compaction.strategy as a ConfigKey string (exclusives.go:82). The real path is compact-now -> submitMessage('/compact') (renderer.js:603) -> /stream -> slash /compact -> Agent.Compact."
+    },
+    {
+      "id": "zero-telemetry",
+      "verdict": "fixed",
+      "changes": "added ui_expected ui:desktop#team-telemetry-form",
+      "reason": "startTelemetry returns unless enabled+endpoint (main.cjs:655-658). The telemetry form submit (team.js:2114-2116) saves the opt-in; with it expected the feature is confirmed."
+    }
+  ]
+}

@@ -18,15 +18,18 @@ import (
 )
 
 func TestStandaloneCLIAutomaticMemoryPersistsAcrossProcessRestart(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
 	binary := filepath.Join(t.TempDir(), "overkill")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
+	// The build gets its own budget; a cold build can take minutes on CI.
+	buildCtx, buildCancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	build := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "CLI build: %s", output)
+	buildCancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
 	home, workspace := t.TempDir(), t.TempDir()
 	var mu sync.Mutex
 	var prompts []string

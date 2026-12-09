@@ -52,6 +52,13 @@ func (t *FailHypoSearchTool) WithCurrentModel(m CurrentModelProvider) *FailHypoS
 
 func (t *FailHypoSearchTool) Name() string { return "failhypo_search" }
 
+var failhypoSearchToolSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Case-insensitive substring matched against subject, hypothesis and reason. Empty returns all records."},"limit":{"type":"integer","description":"Maximum records to return. Default 20."},"model_id":{"type":"string","description":"Restrict to records from this model; defaults to the active model when wired. Pass \"*\" to include every model."}}}`)
+
+func (t *FailHypoSearchTool) Description() string {
+	return "Search the record of previously failed hypotheses/approaches, newest first. Use before retrying a fix or debugging path to avoid repeating something already known not to work."
+}
+func (t *FailHypoSearchTool) Schema() json.RawMessage { return failhypoSearchToolSchema }
+
 type failhypoSearchInput struct {
 	// Query: substring matched (case-insensitive) against subject,
 	// hypothesis, and reason. Empty query returns the full store —

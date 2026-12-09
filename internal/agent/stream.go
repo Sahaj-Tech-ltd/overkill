@@ -24,6 +24,12 @@ const (
 	EventError
 	EventStatus
 	EventReasoning
+	// EventAdvisory carries an agent bus lifecycle event (red-team
+	// recommendation, reflexion, blocked tool call, budget warning, ...)
+	// to a streaming client. Phase holds the event kind, Content a one-line
+	// description and Metadata the bus payload. The agent never puts these
+	// on its own stream; the API server merges them in while a turn streams.
+	EventAdvisory
 )
 
 type StreamEvent struct {
@@ -137,12 +143,23 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				return ch, nil
 			}
 		}
+		a.emit("user_message", map[string]any{"content": userInput, "session_id": a.SessionID()})
 
 		// §7.5 Slash command fast-path: parse slash commands in the streaming
 		// path so /safe, /auto, /yolo, /plan, /build, /think, and /compact
 		// work from TUI and all 8 gateways (not just non-streaming RPC).
+		if msg, handled := a.handleHostSlash(ctx, userInput); handled {
+			ch := make(chan StreamEvent, 1)
+			ch <- StreamEvent{
+				Type:   EventDone,
+				Result: &RunResult{Response: msg, Model: a.Model()},
+				Model:  a.Model(),
+			}
+			close(ch)
+			return ch, nil
+		}
 		if sc := ParseSlashCommand(userInput); sc != nil {
-			msg, handled := a.handleSlashCommand(sc)
+			msg, handled := a.handleSlashCommandContext(ctx, sc)
 			if handled && (sc.Command != "build" || !a.hasFreshLoadedPlan()) {
 				ch := make(chan StreamEvent, 1)
 				ch <- StreamEvent{
@@ -153,6 +170,15 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				close(ch)
 				return ch, nil
 			}
+		} else if msg, handled := a.handleExternalSlash(ctx, userInput); handled {
+			ch := make(chan StreamEvent, 1)
+			ch <- StreamEvent{
+				Type:   EventDone,
+				Result: &RunResult{Response: msg, Model: a.Model()},
+				Model:  a.Model(),
+			}
+			close(ch)
+			return ch, nil
 		}
 
 	}
@@ -205,6 +231,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 			a.mu.Unlock()
 		}
 
+		a.beginDigestTurn()
 		a.mu.Lock()
 		a.history = append(a.history, providers.Message{
 			Role:        "user",
@@ -264,6 +291,7 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 		// Emit status: thinking phase
 		sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "thinking"})
 
+		a.resetLoops()
 		runResult := &RunResult{
 			Model: a.Model(),
 		}
@@ -293,14 +321,17 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 				return
 			}
 
-			prov := a.provider
+			prov := a.currentProvider()
 			if prov == nil {
 				sendStreamEvent(ctx, out, StreamEvent{Type: EventError, Error: fmt.Errorf("agent: provider not configured (Config.Provider was nil)")})
 				return
 			}
 			req := a.buildRequest(ctx)
+			for _, n := range a.takeStreamNotices() {
+				sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: n.Phase, Content: n.Content})
+			}
 
-			if err := checkGoalBudget(ctx); err != nil {
+			if err := checkModelCall(ctx); err != nil {
 				sendStreamEvent(ctx, out, StreamEvent{Type: EventError, Error: err})
 				return
 			}
@@ -332,6 +363,10 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 					return nil
 				}
 				accounted = true
+				recordSpend(ctx, req.Model, usage)
+				if obs := a.usageObserver.Load(); obs != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
+					func() { defer func() { _ = recover() }(); obs.fn(req.Model, usage) }()
+				}
 				return modelusage.RecordAccounting(modelusage.WithSample(ctx, req.Model, usageReported && usageComplete), usage)
 			}
 			// Also publish the last known cumulative usage on cancellation or
@@ -590,6 +625,13 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 							return v
 						}(),
 					})
+					// Notify subscribers (plugins, journal) before execution,
+					// as the non-streaming loop does.
+					a.emit("tool_call", map[string]any{
+						"tool":       call.Name,
+						"input":      call.Arguments,
+						"session_id": a.SessionID(),
+					})
 
 					if a.hooks != nil {
 						a.hooks.Fire(ctx, hooks.BeforeToolCall, hooks.Event{
@@ -599,8 +641,8 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 						})
 					}
 
-					if !a.checkToolApproval(call.Name, call.Arguments) {
-						deniedErr := fmt.Errorf("tool %q denied by user", call.Name)
+					if !a.checkToolCallApproval(ctx, call.ID, call.Name, call.Arguments) {
+						deniedErr := a.denialError(call.Name, call.Arguments)
 						toolResults[idx] = ToolResult{
 							ToolCallID: call.ID,
 							ToolName:   call.Name,
@@ -811,6 +853,22 @@ func (a *Agent) streamWithAttachments(ctx context.Context, userInput string, att
 						"confidence": refl.Confidence,
 						"session_id": a.SessionID(),
 					})
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "reflexion", Content: reflexionNoticeText(tr.ToolName, refl)})
+				}
+			}
+
+			// Loop detector: a note steers the next call; a stop ends the turn.
+			if v := a.handleLoops(toolCalls, toolResults); v != nil {
+				sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "loop_detected", Content: v.Note})
+				if v.Stop {
+					a.appendMessage(providers.Message{Role: "assistant", Content: v.Note})
+					runResult.Response = v.Note
+					runResult.Blocked = true
+					runResult.BlockReason = v.Note
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventStatus, Phase: "blocked"})
+					finished = true
+					sendStreamEvent(ctx, out, StreamEvent{Type: EventDone, Result: runResult, Model: runResult.Model, Tokens: runResult.TotalTokens})
+					return
 				}
 			}
 		}

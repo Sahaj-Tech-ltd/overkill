@@ -184,11 +184,11 @@ func printScanResult(r safety.Result) {
 // resolveSkillDirs reproduces the bundled+user dir picks setupAgent
 // uses, kept here so CLI subcommands run without a full agent.
 func resolveSkillDirs() (string, string, error) {
-	home, err := os.UserHomeDir()
+	home, err := overkillHomeDir()
 	if err != nil {
 		return "", "", err
 	}
-	userDir := filepath.Join(home, ".overkill", "skills")
+	userDir := filepath.Join(home, "skills")
 	// Bundled dir convention — same as setupAgent's wiring. If the
 	// binary doesn't ship a bundled dir we just pass empty.
 	bundledDir := os.Getenv("OVERKILL_BUNDLED_SKILLS")

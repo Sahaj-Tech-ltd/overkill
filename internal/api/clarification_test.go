@@ -95,3 +95,24 @@ func TestClarificationCancellationAndConcurrentQuestionPreserveOwner(t *testing.
 	_, err := s.handleAgentAnswer(t.Context(), []byte(`{"session_id":"one","question_id":"forged","from":"peer"}`))
 	require.NotNil(t, err)
 }
+
+func TestToolApprovalsAreAskedAsClarifications(t *testing.T) {
+	s := &Server{}
+	a := &agent.Agent{}
+	a.SetAutoMode("yolo")
+	s.wireQuestionFunc(a, "chat")
+	s.wireApprovalFunc(a, "chat")
+	got := make(chan bool, 1)
+	go func() { got <- a.CheckToolApprovalForTest("shell", `{"command":"git push --force"}`) }()
+	q := pendingClarification(t, s, "chat")
+	require.Contains(t, q["question"], "Allow shell?")
+	require.Contains(t, q["question"], "git push --force")
+	require.Equal(t, []string{"Allow once", "Allow for the rest of this chat", "Deny"}, q["choices"])
+	require.Nil(t, answerClarification(s, "chat", q["question_id"].(string), "", 2, false))
+	require.False(t, <-got, "Deny refuses the tool")
+
+	go func() { got <- a.CheckToolApprovalForTest("shell", `{"command":"rm -rf dist"}`) }()
+	q = pendingClarification(t, s, "chat")
+	require.Nil(t, answerClarification(s, "chat", q["question_id"].(string), "", 0, false))
+	require.True(t, <-got, "Allow once runs it")
+}

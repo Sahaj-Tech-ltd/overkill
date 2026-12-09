@@ -28,6 +28,8 @@ type Setting =
       type: "enum";
       value: string;
       options: string[];
+      /** Display text per option value; the raw value is shown when absent. */
+      optionLabels?: Record<string, string>;
       onChange: (v: string) => void;
     }
   | {
@@ -35,6 +37,8 @@ type Setting =
       label: string;
       type: "managedEnum";
       value: string;
+      /** Shown while editing, e.g. "number or unlimited". */
+      hint?: string;
       onChange: (v: string) => void;
     }
   | {
@@ -43,6 +47,25 @@ type Setting =
       type: "text";
       value: string;
     };
+
+// security.autonomy_level values accepted by internal/config/validate.go,
+// with what each one does. Applies to sessions started after the change.
+export const AUTONOMY_LEVELS = [
+  "supervised",
+  "safe",
+  "yolo",
+  "auto",
+  "readonly",
+  "full",
+];
+export const AUTONOMY_LABELS: Record<string, string> = {
+  supervised: "Default — runs tools without asking",
+  safe: "Safe — asks before every tool",
+  yolo: "Yolo — asks only for dangerous commands",
+  auto: "Auto — never asks, reviews its own answers",
+  readonly: "Read-only — blocks every write",
+  full: "Full — runs tools without asking",
+};
 
 interface ConfigTabProps {
   backend: BackendClient;
@@ -62,15 +85,53 @@ interface ConfigResponse {
   };
   thinking: {
     level: string;
+    /** Budget a request carries now (0 while thinking is off). */
     budget_tokens: number;
+    /** Configured override; null/absent = the level's default budget. */
+    budget_tokens_override?: number | null;
+    level_budget_tokens?: number;
   };
   system_prompt: string;
   security?: {
     autonomy_level?: string;
     sandbox_enabled?: boolean;
+    bash_validators?: boolean;
+    /** Docker answers and the image is usable (internal/api/safety_walls.go). */
+    sandbox_available?: boolean;
+    sandbox_status?: string;
+    sandbox_reason?: string;
+  };
+  deploy_hours?: {
+    enabled?: boolean;
+    action?: string;
+    /** Configured windows and scope in words (internal/api/exclusives_config.go). */
+    summary?: string;
+    /** The risky window in force right now, when one is. */
+    active_window?: string;
+  };
+  loop_detection?: {
+    enabled?: boolean;
+    action?: string;
   };
   session?: {
     auto_title?: boolean;
+    max_sessions?: number;
+    archive_dir?: string;
+    retention?: {
+      last_run?: string;
+      last_archived?: number;
+      last_error?: string;
+    };
+  };
+  git_snapshots?: {
+    enabled?: boolean;
+    keep?: number;
+  };
+  autocommit?: {
+    test_pass?: boolean;
+    build_green?: boolean;
+    lint_clean?: boolean;
+    patch_applied?: boolean;
   };
   cost?: {
     daily_limit?: number;
@@ -193,6 +254,10 @@ export function ConfigTab({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [scrollOffset, setScrollOffset] = useState(0);
 
+  // Inline editor for managedEnum rows: Enter opens it on the selected row,
+  // Enter saves through the row's onChange, Esc closes settings unsaved.
+  const [editing, setEditing] = useState<{ id: string; buffer: string } | null>(null);
+
   const changeSummaryRef = useRef<string[]>([]);
   const isDirtyRef = useRef(false);
 
@@ -281,21 +346,57 @@ export function ConfigTab({
     [backend],
   );
 
+  // Whole-number settings shown as an enum of presets; the current value is
+  // always one of the choices, and the patch sends a number.
+  const persistNumber = useCallback(
+    (path: string[], label: string, currentVal: number) => {
+      return (v: string) => {
+        const n = parseInt(v, 10);
+        if (!Number.isFinite(n) || n < 0) return;
+        isDirtyRef.current = true;
+        changeSummaryRef.current.push(`${label}: ${currentVal} → ${n}`);
+        setConfig((prev) => {
+          if (!prev) return prev;
+          const next = structuredClone(prev);
+          if (isRecord(next)) setNested(next, path, n);
+          return next;
+        });
+        backend
+          .call("config.update", { patch: buildPatch(path, n) })
+          .catch((err: unknown) => {
+            log.error("config.update (persistNumber) failed:", err);
+            setConfig((prev) => {
+              if (!prev) return prev;
+              const next = structuredClone(prev);
+              if (isRecord(next)) setNested(next, path, currentVal);
+              return next;
+            });
+          });
+      };
+    },
+    [backend],
+  );
+
   // ─── Build settings list from config ─────────────────────────────────────
 
   const allSettings = useMemo<Setting[]>(() => {
     if (!config) return [];
     const agent = config.agent;
     const ui = config.ui;
-    const thinking = config.thinking ?? { level: "off", budget_tokens: 0 };
+    const thinking: ConfigResponse["thinking"] = config.thinking ?? { level: "off", budget_tokens: 0 };
     const security = config.security ?? {};
     const session = config.session ?? {};
+    const gitSnapshots = config.git_snapshots ?? {};
+    const autocommit = config.autocommit ?? {};
+    const deployHours = config.deploy_hours ?? {};
+    const loopDetection = config.loop_detection ?? {};
     const cost = config.cost ?? {};
     const compaction = config.compaction ?? {};
 
     const settings: Setting[] = [
       {
         id: "agent.default_provider",
+        hint: "provider name",
         label: "Default provider",
         type: "managedEnum" as const,
         value: agent.default_provider ?? "",
@@ -307,6 +408,7 @@ export function ConfigTab({
       },
       {
         id: "agent.default_model",
+        hint: "model id",
         label: "Default model",
         type: "managedEnum" as const,
         value: agent.default_model ?? "",
@@ -318,6 +420,7 @@ export function ConfigTab({
       },
       {
         id: "agent.max_output_tokens",
+        hint: "number, or unlimited",
         label: "Max output tokens",
         type: "managedEnum" as const,
         value:
@@ -326,7 +429,8 @@ export function ConfigTab({
             : "unlimited",
         onChange: (v: string) => {
           const numVal: number | null =
-            v === "unlimited" ? null : parseInt(v, 10);
+            v.trim() === "" || v.trim() === "unlimited" ? null : parseInt(v, 10);
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Max output tokens: ${agent.max_output_tokens ?? "unlimited"} → ${v}`,
@@ -384,11 +488,49 @@ export function ConfigTab({
       {
         id: "thinking.budget_tokens",
         label: "Thinking budget",
-        type: "text" as const,
+        type: "managedEnum" as const,
+        hint: "tokens (1024 or more), or default",
         value:
-          thinking.budget_tokens != null
-            ? `${thinking.budget_tokens} tokens`
-            : "not set",
+          thinking.budget_tokens_override != null
+            ? `${thinking.budget_tokens_override} tokens`
+            : `default (${thinking.level_budget_tokens ?? thinking.budget_tokens ?? 0} tokens)`,
+        onChange: (v: string) => {
+          const trimmed = v.trim().toLowerCase();
+          const numVal: number | null =
+            trimmed === "" || trimmed.startsWith("default")
+              ? null
+              : parseInt(trimmed, 10);
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
+          const prevVal = thinking.budget_tokens_override ?? null;
+          isDirtyRef.current = true;
+          changeSummaryRef.current.push(
+            `Thinking budget: ${prevVal ?? "default"} → ${numVal ?? "default"}`,
+          );
+          setConfig((prev) => {
+            if (!prev) return prev;
+            const next = structuredClone(prev);
+            if (isRecord(next))
+              setNested(next, ["thinking", "budget_tokens_override"], numVal);
+            return next;
+          });
+          backend
+            .call<ConfigResponse>("config.update", {
+              patch: buildPatch(["thinking", "budget_tokens"], numVal),
+            })
+            .then((res) => {
+              if (res && isRecord(res) && res.thinking) setConfig(res);
+            })
+            .catch((err: unknown) => {
+              log.error("config.update (thinking.budget_tokens) failed:", err);
+              setConfig((prev) => {
+                if (!prev) return prev;
+                const next = structuredClone(prev);
+                if (isRecord(next))
+                  setNested(next, ["thinking", "budget_tokens_override"], prevVal);
+                return next;
+              });
+            });
+        },
       },
       {
         id: "ui.animations",
@@ -405,19 +547,97 @@ export function ConfigTab({
         id: "security.autonomy_level",
         label: "Autonomy level",
         type: "enum" as const,
-        value: security.autonomy_level ?? "default",
-        options: ["plan", "default", "acceptEdits"],
+        value: security.autonomy_level ?? "supervised",
+        options: AUTONOMY_LEVELS,
+        optionLabels: AUTONOMY_LABELS,
         onChange: persistString(
           ["security", "autonomy_level"],
           "Autonomy level",
-          security.autonomy_level ?? "default",
+          security.autonomy_level ?? "supervised",
+        ),
+      },
+      // The Docker sandbox can be switched on only where Docker can run it;
+      // otherwise the row says why (config.update refuses it too).
+      security.sandbox_enabled || security.sandbox_available
+        ? {
+            id: "security.sandbox_enabled",
+            label: "Execution sandbox (Docker: shell and pty_shell)",
+            type: "boolean" as const,
+            value: security.sandbox_enabled ?? false,
+            onChange: persistBoolean(
+              ["security", "sandbox_enabled"],
+              "Execution sandbox",
+              security.sandbox_enabled ?? false,
+            ),
+          }
+        : {
+            id: "security.sandbox_enabled",
+            label: "Execution sandbox",
+            type: "text" as const,
+            value:
+              security.sandbox_reason || "Unavailable — tools run on the host",
+          },
+      {
+        id: "deploy_hours.enabled",
+        label: `Deploy-hours wall${deployHours.active_window ? ` — active now: ${deployHours.active_window}` : ""} (${deployHours.summary || `risky calls in the configured windows ${deployHours.action === "block" ? "are blocked" : "need approval"}`})`,
+        type: "boolean" as const,
+        value: deployHours.enabled ?? true,
+        onChange: persistBoolean(
+          ["deploy_hours", "enabled"],
+          "Deploy-hours wall",
+          deployHours.enabled ?? true,
         ),
       },
       {
-        id: "security.sandbox_enabled",
-        label: "Execution sandbox",
+        id: "loop_detection.enabled",
+        label: `Loop detection (${loopDetection.action === "stop" ? "stops" : "steers"} an agent that repeats itself)`,
+        type: "boolean" as const,
+        value: loopDetection.enabled ?? true,
+        onChange: persistBoolean(
+          ["loop_detection", "enabled"],
+          "Loop detection",
+          loopDetection.enabled ?? true,
+        ),
+      },
+      {
+        id: "security.bash_validators",
+        label: "Shell command validators",
+        type: "boolean" as const,
+        value: security.bash_validators ?? true,
+        onChange: persistBoolean(
+          ["security", "bash_validators"],
+          "Shell command validators",
+          security.bash_validators ?? true,
+        ),
+      },
+      {
+        id: "session.max_sessions",
+        label: "Keep at most (sessions)",
+        type: "enum" as const,
+        value: String(session.max_sessions ?? 0),
+        options: Array.from(
+          new Set([0, 50, 100, 250, 500, 1000, session.max_sessions ?? 0]),
+        )
+          .sort((a, b) => a - b)
+          .map(String),
+        optionLabels: { "0": "all (no limit)" },
+        onChange: persistNumber(
+          ["session", "max_sessions"],
+          "Keep at most (sessions)",
+          session.max_sessions ?? 0,
+        ),
+      },
+      {
+        id: "session.archive_dir",
+        label: "Pruned sessions archive",
         type: "text" as const,
-        value: "Unavailable — tools run on the host",
+        value:
+          (session.archive_dir || "not set") +
+          (session.retention?.last_error
+            ? ` — last pass failed: ${session.retention.last_error}`
+            : session.retention?.last_run
+              ? ` — last pass archived ${session.retention.last_archived ?? 0}`
+              : ""),
       },
       {
         id: "session.auto_title",
@@ -431,13 +651,41 @@ export function ConfigTab({
         ),
       },
       {
+        id: "git_snapshots.enabled",
+        label: "Git snapshots before file changes",
+        type: "boolean" as const,
+        value: gitSnapshots.enabled ?? true,
+        onChange: persistBoolean(
+          ["git_snapshots", "enabled"],
+          "Git snapshots before file changes",
+          gitSnapshots.enabled ?? true,
+        ),
+      },
+      ...(
+        [
+          ["test_pass", "Autocommit when tests pass"],
+          ["build_green", "Autocommit when the build is green"],
+          ["lint_clean", "Autocommit when lint is clean"],
+          ["patch_applied", "Autocommit after a verified patch"],
+        ] as const
+      ).map(([key, label]) => ({
+        id: `autocommit.${key}`,
+        label,
+        type: "boolean" as const,
+        value: autocommit[key] ?? false,
+        onChange: persistBoolean(["autocommit", key], label, autocommit[key] ?? false),
+      })),
+      {
         id: "cost.daily_limit",
+        hint: "dollars, or none",
         label: "Daily cost limit",
         type: "managedEnum" as const,
         value: cost.daily_limit != null ? `$${cost.daily_limit}` : "none",
         onChange: (v: string) => {
+          const t = v.trim();
           const numVal: number | null =
-            v === "none" ? null : parseInt(v.replace(/^\$/, ""), 10);
+            t === "" || t === "none" ? null : parseFloat(t.replace(/^\$/, ""));
+          if (numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Daily cost limit: ${cost.daily_limit != null ? `$${cost.daily_limit}` : "none"} → ${v}`,
@@ -467,6 +715,7 @@ export function ConfigTab({
       },
       {
         id: "compaction.soft_trigger",
+        hint: "percent 0-100, or off",
         label: "Compaction soft trigger",
         type: "managedEnum" as const,
         value:
@@ -474,7 +723,9 @@ export function ConfigTab({
             ? `${compaction.soft_trigger}%`
             : "off",
         onChange: (v: string) => {
-          const numVal: number = v === "off" ? 0 : parseInt(v, 10);
+          const numVal: number =
+            v.trim() === "" || v.trim() === "off" ? 0 : parseInt(v, 10);
+          if (!Number.isFinite(numVal) || numVal < 0 || numVal > 100) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Compaction soft trigger: ${compaction.soft_trigger ?? 0}% → ${v}`,
@@ -508,6 +759,7 @@ export function ConfigTab({
       },
       {
         id: "compaction.hard_trigger",
+        hint: "percent 0-100, or off",
         label: "Compaction hard trigger",
         type: "managedEnum" as const,
         value:
@@ -515,7 +767,9 @@ export function ConfigTab({
             ? `${compaction.hard_trigger}%`
             : "off",
         onChange: (v: string) => {
-          const numVal: number = v === "off" ? 0 : parseInt(v, 10);
+          const numVal: number =
+            v.trim() === "" || v.trim() === "off" ? 0 : parseInt(v, 10);
+          if (!Number.isFinite(numVal) || numVal < 0 || numVal > 100) return;
           isDirtyRef.current = true;
           changeSummaryRef.current.push(
             `Compaction hard trigger: ${compaction.hard_trigger ?? 0}% → ${v}`,
@@ -550,7 +804,7 @@ export function ConfigTab({
     ];
 
     return settings;
-  }, [config, backend, persistBoolean, persistString]);
+  }, [config, backend, persistBoolean, persistString, persistNumber]);
 
   // ─── Filter settings ────────────────────────────────────────────────────
 
@@ -599,6 +853,26 @@ export function ConfigTab({
 
   useInput((input, key) => {
     if (!isFocused) return;
+
+    if (editing) {
+      if (key.return) {
+        const target = allSettings.find((s) => s.id === editing.id);
+        setEditing(null);
+        // An empty buffer cancels; type "none"/"unlimited"/"off"/"default"
+        // to clear a value.
+        const value = editing.buffer.trim();
+        if (target && target.type === "managedEnum" && value !== "") target.onChange(value);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setEditing({ ...editing, buffer: editing.buffer.slice(0, -1) });
+        return;
+      }
+      if (input && !key.ctrl && !key.meta && !key.upArrow && !key.downArrow) {
+        setEditing({ ...editing, buffer: editing.buffer + input });
+      }
+      return;
+    }
 
     // Printable chars in list mode → enter search mode
     if (!isSearchMode && input.length === 1 && input >= " " && input !== "/") {
@@ -651,7 +925,7 @@ export function ConfigTab({
       const s = selected.setting;
 
       if (s.type === "managedEnum") {
-        // Phase 2 will open picker overlay
+        setEditing({ id: s.id, buffer: "" });
       } else if (s.type === "boolean") {
         s.onChange(!s.value);
       } else if (s.type === "enum") {
@@ -693,28 +967,6 @@ export function ConfigTab({
   ): React.JSX.Element => {
     const indent = "  ";
 
-    // Special: thinking.budget_tokens is display-only
-    if (setting.id === "thinking.budget_tokens" && config) {
-      return (
-        <Box key={setting.id} paddingX={1}>
-          <Text color={isSelected ? "cyan" : undefined}>
-            {isSelected ? "▸ " : indent}
-          </Text>
-          <Text color={isSelected ? "white" : undefined} bold={isSelected}>
-            {matchIndices.length > 0
-              ? highlightText(setting.label, matchIndices)
-              : setting.label}
-          </Text>
-          <Text dimColor>: </Text>
-          <Text>
-            {config.thinking?.budget_tokens != null
-              ? `${config.thinking.budget_tokens} tokens`
-              : "not set"}
-          </Text>
-        </Box>
-      );
-    }
-
     const renderValue = (): React.JSX.Element => {
       if (setting.type === "boolean") {
         return (
@@ -727,7 +979,7 @@ export function ConfigTab({
         return (
           <Box>
             <Text dimColor>{"◂ "}</Text>
-            <Text>{setting.value}</Text>
+            <Text>{setting.optionLabels?.[setting.value] ?? setting.value}</Text>
             <Text dimColor>{" ▸"}</Text>
           </Box>
         );
@@ -736,6 +988,15 @@ export function ConfigTab({
         return <Text dimColor>{setting.value}</Text>;
       }
       // managedEnum
+      if (editing && editing.id === setting.id) {
+        return (
+          <Box>
+            <Text color="cyan">{editing.buffer}</Text>
+            <Text color="cyan">▌</Text>
+            <Text dimColor>{` (${setting.hint ?? "value"} · Enter save)`}</Text>
+          </Box>
+        );
+      }
       return (
         <Box>
           <Text>{setting.value}</Text>
@@ -771,7 +1032,7 @@ export function ConfigTab({
   ) : (
     <Box paddingX={1} marginTop={0}>
       <Text dimColor>
-        ↑↓ navigate · Space toggle · ←→ cycle · / search · Enter select · Esc
+        ↑↓ navigate · Space toggle · ←→ cycle · / search · Enter edit · Esc
         close
       </Text>
     </Box>

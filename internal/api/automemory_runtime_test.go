@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -126,7 +127,9 @@ func TestAPIAutomaticMemoryProviderPersistenceReloadAndDisable(t *testing.T) {
 				require.Len(t, facts, 1)
 				info, err := os.Stat(files[0])
 				require.NoError(t, err)
-				require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+				if runtime.GOOS != "windows" { // Windows has no Unix permission bits
+					require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+				}
 				// Runtime disable also affects already constructed extractors and reload.
 				require.NoError(t, os.WriteFile(filepath.Join(home, "user.yaml"), []byte("advanced:\n  memory:\n    enabled: false\n"), 0600))
 				_, err = second.Run(context.Background(), "Do not save this turn.")

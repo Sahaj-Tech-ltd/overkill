@@ -34,6 +34,16 @@ func (g *GrepTool) Name() string {
 	return "grep"
 }
 
+var grepToolSchema = json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Go (RE2) regular expression matched against each line."},"include":{"type":"string","description":"Optional filename glob (matched against the base name), e.g. *.go."},"max_results":{"type":"integer","description":"Maximum matches to return (default 50)."}},"required":["pattern"]}`)
+
+// Description implements the optional tool metadata interface.
+func (g *GrepTool) Description() string {
+	return "Search text files in the workspace (skipping .git, binaries and files over 1 MiB) for lines matching a regular expression, returning file, line number and content. Use to locate code or text before reading files with ranged fs reads."
+}
+
+// Schema implements the optional tool metadata interface.
+func (g *GrepTool) Schema() json.RawMessage { return grepToolSchema }
+
 func (g *GrepTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in GrepInput
 	if err := json.Unmarshal(input, &in); err != nil {

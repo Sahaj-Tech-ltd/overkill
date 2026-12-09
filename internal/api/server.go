@@ -28,8 +28,10 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hotreload"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/mcp"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/personality"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/plan"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/shadows"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/skills"
@@ -37,16 +39,20 @@ import (
 	syncpkg "github.com/Sahaj-Tech-ltd/overkill/internal/sync"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/web"
 )
 
 // Server is the JSON-RPC 2.0 HTTP server that wraps the existing internal
 // packages behind a clean API for the Ink TUI to consume.
 type Server struct {
+	// startedAt is when NewServer ran; health.check reports uptime from it.
+	startedAt             time.Time
 	flowQueue             *agent.FlowQueue
 	flowCancel            context.CancelFunc
 	flowDone              chan struct{}
 	dashboardGoalReader   func(context.Context, string) (*agent.Goal, error)
+	goalControls          GoalController
 	dashboardPlanReader   func(context.Context, string) (*plan.Plan, error)
 	callbackDestinations  map[string]string
 	callbackTransport     http.RoundTripper
@@ -62,6 +68,7 @@ type Server struct {
 	presenceObserver      string
 	presenceContext       context.Context
 	closeOnce             sync.Once
+	titles                titleWorker // background model session titles (session_titles.go)
 	admissionMu           sync.Mutex
 	sessionOperations     map[string]bool
 	sessionCancels        map[string]*sessionCancellation
@@ -71,13 +78,16 @@ type Server struct {
 	cfg                   *config.Config
 	sessionStore          session.Store
 	agents                map[string]*agent.Agent // session ID → agent
+	retention             sessionRetention        // session.max_sessions passes
 	toolRegistry          *tools.Registry
 	sessionRuntimeFactory SessionRuntimeFactory
 	sessionRuntimes       map[string]*SessionRuntime
+	sessionTools          sessionToolsState // stash.* and snapshots.* RPCs (session_tools.go)
 	mcpCancel             context.CancelFunc
 	mcpDone               chan struct{}
 	mcpManager            *mcp.Manager // MCP server manager (nil when no servers configured)
-	db                    *sql.DB      // shared database pool (opened once at startup)
+	pluginHost            *pluginhost.Host
+	db                    *sql.DB // shared database pool (opened once at startup)
 	httpServer            *http.Server
 	port                  int // protected by mu
 	address               string
@@ -90,8 +100,12 @@ type Server struct {
 	// learningStore is wired into every agent created by this server
 	// so the TUI's agent loop can record and retrieve corrections (§6.5).
 	learningStore *learning.Store
+	// gatewayVision captions photos sent through the API bridge (nil: none).
+	gatewayVision vision.Describer
 	// featureMgr gates runtime feature flags (P1).
 	featureMgr *features.Manager
+	// featuresPath, when set, is where features.set persists flag changes.
+	featuresPath string
 	// extensionsMgr is the unified extensions registry (P2).
 	extensionsMgr *extensions.Manager
 	// readCache is the speculative read cache (P2).
@@ -133,6 +147,14 @@ type Server struct {
 	// the agent plans/analyzes only without executing writes; "build"
 	// means full execution is enabled. Default "" means build.
 	currentMode string // "plan" or "" (build)
+	// sessionModes holds per-session modes from mode.set {session_id}; they
+	// apply to the live agent and to an agent created later for the session.
+	sessionModes map[string]string
+
+	// memoryStore backs the memory_remember/recall/forget tools when DB is
+	// set. Built lazily under s.mu by the first createAgent.
+	memoryStore    memory.Store
+	memoryStoreErr error
 
 	// costTracker, when set, powers the session.usage RPC endpoint.
 	// Nil disables the endpoint (returns a helpful error).
@@ -141,6 +163,8 @@ type Server struct {
 	// listenAddr is the host:port passed to net.Listen. Defaults to
 	// "localhost:0" when empty (OS-chosen port), which is what the TUI uses.
 	listenAddr string
+
+	fun funState // personality runtime and exclusives wiring (fun_rpc.go)
 
 	// tasksStore powers the todo.* RPC endpoints (§8.3). Optional.
 	tasksStore TaskStore
@@ -195,11 +219,19 @@ func (s *Server) AuthToken() string { return s.authToken }
 // ServerConfig holds everything the API server needs at startup.
 type ServerConfig struct {
 	FlowQueue *agent.FlowQueue
+	// PluginHost runs installed plugins for this process (nil: plugins are
+	// not loaded). The server starts it in StartBackground, keeps its tool
+	// registries in sync, attaches every session agent, and stops it on
+	// Close.
+	PluginHost *pluginhost.Host
 	// ConfigCredentialStore explicitly injects the onboarding vault; nil uses OS credentials.
 	ConfigCredentialStore credentials.Store
 	Canvas                *web.CanvasStore
 	DashboardGoalReader   func(context.Context, string) (*agent.Goal, error)
 	DashboardPlanReader   func(context.Context, string) (*plan.Plan, error)
+	// GoalControls backs goal.pause, goal.resume and goal.clear (the shared
+	// goal store, *agent.GoalStore). Nil makes those RPCs report unavailable.
+	GoalControls GoalController
 	// CoordStore enables durable delivery for explicitly bound peers.
 	CallbackDestinations  map[string]string
 	CallbackTransport     http.RoundTripper // Explicit application/test injection; nil uses protected HTTPS.
@@ -215,6 +247,9 @@ type ServerConfig struct {
 	ListenAddr string
 	// FeatureManager gates runtime feature flags (P1). Optional.
 	FeatureManager *features.Manager
+	// FeaturesPath is the features.toml that features.set persists to.
+	// Optional; empty keeps changes in memory only.
+	FeaturesPath string
 	// ExtensionsManager is the unified extensions registry (P2). Optional.
 	ExtensionsManager *extensions.Manager
 	// ReadCache is the speculative read cache (P2). Optional.
@@ -231,6 +266,9 @@ type ServerConfig struct {
 	// SubagentManager, when set, enables sub-agent tracking in the API
 	// and TUI subagent panel. Optional — nil-safe.
 	SubagentManager agent.SubagentManager
+
+	// GatewayVision, when set, captions images sent through the API bridge.
+	GatewayVision vision.Describer
 
 	// CostTracker, when set, powers the session.usage RPC endpoint.
 	// Optional — nil disables the endpoint.
@@ -250,6 +288,9 @@ type ServerConfig struct {
 
 // NewServer creates a new API server. Call Start to begin listening.
 func NewServer(sc ServerConfig) *Server {
+	// Built-in flags are always listable (and default OFF) even before the
+	// user writes features.toml.
+	sc.FeatureManager.RegisterBuiltins()
 	token := os.Getenv("OVERKILL_API_TOKEN")
 	var tokenErr error
 	if token == "" {
@@ -289,9 +330,11 @@ func NewServer(sc ServerConfig) *Server {
 	if sc.Config != nil {
 		extensionManager.AddBackend(extensions.NewMCPBackend(sc.Config.MCP, mcpMgr))
 	}
-	return &Server{
+	srv := &Server{
+		startedAt:             time.Now(),
 		flowQueue:             sc.FlowQueue,
 		dashboardGoalReader:   sc.DashboardGoalReader,
+		goalControls:          sc.GoalControls,
 		dashboardPlanReader:   sc.DashboardPlanReader,
 		callbackDestinations:  sc.CallbackDestinations,
 		callbackTransport:     sc.CallbackTransport,
@@ -308,7 +351,9 @@ func NewServer(sc ServerConfig) *Server {
 		sessionRuntimeFactory: sc.SessionRuntimeFactory,
 		sessionRuntimes:       make(map[string]*SessionRuntime),
 		learningStore:         sc.LearningStore,
+		gatewayVision:         sc.GatewayVision,
 		featureMgr:            sc.FeatureManager,
+		featuresPath:          sc.FeaturesPath,
 		extensionsMgr:         extensionManager,
 		readCache:             sc.ReadCache,
 		pendingQuestions:      make(map[string]chan agent.Answer),
@@ -324,8 +369,13 @@ func NewServer(sc ServerConfig) *Server {
 		tasksStore:            sc.TasksStore,
 		skillsStore:           newSkillsStore(sc.SkillsRegistry),
 		mcpManager:            mcpMgr,
+		pluginHost:            sc.PluginHost,
 		db:                    sc.DB,
 	}
+	if backend := srv.pluginsBackend(); backend != nil {
+		extensionManager.AddBackend(backend)
+	}
+	return srv
 }
 
 // Start binds to localhost:0 (OS-chosen port), prints the address to stderr,
@@ -460,12 +510,23 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "coordination.reconciliation", "coordination.reconciliation.candidates", "coordination.reconcile":
 		resp.Result, resp.Error = s.handleUsageReconciliation(ctx, req.Method, req.Params)
+	// canvas.state: desktop canvas panel. canvas.reset: its Clear canvas
+	// button. canvas.apply has no UI caller on purpose: canvas JSONL is
+	// written by the agent's session-bound canvas tool, and this RPC is the
+	// same write for an embedding application.
 	case "canvas.state", "canvas.apply", "canvas.reset":
 		resp.Result, resp.Error = s.handleCanvas(ctx, req.Method, req.Params)
+	// coordination.callback.* and coordination.events are the application
+	// integration API for external receivers (signed webhooks and long-poll;
+	// docs/coordination-webhooks.md). Destinations come from operator config
+	// (OVERKILL_COORDINATION_CALLBACK_DESTINATIONS), never from a chat, so the
+	// desktop/TUI do not call them; their peer views use coordination.messages.
 	case "coordination.callback.rotate", "coordination.callback.subscribe", "coordination.callback.list", "coordination.callback.deliveries", "coordination.callback.cancel", "coordination.callback.retry":
 		resp.Result, resp.Error = s.handleCoordinationCallback(ctx, req.Method, req.Params)
 	case "coordination.review", "coordination.graph", "coordination.register", "coordination.peers", "coordination.messages", "coordination.send", "coordination.cancel", "coordination.events", "coordination.contract", "coordination.escalations", "coordination.usage", "coordination.message":
 		resp.Result, resp.Error = s.handleCoordination(ctx, req.Method, req.Params)
+	case "orchestration.status", "lats.start", "lats.cancel", "contract.run", "contract.cancel":
+		resp.Result, resp.Error = s.handleOrchestration(ctx, req.Method, req.Params)
 	case "agent.send":
 		result, rpcErr := s.handleAgentSend(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -483,6 +544,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "session.list":
 		result, rpcErr := s.handleSessionList(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "plan.deep":
+		resp.Result, resp.Error = s.handlePlanDeep(ctx, req.Params)
 	case "session.create":
 		result, rpcErr := s.handleSessionCreate(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -515,6 +578,10 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "models.list":
 		result, rpcErr := s.handleModelsList(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "health.check":
+		resp.Result, resp.Error = s.handleHealthCheck(ctx, req.Params)
+	case "speculation.next":
+		resp.Result, resp.Error = s.handleSpeculationNext(ctx, req.Params)
 	case "status.health":
 		result, rpcErr := s.handleStatusHealth(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -560,6 +627,8 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "memo.phrase":
 		result, rpcErr := s.handleMemoPhrase(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "fun.fact", "fun.quote", "personality.status", "exclusives.status":
+		resp.Result, resp.Error = s.handleFunRPC(ctx, req.Method, req.Params)
 	case "memo.learn":
 		result, rpcErr := s.handleMemoLearn(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -569,9 +638,24 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	case "mode.set":
 		result, rpcErr := s.handleModeSet(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "mode.get":
+		result, rpcErr := s.handleModeGet(ctx, req.Params)
+		resp.Result, resp.Error = result, rpcErr
+	case "session.set_model":
+		resp.Result, resp.Error = s.handleSessionSetModel(ctx, req.Params)
+	case "stash.save", "stash.list", "stash.pop", "stash.drop":
+		resp.Result, resp.Error = s.handleStash(ctx, req.Method, req.Params)
+	case "snapshots.list", "snapshots.create", "snapshots.rollback":
+		resp.Result, resp.Error = s.handleSnapshots(ctx, req.Method, req.Params)
+	case "goal.pause", "goal.resume", "goal.clear":
+		resp.Result, resp.Error = s.handleGoalControl(ctx, req.Method, req.Params)
 	case "session.usage":
 		result, rpcErr := s.handleSessionUsage(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
+	case "session.permissions":
+		resp.Result, resp.Error = s.handleSessionPermissions(ctx, req.Params)
+	case "session.privilege":
+		resp.Result, resp.Error = s.handleSessionPrivilege(ctx, req.Params)
 	case "todo.add":
 		result, rpcErr := s.handleTodoAdd(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -592,8 +676,12 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		resp.Result, resp.Error = result, rpcErr
 	case "evolution.list", "evolution.generate", "evolution.review", "evolution.apply", "evolution.rollback":
 		resp.Result, resp.Error = s.handleEvolution(ctx, req.Method, req.Params)
+	case "features.list", "features.set":
+		resp.Result, resp.Error = s.handleFeatures(ctx, req.Method, req.Params)
 	case "extensions.list", "extensions.toggle":
 		resp.Result, resp.Error = s.handleExtensions(ctx, req.Method, req.Params)
+	case "plugins.status", "plugins.toggle":
+		resp.Result, resp.Error = s.handlePlugins(ctx, req.Method, req.Params)
 	case "skills.toggle":
 		result, rpcErr := s.handleSkillsToggle(ctx, req.Params)
 		resp.Result, resp.Error = result, rpcErr
@@ -635,6 +723,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.observeTurnInput(sessionID, r.URL.Query().Get("message"))
 	events, err := a.Stream(ctx, r.URL.Query().Get("message"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -646,7 +735,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -707,6 +796,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sessionID = sess.ID
+		s.afterSessionCreate()
 	}
 	if message == "" {
 		http.Error(w, "message query parameter required", http.StatusBadRequest)
@@ -734,6 +824,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.observeTurnInput(sessionID, message)
 	events, err := a.Stream(ctx, message)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -745,7 +836,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	closed := s.consumeStreamEvents(ctx, w, flusher, events, func() error {
+	closed := s.consumeStreamEvents(ctx, w, flusher, mergeAgentAdvisories(ctx, a, events), func() error {
 		return s.saveSessionState(context.WithoutCancel(ctx), sessionID, a)
 	})
 
@@ -868,6 +959,11 @@ func streamEventType(evt agent.StreamEvent) string {
 		return "status"
 	case agent.EventReasoning:
 		return "reasoning"
+	case agent.EventAdvisory:
+		if streamedAdvisoryKinds[agent.EventKind(evt.Phase)] {
+			return evt.Phase
+		}
+		return "advisory"
 	default:
 		return "unknown"
 	}
@@ -884,6 +980,11 @@ func buildSSEData(evt agent.StreamEvent) map[string]interface{} {
 			data["content"] = evt.Content
 		}
 	case agent.EventReasoning:
+		if evt.Content != "" {
+			data["content"] = evt.Content
+		}
+	case agent.EventAdvisory:
+		data["kind"] = evt.Phase
 		if evt.Content != "" {
 			data["content"] = evt.Content
 		}
@@ -1009,9 +1110,22 @@ func (s *Server) getOrCreateAdmittedAgent(ctx context.Context, sessionID string)
 }
 
 // saveSessionState persists the current agent state into the session store.
-// PCA-1: Also auto-titles the session on first turn using GenerateTitle.
+// After the first exchange it also starts the background model title
+// (session_titles.go); the per-session lock keeps the two writes from
+// overwriting each other.
 func (s *Server) saveSessionState(ctx context.Context, sessionID string, a *agent.Agent) error {
-	return PersistAgentSession(ctx, s.sessionStore, sessionID, a)
+	lock := s.titles.sessionLock(sessionID)
+	lock.Lock()
+	err := PersistAgentSession(ctx, s.sessionStore, sessionID, a)
+	if title, ok := s.titles.takePending(sessionID); ok && err == nil {
+		// A model title that arrived while this operation held the session.
+		s.writeTitleLocked(ctx, sessionID, title)
+	}
+	lock.Unlock()
+	if err == nil {
+		s.scheduleTitle(sessionID, a)
+	}
+	return err
 }
 
 // recordCreditTurn folds per-turn credit actions into the in-memory analyzer.

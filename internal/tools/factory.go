@@ -20,6 +20,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/lsp"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/memory"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/multimodal"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/sandbox"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/subagent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tags"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/vision"
@@ -36,8 +37,16 @@ type FactoryDeps struct {
 	ACPRemotes map[string]ACPRemote // trusted named destinations/credentials
 
 	// CWD is the working directory for file-system-scoped tools.
-	CWD            string
-	ExecutionGuard ExecutionGuard
+	CWD string
+	// DisableBashValidators turns off the bash validator chain on the shell
+	// and pty_shell tools (security.bash_validators = false). The zero value
+	// keeps it on.
+	DisableBashValidators bool
+	ExecutionGuard        ExecutionGuard
+	// Sandbox, when set, runs shell and pty_shell commands in Docker
+	// (security.sandbox_enabled). Build it with sandbox.New and check
+	// Require before passing it.
+	Sandbox *sandbox.Docker
 
 	// ── Browser ──────────────────────────────────────────────────────
 	BrowserManager *browser.Manager
@@ -65,6 +74,14 @@ type FactoryDeps struct {
 
 	// ── Subagent ─────────────────────────────────────────────────────
 	SubagentManager *subagent.Manager
+
+	// FileAccessObserver receives the fs and patch tools' successful reads
+	// and writes. When nil and SubagentManager is set, they are recorded in
+	// the manager's FileStateTracker as the parent (subagent.ParentTaskID).
+	FileAccessObserver FileAccessObserver
+
+	// LATSRacer, when set, registers lats_race (multi-branch exploration).
+	LATSRacer LATSRacer
 
 	// ── Goal ─────────────────────────────────────────────────────────
 	GoalQuerier GoalQuerier
@@ -155,14 +172,24 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 	}
 
 	// ── Core tools (always available) ────────────────────────────────
-	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }))
-	register(NewFSTool(deps.CWD))
+	register(NewShellTool(func(s *ShellTool) { s.defaultWorkingDir = deps.CWD }, WithSandbox(deps.Sandbox), WithShellBashValidation(!deps.DisableBashValidators)))
+	observer := deps.FileAccessObserver
+	if observer == nil && deps.SubagentManager != nil {
+		observer = ParentFileRecorder(deps.SubagentManager.FileState())
+	}
+	register(NewFSTool(deps.CWD).WithAccessObserver(observer))
 	register(NewGitTool(deps.CWD))
 	register(NewGrepTool(deps.CWD))
 	register(NewWebTool())
-	register(NewPatchTool(deps.CWD))
-	register(NewPTYShellTool(deps.CWD))
+	register(NewPatchTool(deps.CWD).WithAccessObserver(observer))
+	register(NewPTYShellTool(deps.CWD, WithPTYSandbox(deps.Sandbox), WithBashSecurity(BashSecurityOption(!deps.DisableBashValidators))))
 	register(NewSliceDecomposeTool())
+	if deps.CWD != "" {
+		register(NewRepoMapTool(deps.CWD))
+		for _, t := range NewCodeIntelTools(deps.CWD) { // code search, navigation, docs (codeintel.go)
+			register(t)
+		}
+	}
 	if deps.Canvas != nil {
 		register(NewCanvasTool(deps.Canvas))
 	}
@@ -245,6 +272,9 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 		register(NewDelegateTool(deps.SubagentManager))
 		register(NewSubagentStatusTool(deps.SubagentManager))
 		register(NewSubagentWaitTool(deps.SubagentManager))
+	}
+	if deps.LATSRacer != nil {
+		register(NewLATSRaceTool(deps.LATSRacer))
 	}
 
 	// ── Goal tools ───────────────────────────────────────────────────
@@ -345,6 +375,11 @@ func NewDefaultRegistry(deps FactoryDeps) *Registry {
 		register(NewWorktreeListTool(deps.CWD))
 		register(NewWorktreeAddTool(deps.CWD))
 		register(NewWorktreeRemoveTool(deps.CWD))
+		register(NewGitHistoryTool(deps.CWD))
+		register(NewGitBlameTool(deps.CWD))
+		register(NewGitShowCommitTool(deps.CWD))
+		register(NewGitBranchSummaryTool(deps.CWD))
+		register(NewPRInboxTool())
 	}
 
 	// Spider Test tools removed — TestAgentRunner never implemented, dead code.

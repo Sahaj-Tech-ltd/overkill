@@ -9,9 +9,11 @@ import (
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/audit"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/automation"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/extensions"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/hooks"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/learning"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/orchestration"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/session"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tools"
@@ -37,7 +39,20 @@ type SessionRuntime struct {
 	CompletionAuditor     *audit.Auditor
 	GoalStore             *agent.GoalStore
 	SubagentManager       agent.SubagentManager
-	Cleanup               func()
+	// Orchestration, when set, is the session's LATS races, contract children
+	// and file-conflict view (orchestration.* RPCs, exclusives.status).
+	Orchestration *orchestration.Service
+	// Session tools: per-session git snapshots (hidden refs), the stage
+	// autocommitter behind autocommit_stage, and /btw limits.
+	GitSnapshots     *agent.CheckpointManager
+	AutoCommitter    *automation.AutoCommitter
+	BtwMaxToolRounds int
+	BtwMaxTokens     int
+	// ConfigureAgent, when set, runs once after the agent is fully assembled
+	// (CLI and API paths alike) to attach host-owned observers: routine event
+	// forwarding, flag-gated speculation, model-swap recalibration notices.
+	ConfigureAgent func(a *agent.Agent, provider providers.Provider)
+	Cleanup        func()
 }
 
 // CanonicalSession validates identity and resolves a real workspace directory
@@ -108,4 +123,17 @@ func (s *Server) discardSessionRuntime(id string) {
 	if runtime != nil && runtime.Cleanup != nil {
 		runtime.Cleanup()
 	}
+}
+
+// ApplySessionTools installs the runtime's session tools on its agent: the
+// git snapshot manager behind /snapshot, /snapshots and /rollback (and the
+// automatic pre-tool snapshots), and the /btw limits. Nil-safe.
+func (r *SessionRuntime) ApplySessionTools(a *agent.Agent) {
+	if r == nil || a == nil {
+		return
+	}
+	if r.GitSnapshots != nil {
+		a.SetCheckpointManager(r.GitSnapshots)
+	}
+	a.SetBtwLimits(r.BtwMaxToolRounds, r.BtwMaxTokens)
 }

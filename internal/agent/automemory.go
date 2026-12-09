@@ -20,7 +20,7 @@ func (a *Agent) autoMemoryPrompt() string {
 // Only user text enters extraction: no tool output, attachments or assistant
 // claims. Tool results are never promoted to lasting user facts.
 func (a *Agent) extractAutoMemory(ctx context.Context) {
-	if checkGoalBudget(ctx) != nil {
+	if checkModelCall(ctx) != nil {
 		return
 	}
 	a.mu.RLock()

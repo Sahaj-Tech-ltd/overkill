@@ -146,6 +146,15 @@ type EnforcedTool struct {
 	contract *Contract
 	audit    AuditWriter
 	violCh   chan<- ContractViolation
+	// root, when set, is the child's isolated working copy; scope is
+	// checked relative to it (see Contract.CheckScopeUnder).
+	root string
+}
+
+// WithRoot scopes path checks to an isolated working copy rooted at root.
+func (e *EnforcedTool) WithRoot(root string) *EnforcedTool {
+	e.root = root
+	return e
 }
 
 // NewEnforcedTool wraps inner with contract enforcement. violCh, if non-nil,
@@ -191,7 +200,7 @@ func (e *EnforcedTool) Execute(ctx context.Context, input json.RawMessage) (json
 			return nil, v
 		}
 	} else {
-		ok, why := e.contract.CheckScope(path)
+		ok, why := e.contract.CheckScopeUnder(e.root, path)
 		if !ok {
 			_ = e.writeAudit(name, path, false, why, input)
 			v := ContractViolation{

@@ -84,17 +84,20 @@ type SteerParams struct {
 // --- session ---
 
 type SessionInfo struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Name      string    `json:"name"`
-	Folder    string    `json:"folder"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Model     string    `json:"model"`
-	Provider  string    `json:"provider"`
-	Status    string    `json:"status"`
-	ParentID  string    `json:"parent_id,omitempty"`
-	Children  []string  `json:"children,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// TitleSource is "model" once a model wrote the title, "user" for a
+	// title the user chose, and empty for the first-message placeholder.
+	TitleSource string    `json:"title_source,omitempty"`
+	Name        string    `json:"name"`
+	Folder      string    `json:"folder"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Model       string    `json:"model"`
+	Provider    string    `json:"provider"`
+	Status      string    `json:"status"`
+	ParentID    string    `json:"parent_id,omitempty"`
+	Children    []string  `json:"children,omitempty"`
 }
 
 // ForkParams is the payload for agent.fork RPC calls.
@@ -142,6 +145,23 @@ type ConfigGetResult struct {
 	Ouroboros    map[string]interface{} `json:"ouroboros,omitempty"`
 	RedTeam      map[string]interface{} `json:"red_team,omitempty"`
 	Gateways     map[string]interface{} `json:"gateways,omitempty"`
+	// Exclusive switches, filled by addExclusivesConfig.
+	Personality map[string]interface{} `json:"personality,omitempty"`
+	Rewriter    map[string]interface{} `json:"rewriter,omitempty"`
+	Features    map[string]interface{} `json:"features,omitempty"`
+	// Context-engine switches (docs/context-engines.md).
+	Reflexion      map[string]interface{} `json:"reflexion,omitempty"`
+	HarnessDigest  map[string]interface{} `json:"harness_digest,omitempty"`
+	StandingOrders map[string]interface{} `json:"standing_orders,omitempty"`
+	Introspection  map[string]interface{} `json:"introspection,omitempty"`
+	// Session tools (session_tools.go).
+	GitSnapshots map[string]interface{} `json:"git_snapshots,omitempty"`
+	AutoCommit   map[string]interface{} `json:"autocommit,omitempty"`
+	Btw          map[string]interface{} `json:"btw,omitempty"`
+	Stash        map[string]interface{} `json:"stash,omitempty"`
+	// Safety walls (safety_walls.go).
+	DeployHours   map[string]interface{} `json:"deploy_hours,omitempty"`
+	LoopDetection map[string]interface{} `json:"loop_detection,omitempty"`
 }
 
 type ConfigUpdateParams struct {

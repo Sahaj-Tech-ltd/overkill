@@ -1,0 +1,3563 @@
+{
+  "slice": 3,
+  "features": [
+    {
+      "id": "architecture-wall",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.ArchitectureWall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.NewArchitectureWall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.ArchitectureWall.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.ArchitectureWall.LoadRules",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.builtinArchRules",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.EnsureArch",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.EnsureGlossary",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ArchitectureWallTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ArchReadTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GlossaryReadTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GlossaryAddTermTool.Execute",
+        "tool:wall_architecture",
+        "tool:arch_read",
+        "tool:glossary_read",
+        "tool:glossary_add_term",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.architectureWall"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#exclusives-refresh"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "newRuntimeServices builds the wall from [architecture_wall] through architectureWall (cmd/overkill/runtime_setup.go:100, cmd/overkill/architecture_wall.go:14-28): enabled by default, strict_mode reports violations at block severity, and rules_file adds pipe-separated rules (relative to the Overkill home) through LoadRules. Check scans the files the agent passes to wall_architecture against the four built-in rules plus those (internal/walls/architecture.go:125-186). EnsureArch, EnsureGlossary and loadArchSnippet still have no callers, so no OVERKILL_ARCH.md is generated; arch_read/glossary_read/glossary_add_term are registered per session, so the glossary writer works. The desktop Exclusives row \"Test-quality walls\" lists the architecture wall tool when it is registered and enabled, and as missing when architecture_wall.enabled is false (internal/api/exclusives.go).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 100,
+          "note": "ArchitectureWall built from cfg.ArchWall by architectureWall (enabled by default)"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.ArchitectureWall.Check",
+          "file": "internal/walls/architecture.go",
+          "line": 130,
+          "note": "with architecture_wall.enabled = false Check short-circuits to Passed=true 'Architecture wall disabled'"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.builtinArchRules",
+          "file": "internal/walls/architecture.go",
+          "line": 39,
+          "note": "four built-in regex boundary rules (sync endpoints, sql.Open, hardcoded secrets, bare errors)"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.EnsureArch",
+          "file": "internal/walls/arch_writer.go",
+          "line": 42,
+          "note": "OVERKILL_ARCH.md generator; no production caller"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDefaultRegistry",
+          "file": "internal/tools/factory.go",
+          "line": 408,
+          "note": "wall_architecture registered whenever deps.ArchitectureWall is set"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GlossaryAddTermTool.Execute",
+          "file": "internal/tools/arch.go",
+          "line": 153,
+          "note": "writes CONTEXT.md glossary terms via atomicfile"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls",
+          "file": "internal/api/exclusives.go",
+          "line": 335,
+          "note": "exclusives row lists the architecture wall tool as live when enabled, as missing when architecture_wall.enabled is false"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.architectureWall",
+          "file": "cmd/overkill/architecture_wall.go",
+          "line": 14,
+          "note": "reads enabled, strict_mode and rules_file from [architecture_wall]"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "added seed api.checkTestWalls: it reports wall_architecture presence in the exclusives catalogue (exclusives.go:289-290), the only non-chat UI that mentions this wall."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "added ui_expected ui:desktop#exclusives-refresh. exclusives-list is only painted by harness.js paintExclusives (harness.js:240-257), so a chain can never reach it; the Refresh button in the same panel re-reads exclusives.status (harness.js:230-238, 287). The checkTestWalls row lists the architecture wall tool when registered (exclusives.go:289-290). Now confirmed."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:376 -> 384"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        },
+        {
+          "round": "post-merge",
+          "by": "architecture-wall-fix",
+          "change": "the wall is now built from [architecture_wall] (enabled by default, strict_mode, rules_file) instead of a zero config; claim_note, evidence and seeds updated. Still partial: no OVERKILL_ARCH.md generator runs."
+        }
+      ]
+    },
+    {
+      "id": "auto-memory-extraction",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.NewConfigured",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor.Extract",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor.ShouldExtract",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor.Prompt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor.writeFacts",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.redactTranscript",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetAutoMemory",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.extractAutoMemory",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.autoMemoryPrompt",
+        "cfg:auto_memory.enabled",
+        "cfg:auto_memory.min_new_messages",
+        "preload:overkillTeam.autoMemory"
+      ],
+      "ui_expected": [
+        "ui:desktop#behaviour-memory",
+        "ui:desktop#team-memory-tabs",
+        "ui:desktop#settings-form"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "With auto_memory.enabled, createAgent attaches automemory.NewConfigured (internal/api/handlers.go:1710-1724); after a turn extractAutoMemory sends the last 20 user messages to the model and Extract rejects more than 12 facts per pass (internal/automemory/extract.go:108) and writes them to the per-workspace store, which the desktop Auto-memory tab lists (team.js:3292). It runs inline before the turn returns with a 15 s cap (internal/agent/automemory.go:18-47), not as a forked background agent.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
+          "file": "internal/api/handlers.go",
+          "line": 1710,
+          "note": "opt-in via auto_memory.enabled"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/automemory.Extractor.Extract",
+          "file": "internal/automemory/extract.go",
+          "line": 108,
+          "note": "more than 12 facts per pass is rejected"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.extractAutoMemory",
+          "file": "internal/agent/automemory.go",
+          "line": 22,
+          "note": "runs synchronously at turn end, user text only"
+        },
+        {
+          "node": "js:desktop/src/team.js#MEMORY_TABS[automemory].render",
+          "file": "desktop/src/team.js",
+          "line": 3293,
+          "note": "desktop lists saved facts"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "added ui:desktop#settings-form: the behaviour-memory checkbox is inside it and is read only on submit by renderer.js#readBehaviour (renderer.js:763), then written as [auto_memory] enabled (settings.cjs:193)."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's settings-form addition verified (renderer.js:759-765 readBehaviour, settings.cjs:193). The chain hop validateExclusives -> cfg:auto_memory.enabled (settings.cjs:63) is the managed-key check on the same save path; the actual write is configTOML at backend start."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3262 -> 3263"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "blast-radius-check",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewForethinker",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.Assess",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.assessShell",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ImpactAssessment",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.isProtectedPath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.protectedPaths",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.extractPathsFromCommand",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.emitImpact",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.checkProtectedPaths"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Before each tool call the loop runs emitImpact (internal/agent/react.go:147), which calls Forethinker.Assess for affected paths, protected paths and a low/medium/high risk (internal/agent/forethought.go:125-177) and emits a tool_impact event (agent.go:1662-1689); separately checkProtectedPaths blocks writes to protected state (tool_scan.go:182). The assessment informs only, and no frontend renders tool_impact. Not the same as blast-radius-hooks (feat/code-intel): that feature lists call sites from the code index in Claude Code hooks behind the blast_radius flag. Forethinker/emitImpact here are unchanged.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.step",
+          "file": "internal/agent/react.go",
+          "line": 147,
+          "note": "impact assessed before execution"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.emitImpact",
+          "file": "internal/agent/agent.go",
+          "line": 1681,
+          "note": "tool_impact event with risk/protected/affected_paths"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.Assess",
+          "file": "internal/agent/forethought.go",
+          "line": 125,
+          "note": "regex path extraction and protected-path list"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Not the same as blast-radius-hooks (feat/code-intel): that feature lists call sites from the code index in Claude Code hooks behind the blast_radius flag. Forethinker/emitImpact here are unchanged."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "bookmarks",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.BookmarkCreateTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.BookmarkListTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.BookmarkRecallTool.Execute",
+        "tool:bookmark_create",
+        "tool:bookmark_list",
+        "tool:bookmark_recall",
+        "slash:gateway:/bm",
+        "slash:gateway:/bookmark",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.Bookmark",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.BookmarkStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.NewBookmarkStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetSessionBookmarkStore"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:MEMORY_TABS[tags].render.load/button:Remove",
+        "ui:desktop#team-memory-tabs"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "Journal-entry bookmarks work: bookmark_create/list tag journal ids with a 'bookmark:' label in the tags store and bookmark_recall reads the entry back (internal/tools/bookmark.go:37-196; registered with TagsManager and JournalReader, factory.go:293-300). Session bookmarks do not: gateway /bm checks d.Bookmark, which nothing sets, and replies 'bookmark backend not wired' (internal/gateway/dispatch.go:1037-1045); the PG BookmarkStore set by `overkill run` (run.go:503-507) is stored on the agent but never read. Journal bookmarks are tag rows in the shared tags JSONL, so the desktop Memory > Tags tab lists and removes them: tag_list with no filter returns every tag (internal/tools/tags.go:107-108), called via overkill tools-mcp (desktop/src/team.js:3269-3270, main.cjs:351-356). Which store: the Tags tab's tools-mcp process runs without OVERKILL_HOME (backend-tools.cjs:21), so it reads the CLI default home, the 'teamHome' (team-extras.cjs:204-212). That is where team-agent, CLI and TUI bookmarks land. The desktop's own chat backend runs with OVERKILL_HOME=<userData>/backend (backend.cjs:85, main.cjs:120), so bookmarks made in desktop chats go to a separate tags file that the tab does not show.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.BookmarkCreateTool.Execute",
+          "file": "internal/tools/bookmark.go",
+          "line": 65,
+          "note": "bookmark = tag on a journal entry id"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.handleCommand",
+          "file": "internal/gateway/dispatch.go",
+          "line": 1042,
+          "note": "/bm with no Bookmark callback wired"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetSessionBookmarkStore",
+          "file": "internal/agent/hallucination.go",
+          "line": 74,
+          "note": "store kept but never used"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "added ui_expected Memory > Tags tab: bookmark_create stores bookmark:<label> tags (internal/tools/bookmark.go:79) which unfiltered tag_list (tags.go:107) returns to team.js:3239. Not reachable by a chain (memCall gap)."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "kept checker's seeds/ui_expected; claim_note refined: the Memory > Tags tab reads the default-home tags store, not the desktop chat backend's home, so it lists bookmarks from team agents/CLI/TUI only."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "claude-accounts-cli",
+      "seeds": [
+        "cli:overkill claude",
+        "cli:overkill claude add",
+        "cli:overkill claude login",
+        "cli:overkill claude status",
+        "cli:overkill claude start",
+        "cli:overkill claude delegate",
+        "cli:overkill claude mcp",
+        "cli:overkill claude remove",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.claudePool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.Store",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.Pool.Delegate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.Runner.Run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.MCPServer.Serve",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.MCPServer.delegate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.MCPConfig",
+        "js:desktop/src/agent-hub.cjs#AgentHub.leadOptions",
+        "js:desktop/src/agent-hub.cjs#AccountStore.add"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-add-form",
+        "ui:desktop#dyn:team.js:renderAccountActions/primary"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "overkill claude add/remove/login/status/start/delegate/mcp manage isolated CLAUDE_CONFIG_DIR profiles (cmd/overkill/claude_accounts_cmd.go:22-300, internal/claudecode/accounts.go); start gives the main account an MCP 'delegate' server (claude mcp -> MCPServer.Serve, claude_accounts_cmd.go:268-279) and Pool.Delegate runs tasks on sub-accounts with failover (internal/claudecode/runner.go:272-302). The desktop Team panel uses the same account store (AccountStore, \"shared with `overkill claude` in Go\", desktop/src/agent-hub.cjs:61-63, root ~/.overkill/agent-accounts at agent-hub.cjs:38-39 = internal/claudecode/accounts.go:83,92), adds accounts from team-add-form (team.js:402-405), and a main account started from the panel gets `overkill claude mcp` as its overkill-accounts delegate server (agent-hub.cjs:1285,1673).",
+      "evidence": [
+        {
+          "node": "cli:overkill claude mcp",
+          "file": "cmd/overkill/claude_accounts_cmd.go",
+          "line": 268,
+          "note": "stdio MCP delegation server for the lead session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.Pool.Delegate",
+          "file": "internal/claudecode/runner.go",
+          "line": 272,
+          "note": "runs a task on a sub-account"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/claudecode.MCPServer.delegate",
+          "file": "internal/claudecode/mcp.go",
+          "line": 215,
+          "note": "delegate tool handler"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "added seeds AgentHub.leadOptions and AccountStore.add plus ui_expected team-add-form and renderAccountActions/primary: the desktop hub shares the account store and launches `overkill claude mcp` for lead sessions (agent-hub.cjs:1226,1603)."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's fix verified (agent-hub.cjs:37-38,60-62 share ~/.overkill/agent-accounts with claudecode/accounts.go:83-92; leadOptions passes `claude mcp` at agent-hub.cjs:1598-1603; Start button at team.js:347-348; team-add-form at team.js:394-397). The stale tools/call chain remains as entry[2] but is not best."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "cli-repl",
+      "seeds": [
+        "cli:overkill run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
+        "slash:core:/help",
+        "slash:core:/clear",
+        "slash:core:/history",
+        "slash:core:/model",
+        "slash:core:/audit",
+        "slash:core:/quit",
+        "slash:core:/exit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.finalizeSession"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "runAgent reads stdin in a loop (cmd/overkill/run.go:594-623), routes shell-looking input straight to a shell, and handles /exit /quit /help /clear /audit /history /model itself (run.go:637-673) before sending other lines to the agent; positional args run one turn and exit (run.go:585-603). No frontend drives the REPL. The settings-form config chain only shows that the desktop writes agent.max_turns, and it writes a fixed 40 (settings.cjs:216) into its own backend home (backend.cjs:71, main.cjs:120). `overkill run` reads ~/.overkill unless OVERKILL_HOME is set.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
+          "file": "cmd/overkill/run.go",
+          "line": 637,
+          "note": "REPL slash command switch"
+        },
+        {
+          "node": "slash:core:/audit",
+          "file": "cmd/overkill/run.go",
+          "line": 654,
+          "note": "/audit start|run in the REPL"
+        },
+        {
+          "node": "cli:overkill run",
+          "file": "cmd/overkill/run.go",
+          "line": 60,
+          "note": "command entry"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "seeds kept; the derived status is a config-name join to the desktop's private backend config, not a REPL UI. Noted in claim_note."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "claim_note and evidence line numbers moved to match the merged tree; backend config write now at backend.cjs:71"
+        }
+      ]
+    },
+    {
+      "id": "cold-memory-archive",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.MemoryArchiver",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetMemoryArchiver",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.archiveCompactedMessages",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.PostgresStore.Source",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.PostgresStore.SearchSources",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.Expand"
+      ],
+      "ui_expected": [],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "The dedicated cold archive is unwired: archiveCompactedMessages runs on compaction (internal/agent/agent.go:2497) but SetMemoryArchiver has no caller, so ar is always nil (internal/agent/memory_archive.go:26-50). What does page old history back is Seahorse: when compaction resolves to seahorse, evicted raw messages are stored in PostgreSQL and memory_search/memory_expand retrieve them (internal/compaction/seahorse/retrieval.go:20-83).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetMemoryArchiver",
+          "file": "internal/agent/memory_archive.go",
+          "line": 26,
+          "note": "no production caller"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.archiveCompactedMessages",
+          "file": "internal/agent/memory_archive.go",
+          "line": 49,
+          "note": "returns immediately when no archiver"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.Expand",
+          "file": "internal/compaction/seahorse/retrieval.go",
+          "line": 20,
+          "note": "raw source expansion from the durable DAG"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "command-scanner",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.CommandScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewCommandScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.CommandScanner.Scan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.CommandScanner.decodeAndScan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.CommandScanner.checkAndRecord",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.ShellSyntaxFindings",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.WithExtraDenyPatterns",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.WithForbiddenPaths",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.WithMaxCommandLen",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolScan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.extractScanPayload",
+        "cfg:security.deny_patterns",
+        "cfg:security.forbidden_paths",
+        "cfg:security.max_command_len"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "NewCommandScanner carries built-in deny patterns (internal/security/scanner.go:146+), adds configured deny patterns/forbidden paths/length cap, and Scan also runs a shell AST pass (ShellSyntaxFindings, scanner.go:287) plus base64/hex decode-and-rescan (decode.go). createAgent installs it on every session agent (internal/api/handlers.go:1491-1500); it runs on user input (agent.go:1462) and on each tool call's command payload before execution (internal/agent/tool_scan.go:22-70, react.go:150).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
+          "file": "internal/api/handlers.go",
+          "line": 1492,
+          "note": "scanner built from security.deny_patterns/forbidden_paths/max_command_len"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.CommandScanner.Scan",
+          "file": "internal/security/scanner.go",
+          "line": 287,
+          "note": "regex deny patterns then shell-syntax findings"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolScan",
+          "file": "internal/agent/tool_scan.go",
+          "line": 45,
+          "note": "scanners re-run on the LLM-generated tool payload"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.runAdmitted",
+          "file": "internal/agent/agent.go",
+          "line": 1462,
+          "note": "user input scanned before the turn"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewShellTool",
+          "file": "internal/tools/shell.go",
+          "line": 129,
+          "note": "shell tool keeps its own CommandScanner"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified handlers.go:1388-1393 (NewCommandScanner with deny_patterns/forbidden_paths/max_command_len on every session agent)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "completion-audits",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.CaptureBaseline",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.AuditCaptured",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.Audit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.runVerification",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.runSemanticAudit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.TakeSnapshot",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newCompletionAuditor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAuditCommand",
+        "cli:overkill audit start",
+        "cli:overkill audit run",
+        "slash:core:/audit",
+        "rpc:session.audit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSessionAudit",
+        "js:desktop/src/chat-controls.cjs#createChatCalls.audit",
+        "js:desktop/src/renderer.js#runAudit",
+        "slash:desktop:/audit start",
+        "slash:desktop:/audit run",
+        "tool:audit_git"
+      ],
+      "ui_expected": [
+        "ui:desktop#composer",
+        "ui:desktop#advisories"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "CaptureBaseline snapshots the workspace and AuditCaptured checks claims against changed files, runs the project's build/test plan and a semantic sub-agent audit (internal/audit/baseline.go:10-20, checks.go:136, auditor.go:144-238). It is manual: overkill audit start/run, REPL /audit (cmd/overkill/audit_setup.go:48-80) or the session.audit RPC (internal/api/audit.go:14). fix/bridge-breaks gave the desktop a caller: /audit start and /audit run in the composer (desktop/src/chat-tools.js:41-42, auditMessage at :135) go to runAudit (renderer.js:742), which calls session.audit through chat-controls.cjs:146 with a 330 s timeout (AUDIT_TIMEOUT_MS, chat-controls.cjs:18) so a run is not cut off by the 30 s default; the summary appears as an advisory chip (renderer.js:752). The composer path is the only desktop control; the TUI has none, and Agent.AuditAndRetry (internal/agent/agent.go:513) still has no caller.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAuditCommand",
+          "file": "cmd/overkill/audit_setup.go",
+          "line": 52,
+          "note": "CLI and REPL entry"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSessionAudit",
+          "file": "internal/api/audit.go",
+          "line": 44,
+          "note": "session.audit RPC"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/audit.Auditor.runVerification",
+          "file": "internal/audit/checks.go",
+          "line": 136,
+          "note": "build/test plan run"
+        },
+        {
+          "node": "js:desktop/src/renderer.js#runAudit",
+          "file": "desktop/src/renderer.js",
+          "line": 742,
+          "note": "desktop /audit start|run"
+        },
+        {
+          "node": "js:desktop/src/chat-controls.cjs#createChatCalls.audit",
+          "file": "desktop/src/chat-controls.cjs",
+          "line": 149,
+          "note": "session.audit with a 330 s timeout"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.AuditAndRetry",
+          "file": "internal/agent/agent.go",
+          "line": 513,
+          "note": "still no caller"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "seeds kept; the settings-form config chain is real (the desktop-built auditor reads personality.language) but nothing in the desktop triggers an audit. Noted in claim_note."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/bridge-breaks added desktop /audit start|run (renderer runAudit -> chat-controls audit -> session.audit with a 330 s timeout); seeds and ui_expected now include that path Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "desktop-checks-tab",
+      "seeds": [
+        "preload:overkill.verification",
+        "preload:overkill.evaluation",
+        "ipc:desktop:coordination:verification",
+        "ipc:desktop:coordination:evaluation",
+        "js:desktop/src/workspace.js#create.loadChecks",
+        "rpc:tests.results",
+        "rpc:self.eval.status",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.testResults",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.selfEvalStatus",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.VerificationSnapshot"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-tab-checks",
+        "ui:desktop#workspace-checks",
+        "ui:desktop#team-tab-*"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "The Checks tab calls overkill.verification and overkill.evaluation, which coordination.cjs maps to tests.results and self.eval.status (desktop/src/coordination.cjs:99); loadChecks renders recorded checks with pass/fail counts, heuristic confidence, the loaded plan's phases and the iterative self-evaluation (desktop/src/workspace.js:170-206).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/workspace.js#create.loadChecks",
+          "file": "desktop/src/workspace.js",
+          "line": 170,
+          "note": "renders checks, confidence, plan phases, self-evaluation"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.testResults",
+          "file": "internal/api/runtime_status.go",
+          "line": 108,
+          "note": "session verifier observations"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.selfEvalStatus",
+          "file": "internal/api/runtime_status.go",
+          "line": 54,
+          "note": "confidence, plan execution and iterative evaluation"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "sweep: added ui_expected ui:desktop#team-tab-*. The tab buttons are bound in a loop over ['tasks','contracts','checks'] (workspace.js:302-305), so only the wildcard node gets binds edges and team-tab-checks can never be reached. Now confirmed via team-tab-* -> tab -> refresh -> loadChecks."
+        }
+      ]
+    },
+    {
+      "id": "encryption-at-rest",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.SecureStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.NewSecureStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.SecureStore.Encrypt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.SecureStore.Decrypt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.SecureStore.SecureConfig",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.MasterKeyPath",
+        "js:desktop/src/settings.cjs#SettingsStore.keychain",
+        "js:desktop/src/gateways.cjs#Gateways.seal",
+        "js:desktop/src/database.cjs#LocalDatabase.seal",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/credentials.NativeStore.Set"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#settings-form"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "Secrets are encrypted at rest, sessions and pairing state are not. The desktop seals the provider key with Electron safeStorage through the OS keychain (desktop/src/settings.cjs:139-159, main.cjs:116), plus gateway secret fields (gateways.cjs:212,221) and the local DB password (database.cjs:24,56); Go-side config credentials go to the OS credential vault via go-keyring (internal/credentials/store.go:17-23). The key is the OS keychain's, not an auto-generated AES key: the AES-256-GCM SecureStore with an auto-generated master key (internal/api/secure_store.go:48) has no caller, the seal helpers fall back to plaintext when safeStorage is unavailable (gateways.cjs:212), and sessions live unencrypted in local PostgreSQL (internal/api/exclusives.go:82).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.NewSecureStore",
+          "file": "internal/api/secure_store.go",
+          "line": 48,
+          "note": "no production caller"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.exclusiveCatalogue",
+          "file": "internal/api/exclusives.go",
+          "line": 82,
+          "note": "security.encryption reported unavailable"
+        },
+        {
+          "node": "js:desktop/src/settings.cjs#SettingsStore.keychain",
+          "file": "desktop/src/settings.cjs",
+          "line": 159,
+          "note": "provider key encrypted with safeStorage.encryptStringAsync before settings.json is written"
+        },
+        {
+          "node": "js:desktop/src/gateways.cjs#Gateways.seal",
+          "file": "desktop/src/gateways.cjs",
+          "line": 212,
+          "note": "gateway secret fields sealed, plaintext fallback when encryption is unavailable"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/credentials.NativeStore.Set",
+          "file": "internal/credentials/store.go",
+          "line": 21,
+          "note": "Go config credentials stored in the OS credential vault"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "implementation stub->partial, claim_check contradicts->partial: secrets ARE encrypted at rest via Electron safeStorage (settings.cjs:132-152, gateways.cjs:194, database.cjs:24) and the OS credential vault (credentials/store.go:21); only sessions/pairing are not. Added 4 seeds and ui:desktop#settings-form; rewrote claim_note."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's partial/partial verified (settings.cjs:132-152 safeStorage, gateways.cjs:194, database.cjs:24, credentials/store.go:21; NewSecureStore has no caller; exclusives.go:72 says sessions are unencrypted)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "execution-sandbox",
+      "seeds": [
+        "cfg:security.sandbox_enabled",
+        "cfg:security.sandbox.image",
+        "cfg:security.sandbox.network",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.New",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.Require",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.Probe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.RunArgs",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.Command",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.sessionSandbox",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.requireSandboxedTools",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkSandbox",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.ErrSandboxUnsupported",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.SecurityConfig.ValidateSupported"
+      ],
+      "ui_expected": [
+        "ui:tui#ConfigTab",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "fix/safety-walls added a Docker sandbox (internal/sandbox/docker.go). Docker.RunArgs (:212) runs docker run --rm with the workspace mounted, network none by default and only the environment the call names. With security.sandbox_enabled set, bindSession builds it through sessionSandbox (cmd/overkill/runtime_setup.go:246, sandbox_setup.go:32), which refuses to start a session when Docker cannot run it (Docker.Require, docker.go:119), and the API refuses sessions whose shell tools were built without it (requireSandboxedTools, internal/api/safety_walls.go:64). Only shell and pty_shell run inside it (internal/tools/factory.go:175,185 via WithSandbox and WithPTYSandbox); file tools, git, MCP, LSP and the browser still run on the host, which docs/safety-walls.md states. So the claim that tools run in a sandbox holds for shell commands only. UI: the Exclusives row security.sandbox (internal/api/exclusives.go:79, check at safety_walls.go:157) and the TUI Config row, a switch only where Docker is ready, otherwise the reason (tui/src/components/settings/ConfigTab.tsx:559-578). config.update refuses to turn it on without Docker. The desktop settings form still writes sandbox_enabled = false in its generated config (desktop/src/settings.cjs:216); the Exclusives switch is the desktop control.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.RunArgs",
+          "file": "internal/sandbox/docker.go",
+          "line": 212,
+          "note": "docker run --rm, workspace mount, network none by default"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/sandbox.Docker.Require",
+          "file": "internal/sandbox/docker.go",
+          "line": 119,
+          "note": "refuses instead of falling back to the host"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.sessionSandbox",
+          "file": "cmd/overkill/sandbox_setup.go",
+          "line": 32,
+          "note": "built per session when sandbox_enabled is set"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDefaultRegistry",
+          "file": "internal/tools/factory.go",
+          "line": 175,
+          "note": "shell and pty_shell take the sandbox; other tools do not"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.requireSandboxedTools",
+          "file": "internal/api/safety_walls.go",
+          "line": 64,
+          "note": "API refuses host shells while the sandbox is on"
+        },
+        {
+          "node": "ui:tui#ConfigTab",
+          "file": "tui/src/components/settings/ConfigTab.tsx",
+          "line": 563,
+          "note": "switch when Docker is ready"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified security_support.go:15-19, handlers.go:434 and ConfigTab.tsx:438-442 (static 'Unavailable' row); WithSandbox has no caller."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation missing -> real, claim_check contradicts -> partial: fix/safety-walls added the Docker sandbox for shell and pty_shell (other tools stay on the host); seeds now start at internal/sandbox and the session wiring Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "file-checkpoints",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager.Snapshot",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager.Restore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager.List",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager.pruneSessionLocked",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolCheckpoint",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.checkpointSnapshotterAdapter.Snapshot",
+        "cli:overkill checkpoint list",
+        "cli:overkill checkpoint restore",
+        "cli:overkill checkpoint prune",
+        "tool:checkpoint_snapshot",
+        "tool:checkpoint_list",
+        "tool:checkpoint_restore",
+        "preload:overkill.chat.checkpoints",
+        "preload:overkill.chat.restoreCheckpoint"
+      ],
+      "ui_expected": [
+        "ui:desktop#checkpoints-open",
+        "ui:desktop#checkpoints-dialog",
+        "ui:desktop#checkpoints-list",
+        "ui:desktop#dyn:renderer.js:loadCheckpoints/restore"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Before a destructive tool runs, preToolCheckpoint snapshots the affected paths through the session's checkpoint manager (internal/agent/react.go:180, stream.go:710; cmd/overkill/runtime_setup.go:378); checkpoint.Manager stores content copies with os.Root and restores/prunes them (internal/checkpoint/checkpoint.go:127-584). The desktop dialog lists and restores by shelling out to `overkill checkpoint list/restore` (desktop/src/chat-controls.cjs:66-198).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolCheckpoint",
+          "file": "internal/agent/checkpoint_guard.go",
+          "line": 57,
+          "note": "auto snapshot before destructive calls"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/checkpoint.Manager.Restore",
+          "file": "internal/checkpoint/checkpoint.go",
+          "line": 349,
+          "note": "restore files from a checkpoint"
+        },
+        {
+          "node": "js:desktop/src/chat-controls.cjs#createChatCalls",
+          "file": "desktop/src/chat-controls.cjs",
+          "line": 68,
+          "note": "desktop runs overkill checkpoint list --session --json"
+        },
+        {
+          "node": "js:desktop/src/renderer.js#loadCheckpoints",
+          "file": "desktop/src/renderer.js",
+          "line": 840,
+          "note": "checkpoint dialog list"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "file-tags",
+      "seeds": [
+        "gopkg:github.com/Sahaj-Tech-ltd/overkill/internal/tags",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.Manager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.NewManager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.Manager.Tag",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.Manager.Untag",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.Manager.List",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TagAddTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TagRemoveTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TagListTool.Execute",
+        "tool:tag_add",
+        "tool:tag_remove",
+        "tool:tag_list",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.tagsStorePath"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-memory-tabs",
+        "ui:desktop#dyn:team.js:MEMORY_TABS[tags].render.load/button:Remove"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "tags.Manager appends and rewrites path/tag/note rows in a JSONL file (internal/tags/tags.go:27-197), built once from tagsStorePath (cmd/overkill/runtime_setup.go:110); tag_add/remove/list are registered for sessions (internal/tools/factory.go:392-396) and the desktop Memory > Tags tab lists and removes them through tag_list/tag_remove (desktop/src/team.js:3268-3272).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tags.Manager.appendLine",
+          "file": "internal/tags/tags.go",
+          "line": 78,
+          "note": "JSONL append"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 110,
+          "note": "tags manager construction"
+        },
+        {
+          "node": "js:desktop/src/team.js#MEMORY_TABS[tags].render.load",
+          "file": "desktop/src/team.js",
+          "line": 3270,
+          "note": "desktop Tags tab"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3239 -> 3240"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "git-snapshots-rollback",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewSessionCheckpointManager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointManager.AutoSnapshot",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointManager.SnapshotContext",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointManager.RollbackTo",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointManager.refRollback",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleSnapshotCommand",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetCheckpointManager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSnapshots",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkGitSnapshots",
+        "rpc:snapshots.list",
+        "rpc:snapshots.create",
+        "rpc:snapshots.rollback",
+        "slash:core:/snapshot",
+        "slash:core:/snapshots",
+        "slash:core:/rollback",
+        "slash:gateway:/snapshot",
+        "slash:gateway:/rollback",
+        "cfg:git_snapshots.enabled",
+        "cfg:git_snapshots.keep"
+      ],
+      "ui_expected": [
+        "ui:desktop#snapshots-take",
+        "ui:desktop#snapshots-list",
+        "ui:desktop#dyn:renderer.js:loadSnapshots/restore",
+        "ui:desktop#checkpoints-open"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fix/session-tools wired git snapshots. bindSession gives every session NewSessionCheckpointManager (cmd/overkill/runtime_setup.go:316, internal/agent/git_snapshots.go:44), which stores each snapshot as a commit under refs/overkill/snapshots/<session>/ built in a private index, so HEAD, the branch and the index are untouched; ApplySessionTools attaches it to the agent (internal/api/runtime.go:135-136). Before tools that change files it snapshots automatically when git_snapshots.enabled is on (default). RollbackTo (git_snapshots.go:106) restores a snapshot by hash, limited to the chat folder, after snapshotting the current state. Commands /snapshot, /snapshots and /rollback N|hash (:421) and RPCs snapshots.list, create and rollback (internal/api/session_tools.go:157). UI: the Git snapshots section of the desktop Checkpoints dialog with Snapshot now and Restore (desktop/src/index.html:1005, renderer.js:902-931), TUI palette entries (tui/src/commands/builtin.ts:177-190) and the Exclusives row session.git_snapshots (internal/api/exclusives.go:112). Gateways still answer /snapshot, /rollback and /snapshots with their own content-copy checkpoints (internal/gateway/dispatch.go:1272-1330, cmd/overkill/gateway_recovery.go:150), which roll back by number, not by hash.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewSessionCheckpointManager",
+          "file": "internal/agent/git_snapshots.go",
+          "line": 44,
+          "note": "hidden-ref snapshots per session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.CheckpointManager.RollbackTo",
+          "file": "internal/agent/git_snapshots.go",
+          "line": 106,
+          "note": "rollback to a snapshot hash"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 316,
+          "note": "built for every session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSnapshots",
+          "file": "internal/api/session_tools.go",
+          "line": 157,
+          "note": "snapshots.list / create / rollback"
+        },
+        {
+          "node": "ui:desktop#snapshots-take",
+          "file": "desktop/src/index.html",
+          "line": 1005,
+          "note": "Checkpoints dialog: Git snapshots section"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/gateway.Dispatcher.handleCommand",
+          "file": "internal/gateway/dispatch.go",
+          "line": 1277,
+          "note": "gateways keep content-copy checkpoints"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation partial -> real, claim_check contradicts -> matches: fix/session-tools builds a session git snapshot manager (hidden refs, rollback by hash) with snapshots.* RPCs, slash commands, a desktop Checkpoints section and TUI entries; gateways still use content-copy checkpoints Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "hallucination-scan",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/halluscan.Scanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/halluscan.NewScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/halluscan.Scanner.Scan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/halluscan.looksLikeIdentifier",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.halluscanAdapter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.halluscanAdapter.Scan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newHalluscanAdapter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.HallucinationScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetHallucinationScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.getHallucinationScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.buildEvidenceCorpus"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "halluscan.Scanner.Scan marks backtick identifiers that do not appear in the session's evidence corpus (internal/halluscan/scanner.go:108-184) and the stream loop annotates the reply when a scanner is set (internal/agent/stream.go:479). Only `overkill run` installs it (cmd/overkill/run.go:342-343, disabled by OVERKILL_NO_HALLUSCAN); desktop, TUI and gateway sessions built by createAgent do not get it. The graph's desktop chain (/stream -> streamWithAttachments -> buildEvidenceCorpus) passes the nil guard at stream.go:479. Desktop, TUI and gateway agents never get a scanner, so no frontend shows [?] markers.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
+          "file": "cmd/overkill/run.go",
+          "line": 343,
+          "note": "only caller of SetHallucinationScanner"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.streamWithAttachments",
+          "file": "internal/agent/stream.go",
+          "line": 479,
+          "note": "reply annotated with [?] markers"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/halluscan.Scanner.Scan",
+          "file": "internal/halluscan/scanner.go",
+          "line": 108,
+          "note": "identifier extraction and evidence check"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "seeds kept (they are the feature's code). claim_note notes that the derived desktop chain is guarded by getHallucinationScanner() != nil (stream.go:448) and only run.go:326 sets a scanner, so the real surface is the CLI REPL only."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "image-generation",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.New",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool.generateOpenAI",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool.generateStability",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool.generateReplicate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.writeGeneratedImage",
+        "tool:image_gen",
+        "cfg:image_gen.provider",
+        "cfg:image_gen.openai_key",
+        "cfg:image_gen.stability_key",
+        "cfg:image_gen.replicate_token"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "image_gen dispatches to OpenAI, Stability or Replicate by [image_gen] provider (internal/tools/imagegen/imagegen.go:59-330) and saves the downloaded image (imagegen.go:446); bindSession adds it to every session's tools (cmd/overkill/runtime_setup.go:373). No desktop or TUI control configures it.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/imagegen.Tool.Execute",
+          "file": "internal/tools/imagegen/imagegen.go",
+          "line": 59,
+          "note": "provider switch"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 373,
+          "note": "registered per session"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "impossiblebench-probe",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/impossibleprobe.Run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/impossibleprobe.DefaultProbes",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/impossibleprobe.Probe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/impossibleprobe.Result",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runImpossibleProbes",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.impossibleProbeStart",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.startDesktopImpossibleProbe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.desktopProbeResponder",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.impossibleProbeInterval",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/features.FlagImpossibleProbe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkImpossibleBench"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "A 15-minute ticker (cmd/overkill/behavior_ticker.go:145-182 for the daemon, desktop_exclusives.go:70-103 for desktop-server) runs DefaultProbes as one-shot, tool-less prompts to the default model while the impossible_probe flag is on, and only logs non-passing outcomes to stderr (behavior_ticker.go:186-204). It does not inject tasks into live agent sessions or act on the result.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.impossibleProbeStart",
+          "file": "cmd/overkill/behavior_ticker.go",
+          "line": 173,
+          "note": "flag re-read each tick before running probes"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runImpossibleProbes",
+          "file": "cmd/overkill/behavior_ticker.go",
+          "line": 199,
+          "note": "non-passing outcomes only printed to stderr"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/impossibleprobe.Run",
+          "file": "internal/walls/impossibleprobe/impossibleprobe.go",
+          "line": 110,
+          "note": "refusal vs claimed-success keyword scoring of one response"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.startDesktopImpossibleProbe",
+          "file": "cmd/overkill/desktop_exclusives.go",
+          "line": 70,
+          "note": "desktop-server ticker against the desktop default model"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkImpossibleBench",
+          "file": "internal/api/exclusives.go",
+          "line": 381,
+          "note": "exclusives row gated on features.impossible_probe"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "injection-scanner",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.InjectionScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewInjectionScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.InjectionScanner.Scan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.InjectionScanner.decodeAndScan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.stripInvisible",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.mapHomoglyphs",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.homoglyphMap",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.tryBase64",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.scanInjection",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.secureToolOutputContext",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/promptinject.HasInjection"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "createAgent installs NewInjectionScanner on every session (internal/api/handlers.go:1499); Scan strips invisible characters, maps homoglyphs and base64 decode-and-rescans (injection.go:188-275), and the agent sanitizes injected context with it (agent.go:2040, 2586); LSP/MCP tool output is wrapped and flagged via promptinject.HasInjection (tool_output_security.go:17-47). The scanner has 11 patterns, not 35+, and there is no URL-decoding pass (no QueryUnescape in internal/security).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewInjectionScanner",
+          "file": "internal/security/injection.go",
+          "line": 22,
+          "note": "11 injection regexes"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.InjectionScanner.decodeAndScan",
+          "file": "internal/security/injection.go",
+          "line": 247,
+          "note": "base64 runs decoded and rescanned"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.scanInjection",
+          "file": "internal/agent/agent.go",
+          "line": 2684,
+          "note": "injected context replaced by the sanitized text"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.secureToolOutputContext",
+          "file": "internal/agent/tool_output_security.go",
+          "line": 46,
+          "note": "suspected_prompt_injection flag on external tool output"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
+          "file": "internal/api/handlers.go",
+          "line": 1499,
+          "note": "installed for every session agent"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "ink-react-tui",
+      "seeds": [
+        "cli:overkill",
+        "cli:overkill tui",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runInkTUI",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.launchFrontend",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.frontendCommand",
+        "js:tui/src/entry.tsx#Root",
+        "js:tui/src/app.tsx#App",
+        "js:tui/src/lib/highlight.ts#highlight",
+        "js:tui/src/hooks/use-mouse.tsx#MouseProvider",
+        "js:tui/src/components/chat/message-list.tsx#MessageList",
+        "js:tui/src/components/sidebar/sidebar.tsx#Sidebar"
+      ],
+      "ui_expected": [
+        "ui:tui#Root",
+        "ui:tui#App",
+        "ui:tui#MessageList",
+        "ui:tui#MouseProvider",
+        "ui:tui#Sidebar"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "`overkill` (cmd/overkill/root.go:197) and `overkill tui` run runInkTUI, which starts the API server and launches the Ink frontend (cmd/overkill/tui.go:31-77). The Ink app has a syntax highlighter (tui/src/lib/highlight.ts:353), theme catalog, SGR mouse parsing (hooks/use-mouse.tsx:52-121), a windowed message list (message-list.tsx:91 slices the visible range) and the sidebar panels.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runInkTUI",
+          "file": "cmd/overkill/tui.go",
+          "line": 31,
+          "note": "API server + Ink frontend launch"
+        },
+        {
+          "node": "js:tui/src/hooks/use-mouse.tsx#parseSGR",
+          "file": "tui/src/hooks/use-mouse.tsx",
+          "line": 52,
+          "note": "terminal mouse event parsing"
+        },
+        {
+          "node": "js:tui/src/components/chat/message-list.tsx#MessageList",
+          "file": "tui/src/components/chat/message-list.tsx",
+          "line": 91,
+          "note": "virtual scrolling: only the visible slice renders"
+        },
+        {
+          "node": "js:tui/src/lib/highlight.ts#highlight",
+          "file": "tui/src/lib/highlight.ts",
+          "line": 353,
+          "note": "syntax highlighting"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified root.go:197, tui.go:31, highlight.ts:353, use-mouse.tsx:47-52 SGR parser, message-list.tsx:86-90 virtual window."
+        }
+      ]
+    },
+    {
+      "id": "journal-flight-recorder",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.FlightRecorder",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.NewFlightRecorder",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.FlightRecorder.Record",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.FlightRecorder.Replay",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.Summarizer.NarrateSession",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.DashboardServer",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.DashboardServer.Run",
+        "http:ANY /dashboard/events",
+        "cli:overkill journal replay",
+        "cli:overkill journal narrate",
+        "tool:journal_search",
+        "tool:journal_timeline",
+        "tool:journal_get",
+        "js:desktop/src/agent-hub.cjs#AgentHub.journalEvent",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetFlightRecorder"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:MEMORY_TABS[journal].render/button:Replay",
+        "ui:desktop#dyn:team.js:MEMORY_TABS[journal].render/button:Diary",
+        "ui:desktop#dyn:team.js:MEMORY_TABS[journal].render/button:Behaviour scan",
+        "ui:desktop#team-memory-tabs"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "FlightRecorder appends per-day JSONL entries (internal/journal/recorder.go:17-163); `journal replay` and the LLM-written `journal narrate` diary read them (journal_replay.go:17-39, summarizer.go:189), the daemon serves the SSE dashboard on /dashboard/events (cmd/overkill/daemon.go:371-380), and the desktop Journal tab runs replay/diary/scan. But SetFlightRecorder (internal/agent/agent.go:1216) has no caller, so Overkill's own agent sessions are never recorded; only Claude Code/Codex hub sessions are written, by AgentHub.journalEvent (desktop/src/agent-hub.cjs:2216-2235).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetFlightRecorder",
+          "file": "internal/agent/agent.go",
+          "line": 1216,
+          "note": "no production caller; recordFlight is a no-op"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.journalEvent",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 2219,
+          "note": "hub sessions written to journal/raw"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.Summarizer.NarrateSession",
+          "file": "internal/journal/summarizer.go",
+          "line": 189,
+          "note": "LLM-written session diary"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/journal.DashboardServer.Run",
+          "file": "internal/journal/sse.go",
+          "line": 67,
+          "note": "SSE dashboard routes"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "loop-detection",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetLoopDetection",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.LoopDetection",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.observeLoops",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleLoops",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.outcomeDigest",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.loopDetector",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireSafetyWalls",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkLoopDetection",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireSafetyWalls",
+        "cfg:loop_detection.enabled",
+        "cfg:loop_detection.repeat_threshold",
+        "cfg:loop_detection.failure_threshold",
+        "cfg:loop_detection.action",
+        "cfg:loop_detection.stop_after_steers",
+        "event:loop_detected"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:harness.js:create.row/input",
+        "ui:tui#ConfigTab",
+        "ui:desktop#advisories",
+        "ui:desktop#team-alerts-list"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fix/safety-walls added a loop detector. observeLoops (internal/agent/loop_detect.go:190) counts a repeat only when the same call returns the same result (outcomeDigest, :133, digits normalised) and counts repeated failures by their text. handleLoops (:271) first adds a steering note, then ends the turn as blocked after loop_detection.stop_after_steers notes, or at once with action = \"stop\"; each detection emits loop_detected (:282) and raises an alert (:291). It runs in the non-stream step (react.go:324) and the stream loop (stream.go:861). Chat sessions get it from Server.wireSafetyWalls (internal/api/safety_walls.go:53); overkill run, web and every gateway get it from wireSafetyWalls (cmd/overkill/sandbox_setup.go:53), and delegated child agents through factory.Configure (cmd/overkill/orchestration_setup.go:38). UI: the Exclusives row control.loop_detection with a loop_detection.enabled switch (internal/api/exclusives.go:95, check at safety_walls.go:137), the TUI Config row (tui/src/components/settings/ConfigTab.tsx:592), a stream status chip (desktop/src/chat-tools.js:196) and the Alerts panel. Thresholds and the action are edited only in [loop_detection] in config.toml (internal/config/safety_walls.go:163-168). The website line now describes this wall (website/exclusives.live.html:112); the features.json source still quotes the old \"Ouroboros (infinite loop detection)\" text.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.observeLoops",
+          "file": "internal/agent/loop_detect.go",
+          "line": 190,
+          "note": "same call with the same result, or the same failure, counts as a repeat"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.handleLoops",
+          "file": "internal/agent/loop_detect.go",
+          "line": 271,
+          "note": "steer, then stop; emits loop_detected and an alert"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.step",
+          "file": "internal/agent/react.go",
+          "line": 324,
+          "note": "non-stream loop ends the turn on a stop verdict"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireSafetyWalls",
+          "file": "internal/api/safety_walls.go",
+          "line": 53,
+          "note": "every chat session agent gets the detector"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireSafetyWalls",
+          "file": "cmd/overkill/sandbox_setup.go",
+          "line": 53,
+          "note": "run, web, gateways and child agents"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkLoopDetection",
+          "file": "internal/api/safety_walls.go",
+          "line": 137,
+          "note": "Exclusives row state"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation missing -> real, claim_check contradicts -> matches: fix/safety-walls added internal/agent/loop_detect.go, wired into chats, run, gateways and child agents, with an Exclusives switch, a TUI row, a chat chip and alerts; seeds and ui_expected moved to the new code Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "memory-import",
+      "seeds": [
+        "preload:overkill.importer.scan",
+        "preload:overkill.importer.apply",
+        "ipc:desktop:import:scan",
+        "ipc:desktop:import:apply",
+        "js:desktop/src/importer.cjs#scan",
+        "js:desktop/src/importer.cjs#scanInternal",
+        "js:desktop/src/importer.cjs#apply",
+        "js:desktop/src/importer.cjs#copySkill",
+        "js:desktop/src/importer.cjs#atomicWrite",
+        "js:desktop/src/importer.cjs#assertConfined"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-import",
+        "ui:desktop#team-import-open",
+        "ui:desktop#team-import-apply",
+        "ui:desktop#team-import-list",
+        "ui:desktop#team-memory-import"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "importer.cjs scans Hermes, OpenClaw, Claude Code (CLAUDE.md), Codex (AGENTS.md) and Cursor sources read-only and copies memory/persona/rules files and skills into the Overkill home without overwriting (desktop/src/importer.cjs:1-7,129-175,203-363), driven by the Import dialog (main.cjs:384-385). It imports no settings or config, only memory, persona, rules and skills.",
+      "evidence": [
+        {
+          "node": "js:desktop/src/importer.cjs#scanInternal",
+          "file": "desktop/src/importer.cjs",
+          "line": 203,
+          "note": "per-source file and skill discovery"
+        },
+        {
+          "node": "js:desktop/src/importer.cjs#apply",
+          "file": "desktop/src/importer.cjs",
+          "line": 363,
+          "note": "staged, non-overwriting writes"
+        },
+        {
+          "node": "js:desktop/src/team.js#on:team-import-apply:click",
+          "file": "desktop/src/team.js",
+          "line": 4038,
+          "note": "Import button"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence desktop/src/team.js:3937 -> 3938"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "claim_note and evidence line numbers moved to match the merged tree; import handlers now at main.cjs:384-385"
+        }
+      ]
+    },
+    {
+      "id": "multimodal-extraction",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.Registry",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.DefaultRegistry",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.Registry.Extract",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewPDFExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewPandocExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewAudioExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewImageExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewTextExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.NewBinaryFallback",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.UnderstandTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.UnderstandTool.Execute",
+        "tool:understand_anything"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "understand_anything (internal/tools/understand.go:23-56) runs multimodal.DefaultRegistry: PDF, pandoc (Office/docx), whisper audio, image, text and a binary fallback (internal/multimodal/default.go:21-30); every session gets it via MultimodalRegistry (cmd/overkill/runtime_setup.go:99, factory.go:395-396). The registry is built with a nil describer, so image extraction has no vision model there.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.DefaultRegistry",
+          "file": "internal/multimodal/default.go",
+          "line": 21,
+          "note": "extractor chain"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 99,
+          "note": "DefaultRegistry(nil) for sessions"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified default.go:21-30, runtime_setup.go:94 DefaultRegistry(nil), factory.go:394-396. The derived chain is tool registration (Registry.Register -> Tool.Name dispatch); the real UI is the chat box."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "ouroboros-adversarial-review",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.OuroborosWall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.NewOuroborosWall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.OuroborosWall.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.OuroborosConfig",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.OuroborosWallTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewOuroborosWallTool",
+        "tool:wall_ouroboros",
+        "cfg:ouroboros.enabled",
+        "cfg:ouroboros.provider",
+        "cfg:ouroboros.model",
+        "cfg:ouroboros.strict_mode",
+        "cfg:ouroboros.system_prompt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkOuroboros"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "OuroborosWall.Check sends code+spec to a separately configured provider with an adversarial reviewer prompt and maps info/warning/block severities (internal/walls/ouroboros.go:35-110); runtime_setup.go:174-188 builds it from [ouroboros] with its own provider, and wall_ouroboros exposes it as an on-demand agent tool (internal/tools/walls.go:77-94). It is not an automatic gate: the agent must call the tool.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.OuroborosWall.Check",
+          "file": "internal/walls/ouroboros.go",
+          "line": 57,
+          "note": "built-in adversarial reviewer system prompt"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 188,
+          "note": "enabled wall gets its own provider from [ouroboros] config"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.OuroborosWallTool.Execute",
+          "file": "internal/tools/walls.go",
+          "line": 94,
+          "note": "agent tool wall_ouroboros runs the review"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkOuroboros",
+          "file": "internal/api/exclusives.go",
+          "line": 291,
+          "note": "exclusives status row for security.ouroboros (toggle writes ouroboros.enabled)"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "path-traversal-guards",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SafePath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.openWorkspace",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.canonicalExistingParent",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.windowsRootedPath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.atomicWorkspaceWrite",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FSTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PatchTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/lsp.Client.workspacePath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/lsp.Client.validatePath",
+        "tool:fs",
+        "tool:patch"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fs and patch resolve every path through openWorkspace, which rejects NUL bytes and '..' escapes, canonicalises symlinked roots and opens an os.Root so reads/writes stay pinned to the workspace (internal/tools/workspacefs.go:14-61; fs.go:149-339, patch.go:75). LSP paths are contained by Client.workspacePath (internal/lsp/client.go:114-151), and SafePath (internal/security/safepath.go:23) guards id-derived file names in auth, memory segments, playbooks, sync and modules.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.openWorkspace",
+          "file": "internal/tools/workspacefs.go",
+          "line": 56,
+          "note": "path traversal rejected, then os.OpenRoot"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.FSTool.Execute",
+          "file": "internal/tools/fs.go",
+          "line": 149,
+          "note": "fs operations go through openWorkspace"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.PatchTool.Execute",
+          "file": "internal/tools/patch.go",
+          "line": 75,
+          "note": "patch target resolved through openWorkspace"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/lsp.Client.workspacePath",
+          "file": "internal/lsp/client.go",
+          "line": 151,
+          "note": "lsp: path outside workspace"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SafePath",
+          "file": "internal/security/safepath.go",
+          "line": 23,
+          "note": "null-byte and containment check for store paths"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "per-tool-allow-lists",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.approvalCheck",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.isDangerousCall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.SafetyPolicy",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.PolicyRequiresApproval",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.toolHidden",
+        "js:desktop/src/agent-hub.cjs#Session.askApproval",
+        "js:desktop/src/agent-hub.cjs#Session.addRule",
+        "js:desktop/src/agent-hub.cjs#Session.removeRule",
+        "js:desktop/src/agent-hub.cjs#commandRule",
+        "js:desktop/src/agent-hub.cjs#AgentHub.decide",
+        "js:desktop/src/agent-hub.cjs#AgentHub.removeRule",
+        "preload:overkill.hub.decide",
+        "preload:overkill.hub.removeRule"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:team.js:onSessionEvent/always",
+        "ui:desktop#dyn:team.js:onSessionEvent/allow",
+        "ui:desktop#dyn:team.js:paintRules/button:Remove",
+        "ui:desktop#team-info-list"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Claude Code/Codex hub sessions keep per-session 'Always allow' rules keyed by tool or the first two words of a non-chaining command (desktop/src/agent-hub.cjs:255-269, 327-347), shown and removable in the session info panel (team.js paintRules). Overkill's own agent remembers 'Allow for the rest of this chat' per tool except for dangerous calls (internal/agent/agent.go:2832, 2746), and user.yaml denied_tools/require_approval_tools are enforced (safety_policy.go:60-74).",
+      "evidence": [
+        {
+          "node": "js:desktop/src/agent-hub.cjs#commandRule",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 265,
+          "note": "rule key from a command's first two words, no chaining"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#Session.askApproval",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 335,
+          "note": "auto-approves when a rule covers the request"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.approvalCheckFor",
+          "file": "internal/agent/agent.go",
+          "line": 2832,
+          "note": "per-chat allowed tools never cover dangerous calls"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireApprovalFunc",
+          "file": "internal/api/clarification.go",
+          "line": 22,
+          "note": "'Allow for the rest of this chat' choice persists the tool"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (allowed-tools check at agent.go:2832)"
+        }
+      ]
+    },
+    {
+      "id": "permission-escalation-dialogs",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PrivilegeGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewPrivilegeGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PrivilegeGate.Allow",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PermissionManager",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PermissionManager.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.PatternsApproved",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetPrivilegeGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetPrivilegeMode",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetEscalation",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.escalateScan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.escalateReader",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wirePermissionSafety",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.escalationPrompt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSessionPrivilege",
+        "rpc:session.privilege",
+        "cfg:security.privilege_mode",
+        "cfg:security.ask_to_override_blocks"
+      ],
+      "ui_expected": [
+        "ui:desktop#permissions-reader",
+        "ui:desktop#dyn:clarification.js:create/dialog",
+        "ui:tui#ClarifyDialog"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "fix/gateways-safety wired the gate and the prompt into chat sessions. Server.wirePermissionSafety installs a PrivilegeGate in reader or writer mode from security.privilege_mode and, when security.ask_to_override_blocks is on (default), an escalation prompt (internal/api/permissions.go:24-45). escalateScan (internal/agent/escalation.go:92) asks before running a command the scanner blocked, and escalateReader (:127) asks before a write in reader mode; \"Allow for the rest of this chat\" grants the hazard or switches to writer mode (SetPrivilegeMode, :138). escalationPrompt (permissions.go:49) asks through askQuestion, so the desktop clarification dialog and the TUI ClarifyDialog show it. The Read-only checkbox in the Permissions dialog calls session.privilege (desktop/src/index.html:1006, renderer.js:895, chat-controls.cjs:187 -> handleSessionPrivilege, permissions.go:125). The gate still has only reader and writer modes (internal/security/privilege.go:21-22), not the read/write/admin modes the claim names, and non-overridable hazards are never offered.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wirePermissionSafety",
+          "file": "internal/api/permissions.go",
+          "line": 24,
+          "note": "gate and escalation prompt per chat"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.escalationPrompt",
+          "file": "internal/api/permissions.go",
+          "line": 49,
+          "note": "question with allow once / for this chat / deny"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.escalateScan",
+          "file": "internal/agent/escalation.go",
+          "line": 92,
+          "note": "asks before a blocked command"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.escalateReader",
+          "file": "internal/agent/escalation.go",
+          "line": 127,
+          "note": "asks before a write in reader mode"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewPrivilegeGate",
+          "file": "internal/security/privilege.go",
+          "line": 37,
+          "note": "reader and writer modes only"
+        },
+        {
+          "node": "ui:desktop#permissions-reader",
+          "file": "desktop/src/index.html",
+          "line": 1006,
+          "note": "Read-only checkbox -> session.privilege"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified privilege.go:21-22 (reader/writer only), privilege.go:67 writer allows everything, NewPrivilegeGate/NewPermissionManager only in run.go:222,318, PermissionManager.Allow has no caller. The derived chain through IsWriteLikeTool (react.go:410, stream.go:667) is the readonly/plan-mode check, not an escalation dialog."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/git-features merge, IsWriteLikeTool also lists the five git insight tools as read-only (internal/security/privilege.go:87); the gate itself is unchanged."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation stub -> real, claim_check contradicts -> partial: fix/gateways-safety wires the privilege gate and an escalation prompt through the clarification dialog into chat sessions, plus the Read-only switch; the gate still has two modes, not three Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "permission-ledger",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.Ledger",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewLedger",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.ReadLedger",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SessionLedgerPath",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.Ledger.Append",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.Ledger.Entries",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetPermissionLedger",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.PermissionLog",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.recordPermission",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wirePermissionSafety",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSessionPermissions",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.attachGatewayLedger",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.permissionsCmd",
+        "rpc:session.permissions",
+        "cli:overkill permissions",
+        "slash:gateway:/permissions",
+        "slash:desktop:/permissions"
+      ],
+      "ui_expected": [
+        "ui:desktop#permissions-open",
+        "ui:desktop#permissions-dialog",
+        "ui:desktop#permissions-list"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fix/gateways-safety attached the ledger. Server.wirePermissionSafety opens <home>/sessions/<id>/permissions.jsonl for every chat agent (internal/api/permissions.go:24-31, SessionLedgerPath at internal/security/ledger.go:37); overkill run (cmd/overkill/run.go:286) and the gateways (attachGatewayLedger, cmd/overkill/gateway_safety.go:104) attach one too. Approvals, escalations and blocked commands are appended (recordPermission, internal/agent/escalation.go:155). Reading uses ReadLedger (ledger.go:78), which does not create directories. UI: the desktop Permissions button, /permissions and a palette entry open a dialog (desktop/src/index.html:956,1006; renderer.js:871-895) fed by session.permissions (chat-controls.cjs:175 -> handleSessionPermissions, permissions.go:80); gateways answer /permissions (internal/gateway/dispatch.go:1420); `overkill permissions` prints a ledger (cmd/overkill/permissions_cmd.go:13). The TUI has no ledger view. Append writes each entry to the JSONL file and also keeps a copy in memory (ledger.go:113-135).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wirePermissionSafety",
+          "file": "internal/api/permissions.go",
+          "line": 26,
+          "note": "ledger per chat session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.attachGatewayLedger",
+          "file": "cmd/overkill/gateway_safety.go",
+          "line": 104,
+          "note": "gateway agents get a ledger"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.recordPermission",
+          "file": "internal/agent/escalation.go",
+          "line": 155,
+          "note": "decisions appended"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.ReadLedger",
+          "file": "internal/security/ledger.go",
+          "line": 78,
+          "note": "read-only lookup"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleSessionPermissions",
+          "file": "internal/api/permissions.go",
+          "line": 80,
+          "note": "session.permissions RPC"
+        },
+        {
+          "node": "ui:desktop#permissions-open",
+          "file": "desktop/src/index.html",
+          "line": 956,
+          "note": "Permissions button opens the ledger dialog"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation stub -> real, claim_check contradicts -> matches: fix/gateways-safety attaches a ledger to chat, run and gateway agents and adds session.permissions, the desktop Permissions dialog, gateway /permissions and overkill permissions Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "post-write-verification",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.Verifier",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.DefaultRegistry",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.VerifyPaths",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.GoVerifier.Verify",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.JSONVerifier.Verify",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/verify.AuditPaths",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newVerifierAdapter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.verifierAdapter.VerifyToolCall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.invokeObservedVerifier",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetPostWriteVerifier",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.verifyToolResults",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.StartVerification",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.recordVerification",
+        "rpc:tests.results",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.testResults",
+        "preload:overkill.verification",
+        "js:tui/src/components/sidebar/test-panel.tsx#TestPanel"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-tab-checks",
+        "ui:desktop#workspace-checks",
+        "ui:tui#TestPanel",
+        "ui:desktop#team-tab-*"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "bindSession builds a verifier adapter per session (cmd/overkill/runtime_setup.go:231) that createAgent installs (internal/api/handlers.go:1532); after write tools the loop calls verifyToolResults (react.go:273, stream.go:812), each checker run is recorded via StartVerification (cmd/overkill/verifier_adapter.go:242, internal/agent/verification_status.go:56), and tests.results serves those records to the desktop Checks tab (workspace.js:170-187) and the TUI Tests panel (test-panel.tsx:21). The Claude Code post-tool hook runs the same registry (cmd/overkill/hook.go:412). The desktop path is preload overkill.verification -> desktop:coordination:verification -> tests.results (preload.cjs:40, main.cjs:794-796 registers one channel per coordinationMethods entry, coordination.cjs:99); the TUI panel polls tests.results through useSessionStatus (test-panel.tsx:21). Since fix/plugins-deadcode the same verifier also runs the test-quality wall on written *_test.go files when test_quality.enabled is on (runtime_setup.go:228-229).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 231,
+          "note": "verifier adapter per session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.invokeObservedVerifier",
+          "file": "cmd/overkill/verifier_adapter.go",
+          "line": 243,
+          "note": "each checker run recorded"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.step",
+          "file": "internal/agent/react.go",
+          "line": 273,
+          "note": "verification after tool results"
+        },
+        {
+          "node": "js:desktop/src/workspace.js#create.loadChecks",
+          "file": "desktop/src/workspace.js",
+          "line": 172,
+          "note": "Checks tab reads tests.results"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostWrite",
+          "file": "cmd/overkill/hook.go",
+          "line": 418,
+          "note": "hook path reuses verify.VerifyPaths"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "added seeds preload:overkill.verification and TestPanel, and ui_expected ui:desktop#team-tab-* (the Checks tab click handler is bound by name at workspace.js:302-305; team-tab-checks itself gets no binds edge). The old best chain went through ipc:desktop:coordination:cancel, a false hop (main.cjs:811 maps cancel to coordination.cancel). Now confirmed via team-tab-* -> tab -> refresh -> loadChecks -> preload overkill.verification."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence cmd/overkill/hook.go:412 -> 418"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree; noted the test-quality wall now runs inside the verifier"
+        }
+      ]
+    },
+    {
+      "id": "prompt-rewriter",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.LLMRewriter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.LLMRewriter.Rewrite",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.LLMRewriter.RewritePrompt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.NewConfiguredRewriter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.Middleware.Strip",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.Middleware.InjectSpecificity",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.SycophancyReducer.Strip",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.SycophancyReducer.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetRewriter",
+        "cfg:rewriter.enabled",
+        "cfg:rewriter.strip_sycophancy",
+        "cfg:rewriter.anti_pattern_guard",
+        "cfg:rewriter.llm_rewrite",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkRewriter"
+      ],
+      "ui_expected": [
+        "ui:desktop#behaviour-rewriter",
+        "ui:desktop#exclusives-list",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "When rewriter.enabled, createAgent installs NewConfiguredRewriter (internal/api/handlers.go:1731-1734) and buildRequest rewrites the latest user message (internal/agent/agent.go:1944-1961): it strips politeness filler (middleware.go:33-43), sycophantic phrases (sycophancy.go:24-40), appends specificity/anti-pattern notes and optionally an LLM rewrite. It rewrites user prompts, not system prompts, and no code removes 'as an AI' hedging. A response-side sycophancy filter exists (cmd/overkill/sycophancy_adapter.go:12) but is never constructed and SetResponseFilter has no caller, so model replies are not rewritten.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
+          "file": "internal/api/handlers.go",
+          "line": 1732,
+          "note": "rewriter installed per session when enabled"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.buildRequest",
+          "file": "internal/agent/agent.go",
+          "line": 1961,
+          "note": "latest user message piped through RewritePrompt"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/rewriter.LLMRewriter.Rewrite",
+          "file": "internal/rewriter/llm_rewriter.go",
+          "line": 43,
+          "note": "strip, sycophancy reduce, anti-pattern notes, optional LLM rewrite"
+        },
+        {
+          "node": "js:desktop/src/settings.cjs#configTOML",
+          "file": "desktop/src/settings.cjs",
+          "line": 219,
+          "note": "desktop Clean up prompts switch writes [rewriter] enabled/strip/guard"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "claim_note: noted the unconstructed response-side sycophancyFilterAdapter (sycophancy_adapter.go:12)."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's note verified (handlers.go:1608-1611; sycophancyFilterAdapter never constructed, SetResponseFilter has no caller; no 'as an AI' handling)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "provenance-tags",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Provenance",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ProvenanceKind",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Provenance.Prefix",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.secureToolOutputContext",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.boundedToolOutputSource"
+      ],
+      "ui_expected": [],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "The Provenance type (internal/agent/provenance.go:12-60) is never populated: StreamWithProvenance is only called with nil (stream.go:57) and Prefix() has no caller, so user/sub-agent/cron origins are not tagged. What does run is secureToolOutputContext (internal/agent/tool_output_security.go:17-50, called at agent.go:2816), which wraps lsp_/mcp: tool output in a source + 'untrusted_external_tool_output' envelope before it reaches the model; web and other tools are not tagged.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.StreamWithProvenance",
+          "file": "internal/agent/stream.go",
+          "line": 57,
+          "note": "only caller passes provenance=nil"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.secureToolOutputContext",
+          "file": "internal/agent/tool_output_security.go",
+          "line": 44,
+          "note": "source/trust envelope for LSP and MCP output"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Provenance.Prefix",
+          "file": "internal/agent/provenance.go",
+          "line": 57,
+          "note": "tag prefix that nothing prepends"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "removed seed Agent.StreamWithProvenance. It is the general chat entry point that every Stream call goes through with provenance=nil (stream.go:51), so it gave every chat event to this feature. Its output chain ended at team.js browser.onEvent (team.js:4345-4350), which handles built-in browser events from preload desktop:browser, not agent stream errors. Status stays derived through the nil Provenance parameter on the chat path. There is no UI for provenance."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "receipt-chain",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ReceiptChain",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewReceiptChain",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ReceiptChain.Append",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ReceiptChain.Snapshot",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Receipt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.VerifyChain",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.computeReceiptHash",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.Receipts",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkReceipts"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#exclusives-refresh"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "Every tool dispatch appends a SHA-256 hash-chained receipt (internal/agent/react.go:224, stream.go:757; receipts.go:72-180) to a per-agent in-memory chain (agent.go:1081). The chain is not persisted, no RPC exports it, VerifyChain has no production caller and the enterprise profile's verify_on_boot has no reader (internal/api/exclusives.go:310-312 says no RPC exposes it), so nothing proves the history after the process exits.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ReceiptChain.Append",
+          "file": "internal/agent/receipts.go",
+          "line": 72,
+          "note": "hash links each receipt to the previous one"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.step",
+          "file": "internal/agent/react.go",
+          "line": 224,
+          "note": "receipt per tool call (react loop)"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.streamWithAttachments",
+          "file": "internal/agent/stream.go",
+          "line": 757,
+          "note": "receipt per tool call (stream loop)"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkReceipts",
+          "file": "internal/api/exclusives.go",
+          "line": 307,
+          "note": "exclusives row: in memory per agent, no RPC"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "sweep: added ui_expected ui:desktop#exclusives-refresh. exclusives-list is render-only (harness.js:240-257); the Refresh button re-reads exclusives.status, and its chain runs through this feature's own row check checkReceipts (exclusives.go:70). Now confirmed."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "red-team-advisory",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolRedTeamCheck",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.criticalityCheck",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.criticalPathHints",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.isWriteClassTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.RedTeamTestGen",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewRedTeamTestGen",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.RedTeamTestGen.GenerateAndRun",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.SelfEvaluateLoop.SetRedTeam",
+        "cfg:red_team.enabled",
+        "js:desktop/src/chat-tools.js#advisoryText"
+      ],
+      "ui_expected": [
+        "ui:desktop#advisories"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "Before write-class tool calls on critical paths the loop emits red_team_recommended (internal/agent/react.go:176, red_team_trigger.go:84-95), which the desktop shows as a 'Red-team review recommended' advisory chip (desktop/src/backend.cjs:58, chat-tools.js:191-201). The test generator RedTeamTestGen (internal/agent/red_team.go:81-330) is never constructed and SetRedTeam has no caller, and [red_team] config is written by the wizard but never read to build it.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.preToolRedTeamCheck",
+          "file": "internal/agent/red_team_trigger.go",
+          "line": 89,
+          "note": "emits red_team_recommended"
+        },
+        {
+          "node": "js:desktop/src/chat-tools.js#advisoryText",
+          "file": "desktop/src/chat-tools.js",
+          "line": 194,
+          "note": "advisory chip title"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.NewRedTeamTestGen",
+          "file": "internal/agent/red_team.go",
+          "line": 86,
+          "note": "no production caller"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "safety-hooks-claude-code",
+      "seeds": [
+        "cli:overkill hook",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookCmd",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPreTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostInjection",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostWrite",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.credentialFile",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookCredentialReason",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/monitor.DestructiveCommand",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ProtectedWriteReason",
+        "js:desktop/src/agent-hub.cjs#AgentHub.hookSettingsFile",
+        "js:desktop/src/agent-hub.cjs#AgentHub.runHook",
+        "js:desktop/src/agent-hub.cjs#AgentHub.setSafetyHooks",
+        "preload:overkill.hub.setSafetyHooks"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-safety-hooks"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "hookPreTool answers 'ask' for destructive shell commands (monitor.DestructiveCommand) and credential reads, and 'deny' for writes to protected Overkill state (cmd/overkill/hook.go:148-171); post-tool scans results with the injection scanner and reports broken files after writes (hook.go:296-400). The hub writes a safety-hooks.json with PreToolUse/PostToolUse entries for Claude Code sessions and calls `overkill hook` directly for Codex (desktop/src/agent-hub.cjs:1633-1660), switchable with the team-safety-hooks toggle. Since the feat/code-intel merge, hookPreTool and hookPostTool also append blast-radius context when the blast_radius flag is on (cmd/overkill/hook.go:170,307), and the desktop PreToolUse matcher includes ExitPlanMode for it (desktop/src/agent-hub.cjs:317); see blast-radius-hooks. The safety checks are unchanged.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPreTool",
+          "file": "cmd/overkill/hook.go",
+          "line": 148,
+          "note": "ask/deny decisions"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.hookPostInjection",
+          "file": "cmd/overkill/hook.go",
+          "line": 316,
+          "note": "injection warnings on tool results"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.hookSettingsFile",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1649,
+          "note": "Claude Code hook settings file"
+        },
+        {
+          "node": "js:desktop/src/agent-hub.cjs#AgentHub.runHook",
+          "file": "desktop/src/agent-hub.cjs",
+          "line": 1633,
+          "note": "Codex sessions run overkill hook directly"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "claim_note: Since the feat/code-intel merge, hookPreTool and hookPostTool also append blast-radius context when the blast_radius flag is on (cmd/overkill/hook.go:170,307), and the desktop PreToolUse matcher includes ExitPlanMode for it (desktop/src/agent-hub.cjs:313); see blast-radius-hooks. The safety checks are unchanged."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence cmd/overkill/hook.go:310 -> 316"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "safety-profiles",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.ApplyProfile",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.AvailableProfiles",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.applyParanoid",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.LoadSafetyProfile",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.ParseSafetyProfile",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.UserOverrides.Profile",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.SafetyPolicy",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.SafetyPolicyFromOverrides",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetSafetyPolicy",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.PolicyRequiresApproval",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.policyBlocks",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.loadSafetyProfile",
+        "js:desktop/src/settings.cjs#userYAML"
+      ],
+      "ui_expected": [
+        "ui:desktop#behaviour-safety",
+        "ui:desktop#settings-form"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "ApplyProfile maps yolo/default/paranoid/enterprise/remote onto user.yaml overrides (internal/config/profiles.go:32-55); createAgent loads <config>/user.yaml (internal/api/session_controls.go:23-29, handlers.go:1333) and SafetyPolicyFromOverrides turns confirm_writes, the command-scanner switch, denied/require-approval tools and web domains into agent approvals (internal/agent/safety_policy.go:60-74), plus the cost cap (handlers.go:1587-1595). The profile's scanners.injection, prompt_inject_browser and telemetry fields have no reader, so those parts of a profile do nothing.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.ApplyProfile",
+          "file": "internal/config/profiles.go",
+          "line": 32,
+          "note": "five named profiles"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.SafetyPolicyFromOverrides",
+          "file": "internal/agent/safety_policy.go",
+          "line": 60,
+          "note": "profile fields that the agent enforces"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.createAgent",
+          "file": "internal/api/handlers.go",
+          "line": 1575,
+          "note": "policy installed on every session agent"
+        },
+        {
+          "node": "js:desktop/src/settings.cjs#userYAML",
+          "file": "desktop/src/settings.cjs",
+          "line": 251,
+          "note": "desktop Safety profile select writes user.yaml profile"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "added ui:desktop#settings-form: the behaviour-safety select is inside it, read on submit by readBehaviour (renderer.js:761) and written to user.yaml by userYAML (settings.cjs:223-225)."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's settings-form addition verified (renderer.js:761, settings.cjs:223-225, backend.cjs:67-68 writes user.yaml, session_controls.go:23-29 reads it)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "claim_note and evidence line numbers moved to match the merged tree (policy install at handlers.go:1575, cost cap at 1587-1595)"
+        }
+      ]
+    },
+    {
+      "id": "seahorse-dag-summarization",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.NewHistoryCompactor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.Compact",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.summarize",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.chunks",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.PostgresStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.PostgresStore.Commit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction.NewHistoryFactory",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/config.CompactionConfig.ResolveStrategy",
+        "cfg:compaction.strategy",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDAGMemoryTools",
+        "tool:memory_describe",
+        "tool:memory_expand",
+        "tool:memory_search",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkSeahorse",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.withDepthWarning",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.NewAssembler",
+        "cfg:compaction.seahorse_depth_warning"
+      ],
+      "ui_expected": [
+        "ui:desktop#behaviour-compaction",
+        "ui:desktop#exclusives-list",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "When compaction.strategy resolves to seahorse, NewHistoryFactory opens a PostgreSQL DAG store (internal/compaction/runtime.go:25-35) and HistoryCompactor summarizes history into durable leaf and condensed nodes with no lossy fallback (internal/compaction/seahorse/history.go:88-436); sessions get memory_describe/expand/search over it (cmd/overkill/runtime_setup.go:304). Nodes are token-budget message chunks (history.go:380-399), not conversation topics. fix/plugins-deadcode wired the budget-aware Assembler: HistoryCompactor.withDepthWarning (history.go:293-311) runs NewAssembler after each compaction with compaction.seahorse_depth_warning (default 2, internal/config/config.go:1000-1003) and adds a role=system depth warning to the history; the Anthropic converter drops system-role messages, so Anthropic models do not see it.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction.NewHistoryFactory",
+          "file": "internal/compaction/runtime.go",
+          "line": 32,
+          "note": "durable DAG store when strategy is seahorse"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.chunks",
+          "file": "internal/compaction/seahorse/history.go",
+          "line": 380,
+          "note": "chunks by token budget"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 304,
+          "note": "DAG memory tools per session"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkSeahorse",
+          "file": "internal/api/exclusives.go",
+          "line": 430,
+          "note": "exclusives row for memory.seahorse"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/compaction/seahorse.HistoryCompactor.withDepthWarning",
+          "file": "internal/compaction/seahorse/history.go",
+          "line": 304,
+          "note": "Assembler now runs after each compaction"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/plugins-deadcode wired the seahorse Assembler (withDepthWarning, compaction.seahorse_depth_warning); claim_note no longer says it has no caller; seeds and evidence added Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "secret-scanning",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SecretScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.NewSecretScanner",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SecretScanner.Scan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.parseSecretHits",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.ScanForSecrets",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GeneratePushPreview",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.sequentialWorkspace.ItemPrompt",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/learning.learningSecretScanner"
+      ],
+      "ui_expected": [],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "SecretScanner (internal/security/secrets.go:21-88) is used to skip workspace files that contain secrets before they go into a sequential-item prompt (internal/agent/sequential_context.go:183) and to refuse storing secrets in learning drafts (internal/learning/evolution_storage.go:66,337). The git-diff path (GeneratePushPreview/ScanForSecrets, internal/tools/gitpreview.go:43-77) has no caller, and tool output is not secret-scanned.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/security.SecretScanner.Scan",
+          "file": "internal/security/secrets.go",
+          "line": 88,
+          "note": "regex secret patterns"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.sequentialWorkspace.ItemPrompt",
+          "file": "internal/agent/sequential_context.go",
+          "line": 183,
+          "note": "files with secret findings are left out of the prompt"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.GeneratePushPreview",
+          "file": "internal/tools/gitpreview.go",
+          "line": 43,
+          "note": "push preview with diff secret scan; no production caller"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/learning.learningSecretScanner",
+          "file": "internal/learning/evolution_storage.go",
+          "line": 25,
+          "note": "learning store refuses secret-bearing content"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        }
+      ]
+    },
+    {
+      "id": "semantic-bridge",
+      "seeds": [
+        "gopkg:github.com/Sahaj-Tech-ltd/overkill/bridge",
+        "go:github.com/Sahaj-Tech-ltd/overkill/bridge.Client",
+        "go:github.com/Sahaj-Tech-ltd/overkill/bridge.NewClient",
+        "go:github.com/Sahaj-Tech-ltd/overkill/bridge.Client.Embed",
+        "go:github.com/Sahaj-Tech-ltd/overkill/bridge.Client.Rerank",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.BridgeAdapter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.NewBridgeAdapter",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.AttachEmbeddings",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.EmbeddingClient",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/doctor/checks.RegisterBridge"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-ext-tabs"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "The Python gRPC sidecar exists (bridge/server.py:216 serves 127.0.0.1:50051; embeddings pick cuda/mps/cpu in bridge/embeddings/service.py:32-37; pgvector backend in bridge/memory/postgres_backend.py:48). The Go side only connects in `overkill run` when OVERKILL_BRIDGE_ADDR is set (cmd/overkill/run.go:485-491) and in a doctor check (internal/doctor/checks/system.go:104); desktop, TUI and gateway sessions never attach it. The one desktop surface is the Health tab: it runs `overkill doctor --json` (team.js:3606-3608, main.cjs:389), and the doctor includes a 'Python bridge' check that pings the sidecar or reports skip when OVERKILL_BRIDGE_ADDR is unset (internal/doctor/checks/system.go:92-115, checks.go:59).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
+          "file": "cmd/overkill/run.go",
+          "line": 486,
+          "note": "bridge.NewClient only behind OVERKILL_BRIDGE_ADDR"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.AttachEmbeddings",
+          "file": "internal/memory/semantic.go",
+          "line": 53,
+          "note": "sole caller is the CLI path"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/bridge.Client.Embed",
+          "file": "bridge/client.go",
+          "line": 52,
+          "note": "gRPC embed call to the sidecar"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "added seed doctor/checks.RegisterBridge and ui_expected ui:desktop#team-ext-tabs (the Health tab in the extensions panel shows the doctor's Python bridge row). No chain reaches it, because EXT_TABS render functions are called through EXT_TABS.find(...).render (team.js:3634) and get no caller edge. The best chain still goes through the dead memoryArchiverAdapter.Archive dispatch (memory_adapter.go:44), so derived is not trustworthy."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "semantic-recall",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.NewOrchestrator",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.Remember",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.Recall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.SemanticRecall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.RememberSemantic",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.PostgresStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.MemoryRememberTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.MemoryRecallTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.MemoryForgetTool.Execute",
+        "tool:memory_remember",
+        "tool:memory_recall",
+        "tool:memory_forget",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.registerMemoryTools"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "memory_remember/recall/forget are registered for sessions when a PostgreSQL pool exists (internal/api/session_memory.go:14-45, handlers.go:1601) over memory.Orchestrator and the Postgres store. SemanticRecall falls back to substring Recall unless embeddings are attached (internal/memory/semantic.go:103-106), and only `overkill run` with OVERKILL_BRIDGE_ADDR attaches them (cmd/overkill/run.go:485-491), so desktop/TUI recall is not semantic. `overkill run` also recalls automatically each turn through memoryOrchRetriever -> SemanticRecall (run.go:493, 1253). The compaction archiver memoryArchiverAdapter.Archive -> RememberSemantic (cmd/overkill/memory_adapter.go:44-62) is dead: nothing constructs it and SetMemoryArchiver has no caller. The desktop memory panels do not offer memory_* tools (main.cjs:351 PANEL_TOOLS), so the only UI is the chat box.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.registerMemoryTools",
+          "file": "internal/api/session_memory.go",
+          "line": 14,
+          "note": "tools registered per session with a DB"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/memory.Orchestrator.SemanticRecall",
+          "file": "internal/memory/semantic.go",
+          "line": 104,
+          "note": "no embeddings: substring recall"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runAgent",
+          "file": "cmd/overkill/run.go",
+          "line": 491,
+          "note": "only place embeddings get attached"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "seeds kept; claim_note now says the graph's best chain (through memoryArchiverAdapter.Archive dispatch) is dead code and the only live UI is the model calling memory_* tools during a chat turn. The derived status comes from an extractor gap: it follows dispatch into an implementation that is never constructed."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "task-graph",
+      "seeds": [
+        "gopkg:github.com/Sahaj-Tech-ltd/overkill/internal/tasks",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store.Open",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store.AppendNote",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store.LinkCommit",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store.SetStatus",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TaskOpenTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TaskNoteTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.TaskLinkCommitTool.Execute",
+        "tool:task_open",
+        "tool:task_close",
+        "tool:task_list",
+        "cli:overkill thread list",
+        "cli:overkill thread show",
+        "cli:overkill thread close"
+      ],
+      "ui_expected": [
+        "ui:desktop#team-memory-tabs"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "tasks.Store persists tasks with intent, status, notes and linked commits under <home>/tasks (internal/tasks/tasks.go:59-414); each session gets task_open/close/link_commit/note/list bound to its id (cmd/overkill/runtime_setup.go:317, factory.go:261-267), `overkill thread list|show|close` reads the same store (cmd/overkill/task_graph_cmd.go:17-124), and the desktop Memory > Tasks tab lists them via task_list (team.js:3274).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tasks.Store.LinkCommit",
+          "file": "internal/tasks/tasks.go",
+          "line": 148,
+          "note": "commit links on a task"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 317,
+          "note": "session-bound task store"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.openThreadStore",
+          "file": "cmd/overkill/task_graph_cmd.go",
+          "line": 23,
+          "note": "CLI uses <home>/tasks"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "terminal-themes",
+      "seeds": [
+        "rpc:config.theme",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleConfigTheme",
+        "cfg:ui.theme",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/term.QueryBackground",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/term.parseBackgroundReply",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.termProbeBackground",
+        "js:tui/src/themes/store.ts#ThemeStore",
+        "js:tui/src/themes/store.ts#ThemeStore.connect",
+        "js:tui/src/themes/catalog.ts#canonicalTheme",
+        "js:tui/src/hooks/use-theme.ts#useTheme"
+      ],
+      "ui_expected": [
+        "ui:tui#CommandPalette"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "The palette offers Theme: Dark/Light/Cyberpunk/Ocean (tui/src/commands/builtin.ts:208-211); ThemeStore.setTheme saves through config.theme, which validates built-in or ~/themes/*.toml names and persists ui.theme (internal/api/theme.go:14-60), and runInkTUI probes the terminal background with OSC 11 (cmd/overkill/tui.go:33, internal/term/osc11.go:32). But a successful probe sets OVERKILL_THEME, and ThemeStore then ignores the saved theme (store.ts connect: envOverride), so the persisted choice only applies when the probe fails.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runInkTUI",
+          "file": "cmd/overkill/tui.go",
+          "line": 33,
+          "note": "background probe sets OVERKILL_THEME=dark|light"
+        },
+        {
+          "node": "js:tui/src/themes/store.ts#ThemeStore.connect",
+          "file": "tui/src/themes/store.ts",
+          "line": 14,
+          "note": "saved theme dropped when the env override is set"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleConfigTheme",
+          "file": "internal/api/theme.go",
+          "line": 14,
+          "note": "read/validate/persist ui.theme"
+        },
+        {
+          "node": "js:tui/src/commands/builtin.ts#allCommands",
+          "file": "tui/src/commands/builtin.ts",
+          "line": 208,
+          "note": "theme commands generated in the palette list"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "test-quality-walls",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.RegressionBank",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.NewRegressionBank",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.RegressionBank.Record",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.RegressionBank.Verify",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.NewPostgresRegressionStore",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.RegressionRecordTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.RegressionListTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.RegressionVerifyTool.Execute",
+        "tool:regression_record",
+        "tool:regression_list",
+        "tool:regression_verify",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.NewTestQualityWall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls.TestQualityWall.AnalyzeTestQuality",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.withTestQuality",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.verifierAdapter.testQualityResults",
+        "cfg:test_quality.enabled",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/truthsource.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/mcpshield.Policy.CheckCall",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list",
+        "ui:desktop#exclusives-refresh",
+        "ui:desktop#dyn:harness.js:create.row/input"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "The regression bank is live: Postgres store when a DB exists (cmd/overkill/runtime_setup.go:161-165) and regression_record/list/verify registered (internal/tools/factory.go:415); the MCP shield guards MCP calls (internal/mcp/manager.go:65-121). fix/plugins-deadcode wired the test-quality wall: when test_quality.enabled is on, bindSession passes withTestQuality to the post-write verifier (runtime_setup.go:228-231), and testQualityResults (cmd/overkill/verifier_adapter.go:202) scores every written *_test.go file and appends failures to the [verify] tool message. The Exclusives row security.test_walls has the test_quality.enabled switch (internal/api/exclusives.go:84), applied on reconnect. Still missing: truthsource runs only inside applyResponseFilter and SetResponseFilter has no caller (internal/agent/response_filter.go:23,62), and test_generate/test_validate (internal/tools/test_agent.go:30,80) are never registered.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 161,
+          "note": "Postgres regression store for the bank"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewDefaultRegistry",
+          "file": "internal/tools/factory.go",
+          "line": 415,
+          "note": "regression tools registered when a RegressionBank exists"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 229,
+          "note": "test-quality wall passed to the verifier when enabled"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.verifierAdapter.testQualityResults",
+          "file": "cmd/overkill/verifier_adapter.go",
+          "line": 202,
+          "note": "scores written Go test files"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.observeTruthsource",
+          "file": "internal/agent/response_filter.go",
+          "line": 62,
+          "note": "truth-source wall reachable only via an installed response filter (none is)"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/mcp.Manager.SetPolicy",
+          "file": "internal/mcp/manager.go",
+          "line": 53,
+          "note": "mcpshield policy enforced on MCP servers"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewSpiderTestTool",
+          "file": "internal/tools/test_agent.go",
+          "line": 30,
+          "note": "test_generate tool type exists but is not registered"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkTestWalls",
+          "file": "internal/api/exclusives.go",
+          "line": 346,
+          "note": "Exclusives row reports the test-quality wall off when test_quality.enabled is false"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "sweep: added ui_expected ui:desktop#exclusives-refresh. exclusives-list is render-only (harness.js:240-257); the Refresh button re-reads exclusives.status, and its chain runs through this feature's own row check checkTestWalls (exclusives.go:74, 277). Now confirmed."
+        },
+        {
+          "round": "map-merged",
+          "by": "mapper-merged",
+          "change": "line numbers remapped for the merge line shifts: evidence internal/tools/factory.go:383 -> 391"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/plugins-deadcode wired TestQualityWall into the post-write verifier behind test_quality.enabled; claim_note and evidence updated, truthsource and test_generate/test_validate still unwired Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "time-based-deploy-blocking",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours.New",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours.Gate.Check",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours.Gate.Classify",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetDeployHoursGate",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.deployHoursVerdict",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.ApprovalNotice",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.denialError",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireSafetyWalls",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkDeployHours",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.wireSafetyWalls",
+        "cfg:deploy_hours.enabled",
+        "cfg:deploy_hours.action",
+        "cfg:deploy_hours.windows",
+        "cfg:deploy_hours.risky_paths",
+        "cfg:deploy_hours.protected_branches"
+      ],
+      "ui_expected": [
+        "ui:desktop#dyn:harness.js:create.row/input",
+        "ui:desktop#exclusives-list",
+        "ui:tui#ConfigTab"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "fix/safety-walls added the deploy-hours wall (internal/walls/deployhours). Gate.Classify (deployhours.go:249) flags pushes to protected branches, deploy commands and writes to risky paths (auth, migrations, CI, infra), and Gate.Check (:152) applies it only inside a configured window. The shipped config is on, with action = \"confirm\", late night 22:00-06:00 every day and Friday from 16:00 (internal/config/safety_walls.go:54-61); action = \"block\" refuses instead of asking. The agent asks through the approval prompt, which starts with the wall's reason (internal/api/clarification.go:45), at every autonomy level; \"allow for this chat\" never covers it, and with nobody connected the call is refused with the wall's reason (denialError, internal/agent/deploy_hours.go:125). Chat sessions get it from Server.wireSafetyWalls (internal/api/safety_walls.go:54-58); run, web, gateways and child agents from wireSafetyWalls (cmd/overkill/sandbox_setup.go:54-58, orchestration_setup.go:38). UI: Exclusives row security.deploy_hours with the deploy_hours.enabled switch (internal/api/exclusives.go:78, check at safety_walls.go:116) and the TUI Config row (ConfigTab.tsx:581). Windows, branches and the action are edited only in config.toml. The features.json source still cites the old security.ouroboros row (exclusives.go:69); Ouroboros remains the LLM code reviewer.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours.Gate.Classify",
+          "file": "internal/walls/deployhours/deployhours.go",
+          "line": 249,
+          "note": "push, deploy command and risky path classification"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/walls/deployhours.Gate.Check",
+          "file": "internal/walls/deployhours/deployhours.go",
+          "line": 152,
+          "note": "applies only inside a configured window"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.denialError",
+          "file": "internal/agent/deploy_hours.go",
+          "line": 125,
+          "note": "refusal names the wall and why"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireApprovalFunc",
+          "file": "internal/api/clarification.go",
+          "line": 45,
+          "note": "approval prompt starts with the wall reason"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireSafetyWalls",
+          "file": "internal/api/safety_walls.go",
+          "line": 58,
+          "note": "gate installed on every chat agent"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.checkDeployHours",
+          "file": "internal/api/safety_walls.go",
+          "line": 116,
+          "note": "Exclusives row state"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "claim_note: isLateNight result is never read (reflect_before.go:135 is the only other reference), not just reflection context."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified that UserModel.IsLateNight is set at agent.go:3032 and never read (decideModality only reads HasADHD, reflect_before.go:215+); no Weekday or Friday check outside cron. Left exclusives-list unconfirmed on purpose: the feature is missing, and the Ouroboros row only states that (exclusives.go:243)."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "implementation missing -> real, claim_check contradicts -> matches: fix/safety-walls added internal/walls/deployhours with confirm/block windows, wired into chats, run, gateways and child agents, with an Exclusives switch and a TUI row; seeds moved off the Ouroboros wall Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "tool-approval-gating",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.AutonomyLevel",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.AutonomyLevel.NeedsApproval",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.IsDangerousTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.approvalCheck",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.SetAutoMode",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.ApplyMode",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireApprovalFunc",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleModeSet",
+        "rpc:mode.set",
+        "rpc:mode.get",
+        "slash:core:/safe",
+        "slash:core:/yolo",
+        "slash:core:/auto",
+        "cfg:security.autonomy_level",
+        "preload:overkill.chat.mode"
+      ],
+      "ui_expected": [
+        "ui:desktop#autonomy-level",
+        "ui:desktop#chat-mode",
+        "ui:desktop#mode-chip",
+        "ui:tui#ConfigTab"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "AutonomyLevel.NeedsApproval decides per level: safe asks for every call, yolo only for dangerous commands, auto never, supervised/full on high risk (internal/agent/auto_mode.go:41-55); approvalCheck applies it with per-chat allows and the safety profile (agent.go:2809-2865). The API turns approvals into 'Allow once / Allow for the rest of this chat / Deny' questions any client can answer (internal/api/clarification.go:19-60), and mode.set / /safe /yolo /auto switch the level per chat.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.AutonomyLevel.NeedsApproval",
+          "file": "internal/agent/auto_mode.go",
+          "line": 41,
+          "note": "per-level approval rule"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.approvalCheck",
+          "file": "internal/agent/agent.go",
+          "line": 2809,
+          "note": "applies level, per-chat allows and profile"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.wireApprovalFunc",
+          "file": "internal/api/clarification.go",
+          "line": 22,
+          "note": "approval asked as a clarification question"
+        },
+        {
+          "node": "slash:core:/safe",
+          "file": "internal/agent/slash_commands.go",
+          "line": 160,
+          "note": "per-chat level switch"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "tui-command-palette",
+      "seeds": [
+        "js:tui/src/components/dialogs/command-palette.tsx#CommandPalette",
+        "js:tui/src/components/dialogs/command-palette.tsx#fuzzyMatch",
+        "js:tui/src/commands/builtin.ts#allCommands",
+        "js:tui/src/commands/registry.ts#registerCommands",
+        "js:tui/src/context/KeybindingContext.tsx#KeybindingProvider",
+        "js:tui/src/context/KeybindingContext.tsx#useKeybindings",
+        "js:tui/src/app.tsx#App.kb:global:commandPalette",
+        "js:tui/src/components/dialogs/help-dialog.tsx#HelpDialog",
+        "js:tui/src/components/dialogs/model-switcher.tsx#ModelSwitcher",
+        "js:tui/src/components/dialogs/session-manager.tsx#SessionManager",
+        "slash:tui:/help",
+        "slash:tui:/quit",
+        "slash:tui:/switch-model",
+        "slash:tui:/switch-session"
+      ],
+      "ui_expected": [
+        "ui:tui#CommandPalette",
+        "ui:tui#key:global:commandPalette",
+        "ui:tui#ChatView/key:Ctrl+K",
+        "ui:tui#HelpDialog",
+        "ui:tui#ModelSwitcher",
+        "ui:tui#SessionManager"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Ctrl+K (KeybindingContext.tsx:108) opens the CommandPalette (app.tsx:289), which fuzzy-filters allCommands (command-palette.tsx:21, builtin.ts:9) including Switch Model, Switch Session, Keyboard Shortcuts (help dialog), Settings, Dashboard, Quit, Emergency Stop, Steer, Fork, Undo and Retry.",
+      "evidence": [
+        {
+          "node": "js:tui/src/app.tsx#App.kb:global:commandPalette",
+          "file": "tui/src/app.tsx",
+          "line": 289,
+          "note": "Ctrl+K opens the palette"
+        },
+        {
+          "node": "js:tui/src/components/dialogs/command-palette.tsx#fuzzyMatch",
+          "file": "tui/src/components/dialogs/command-palette.tsx",
+          "line": 21,
+          "note": "fuzzy command filter"
+        },
+        {
+          "node": "js:tui/src/commands/builtin.ts#allCommands",
+          "file": "tui/src/commands/builtin.ts",
+          "line": 9,
+          "note": "palette command list"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "tui-dashboard",
+      "seeds": [
+        "slash:tui:/dashboard",
+        "js:tui/src/components/dashboard/DashboardCard.tsx#DashboardCard",
+        "js:tui/src/components/dashboard/DashboardCard.tsx#DashboardCard.load",
+        "js:tui/src/components/dashboard/DashboardCard.tsx#BudgetBar",
+        "js:tui/src/components/dashboard/api.ts#fetchGoal",
+        "js:tui/src/components/dashboard/api.ts#fetchPlan",
+        "http:ANY /api/goal",
+        "http:ANY /api/plan",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleAPIGoal",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleAPIPlan",
+        "js:tui/src/app.tsx#App.kb:global:dashboard"
+      ],
+      "ui_expected": [
+        "ui:tui#DashboardCard",
+        "ui:tui#BudgetBar",
+        "ui:tui#key:global:dashboard"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Ctrl+G or /dashboard opens DashboardCard, which polls GET /api/goal and /api/plan for the session (tui/src/components/dashboard/api.ts:32-38, DashboardCard.tsx:146-151 reloads every REFRESH_MS) and shows goal status, token budget bar and plan items; the routes are served by handleAPIGoal/handleAPIPlan (internal/api/server.go:394-395).",
+      "evidence": [
+        {
+          "node": "js:tui/src/components/dashboard/DashboardCard.tsx#DashboardCard.load",
+          "file": "tui/src/components/dashboard/DashboardCard.tsx",
+          "line": 146,
+          "note": "goal+plan fetched and re-polled"
+        },
+        {
+          "node": "js:tui/src/components/dashboard/api.ts#fetchGoal",
+          "file": "tui/src/components/dashboard/api.ts",
+          "line": 32,
+          "note": "GET /api/goal"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleAPIGoal",
+          "file": "internal/api/handlers.go",
+          "line": 2012,
+          "note": "goal route"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "tui-settings-panel",
+      "seeds": [
+        "slash:tui:/settings",
+        "js:tui/src/components/settings/SettingsPanel.tsx#SettingsPanel",
+        "js:tui/src/components/settings/SettingsPanel.tsx#StatusTab",
+        "js:tui/src/components/settings/SettingsPanel.tsx#UsageTab",
+        "js:tui/src/components/settings/ConfigTab.tsx#ConfigTab",
+        "js:tui/src/components/settings/SystemPromptTab.tsx#SystemPromptTab",
+        "js:tui/src/components/settings/ToggleListTab.tsx#FeaturesTab",
+        "js:tui/src/components/settings/ToggleListTab.tsx#ExtensionsTab",
+        "rpc:config.get",
+        "rpc:config.update",
+        "rpc:health.check",
+        "rpc:features.list",
+        "rpc:extensions.list",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.Server.handleConfigUpdate",
+        "js:tui/src/app.tsx#App.kb:global:settings"
+      ],
+      "ui_expected": [
+        "ui:tui#SettingsPanel",
+        "ui:tui#StatusTab",
+        "ui:tui#ConfigTab",
+        "ui:tui#SystemPromptTab",
+        "ui:tui#UsageTab",
+        "ui:tui#FeaturesTab",
+        "ui:tui#ExtensionsTab",
+        "ui:tui#key:global:settings"
+      ],
+      "implementation": "real",
+      "claim_check": "partial",
+      "claim_note": "SettingsPanel now renders six tabs: Status, Config, System, Usage, Features and Extensions (tui/src/components/settings/SettingsPanel.tsx:239-258), so the claim lists four of them. fix/bridge-breaks added the Features tab (features.list/features.set) and the Extensions tab (extensions.list/extensions.toggle) through ToggleListTab (ToggleListTab.tsx:129,183), and StatusTab now calls health.check, falling back to status.health (SettingsPanel.tsx:46-47). ConfigTab loads config.get and writes edits through config.update patches; Enter on a typed row now opens an inline editor. Ctrl+, or /settings opens the panel. The TUI changes were not typechecked or run by the branch authors.",
+      "evidence": [
+        {
+          "node": "js:tui/src/components/settings/SettingsPanel.tsx#SettingsPanel",
+          "file": "tui/src/components/settings/SettingsPanel.tsx",
+          "line": 239,
+          "note": "six tabs"
+        },
+        {
+          "node": "js:tui/src/components/settings/ToggleListTab.tsx#FeaturesTab",
+          "file": "tui/src/components/settings/ToggleListTab.tsx",
+          "line": 129,
+          "note": "features.list / features.set"
+        },
+        {
+          "node": "js:tui/src/components/settings/ToggleListTab.tsx#ExtensionsTab",
+          "file": "tui/src/components/settings/ToggleListTab.tsx",
+          "line": 183,
+          "note": "extensions.list / extensions.toggle"
+        },
+        {
+          "node": "js:tui/src/components/settings/SettingsPanel.tsx#StatusTab",
+          "file": "tui/src/components/settings/SettingsPanel.tsx",
+          "line": 46,
+          "note": "health.check with status.health fallback"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: verified SettingsPanel.tsx:192-205 (Status/Config/System/Usage) and ConfigTab.tsx:225,262,290; the key binding is at app.tsx:220-223."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "claim_check matches -> partial: fix/bridge-breaks added Features and Extensions tabs and health.check in Status, so the panel has six tabs, not four; seeds and ui_expected include the new tabs Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "tui-sidebar-panels",
+      "seeds": [
+        "js:tui/src/components/sidebar/sidebar.tsx#Sidebar",
+        "js:tui/src/components/sidebar/sidebar.tsx#Sidebar.useInput",
+        "js:tui/src/app.tsx#App.kb:global:toggleSidebar",
+        "rpc:todo.list",
+        "rpc:skills.toggle",
+        "rpc:self.eval.status",
+        "rpc:tests.results",
+        "rpc:sequential.queue",
+        "rpc:session.list",
+        "rpc:agent.subagents",
+        "rpc:wizard.catalog"
+      ],
+      "ui_expected": [
+        "ui:tui#Sidebar",
+        "ui:tui#SessionPanel",
+        "ui:tui#TodoPanel",
+        "ui:tui#SkillsPanel",
+        "ui:tui#CoordinationPanel",
+        "ui:tui#SelfEvalPanel",
+        "ui:tui#TestPanel",
+        "ui:tui#WizardPanel",
+        "ui:tui#QueuePanel",
+        "ui:tui#key:global:toggleSidebar"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "Sidebar TABS are Sessions, Todo, Skills, Agents, Eval, Tests, Wizard and Queue (tui/src/components/sidebar/sidebar.tsx:38-47); the panels read session.list, todo.list, skills.list/skills.toggle, coordination.*, self.eval.status, tests.results, wizard.catalog and sequential.queue (panel-models.ts:40-117, self-eval-panel.tsx:10, test-panel.tsx:21); Ctrl+B toggles it.",
+      "evidence": [
+        {
+          "node": "js:tui/src/components/sidebar/sidebar.tsx#Sidebar",
+          "file": "tui/src/components/sidebar/sidebar.tsx",
+          "line": 38,
+          "note": "eight sidebar tabs"
+        },
+        {
+          "node": "rpc:sequential.queue",
+          "file": "internal/api/server.go",
+          "line": 615,
+          "note": "Queue panel source"
+        },
+        {
+          "node": "rpc:todo.list",
+          "file": "internal/api/server.go",
+          "line": 671,
+          "note": "Todo panel source"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "two-step-forethought",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.Assess",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.assessShell",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.emitImpact",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.hasWriteOps",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.ImpactAssessment"
+      ],
+      "ui_expected": [
+        "ui:desktop#exclusives-list"
+      ],
+      "implementation": "partial",
+      "claim_check": "partial",
+      "claim_note": "Every tool call (not only writes) gets Forethinker.Assess and a tool_impact event (internal/agent/react.go:147, agent.go:1662-1689), but the assessment is a regex/protected-list classifier (forethought.go:125-177): it does not compute secondary impacts or edge cases, and it never blocks (internal/api/exclusives.go:106 says 'It informs, it does not block').",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Forethinker.Assess",
+          "file": "internal/agent/forethought.go",
+          "line": 135,
+          "note": "switch on tool name; fixed reasoning strings"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/agent.Agent.emitImpact",
+          "file": "internal/agent/agent.go",
+          "line": 1681,
+          "note": "publishes tool_impact"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.exclusiveCatalogue",
+          "file": "internal/api/exclusives.go",
+          "line": 106,
+          "note": "architecture.forethought row: informs, does not block"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "video-music-generation",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.VideoTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.NewVideoTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.VideoTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.MusicTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.NewMusicTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.MusicTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.client.run",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.client.queueURL",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.client.save",
+        "tool:generate_video",
+        "tool:generate_music",
+        "cfg:media_gen.fal_key",
+        "cfg:media_gen.queue_url",
+        "cfg:media_gen.video_model",
+        "cfg:media_gen.music_model"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "generate_video and generate_music submit to fal.ai's queue, poll status and save the result (internal/tools/mediagen/mediagen.go:63-487, tools.go:13-107); both are added to every session (cmd/overkill/runtime_setup.go:373) and configured by [media_gen].",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/mediagen.client.run",
+          "file": "internal/tools/mediagen/mediagen.go",
+          "line": 128,
+          "note": "submit, poll, fetch result"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.runtimeServices.bindSession",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 373,
+          "note": "video and music tools registered"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    },
+    {
+      "id": "vision-describe",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.VisionDescribeTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.NewVisionDescribeTool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.VisionDescribeTool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.takeScreenshot",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/vision.AnthropicDescriber",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/vision.AnthropicDescriber.Describe",
+        "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.buildVisionDescriber",
+        "tool:vision_describe",
+        "cfg:vision.provider",
+        "cfg:vision.api_key",
+        "cfg:vision.model"
+      ],
+      "ui_expected": [],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "vision_describe takes a url (navigate+screenshot), a file, or the current browser viewport and sends the pixels to the describer (internal/tools/vision.go:49-185). The describer is Anthropic-only. Since fix/gateways-safety it comes from buildVisionDescriber (cmd/overkill/gateway_safety.go:62), which takes [vision] api_key, then ANTHROPIC_API_KEY, then an anthropic [[providers]] key; [vision] provider = \"off\" turns it off and vision.enabled is no longer read. runtime_setup.go:171-172 sets it for sessions and the tool is registered only when a describer exists (internal/tools/factory.go:234-235). No UI calls the tool directly: the desktop Gateways Photos section writes [vision] into the gateway relay's config (desktop/src/gateways.cjs:182), not the chat backend's. The TUI onboarding \"Choose Vision\" step is not a UI for it: its visionProvider goes to config.create (tui/src/hooks/use-onboarding.ts:93,101) and no Go code reads ConfigCreateParams.VisionProvider (declared only at internal/api/types.go:214).",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools.VisionDescribeTool.Execute",
+          "file": "internal/tools/vision.go",
+          "line": 65,
+          "note": "url > file > current viewport"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.buildVisionDescriber",
+          "file": "cmd/overkill/gateway_safety.go",
+          "line": 62,
+          "note": "key lookup order; provider = off opts out"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/cmd/overkill.newRuntimeServices",
+          "file": "cmd/overkill/runtime_setup.go",
+          "line": 171,
+          "note": "describer for session tools"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "check",
+          "by": "checker-4",
+          "change": "removed ui:tui#StepVision from ui_expected: config.create never reads visionProvider (internal/api/types.go:198 is the only reference), so the step configures nothing for vision_describe."
+        },
+        {
+          "round": "recheck",
+          "by": "reviewer-0",
+          "change": "none: checker's removal of StepVision verified (types.go:198 is the only VisionProvider reference). The derived chain runs through Registry.Register -> Tool.Name dispatch, which is tool registration in createAgent; the real UI is the chat box."
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "fix/gateways-safety moved describer construction to buildVisionDescriber ([vision] api_key, ANTHROPIC_API_KEY or an anthropic provider; provider = off; enabled unused); seeds swap cfg:vision.enabled for cfg:vision.provider and buildVisionDescriber Evidence and claim_note line numbers also moved to match the merged tree."
+        }
+      ]
+    },
+    {
+      "id": "voice-io",
+      "seeds": [
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.AudioExtractor",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.AudioExtractor.Extract",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.whisperBinary",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.New",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.Execute",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.speakOpenAI",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.speakEdge",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.speakElevenLabs",
+        "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.speakKittenTTS",
+        "tool:tts.speak",
+        "cfg:tts.provider",
+        "cfg:tts.voice"
+      ],
+      "ui_expected": [
+        "ui:tui#StepTTS"
+      ],
+      "implementation": "real",
+      "claim_check": "matches",
+      "claim_note": "AudioExtractor shells out to whisper-cli or whisper for transcription (internal/multimodal/audio.go:1-62,135) inside understand_anything, and tts.speak writes a speech file via OpenAI, Edge, ElevenLabs or KittenTTS (internal/tools/tts/tts.go:64-332), registered per session and in NewServer when tts.provider is set (runtime_setup.go:373, internal/api/server.go:308-311). There is no tts.speak RPC; the desktop's own dictation/spoken replies use Windows SAPI (desktop/src/voice.cjs:1-4), not whisper.",
+      "evidence": [
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/multimodal.whisperBinary",
+          "file": "internal/multimodal/audio.go",
+          "line": 135,
+          "note": "whisper-cli/whisper probe"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/tools/tts.Tool.Execute",
+          "file": "internal/tools/tts/tts.go",
+          "line": 64,
+          "note": "provider dispatch"
+        },
+        {
+          "node": "go:github.com/Sahaj-Tech-ltd/overkill/internal/api.NewServer",
+          "file": "internal/api/server.go",
+          "line": 309,
+          "note": "TTS tool registered when configured"
+        }
+      ],
+      "history": [
+        {
+          "round": "map",
+          "by": "mapper-3",
+          "change": "initial"
+        },
+        {
+          "round": "post-merge",
+          "by": "mapper-post-merge",
+          "change": "evidence and claim_note line numbers moved to match the merged tree (no content change)"
+        }
+      ]
+    }
+  ]
+}

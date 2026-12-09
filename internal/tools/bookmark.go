@@ -44,6 +44,13 @@ func NewBookmarkCreateTool(t *tags.Manager) *BookmarkCreateTool {
 
 func (t *BookmarkCreateTool) Name() string { return "bookmark_create" }
 
+var bookmarkCreateToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Journal entry ID to bookmark (from journal_search)."},"label":{"type":"string","description":"Short bookmark name, e.g. 'payment-bug-repro'."},"note":{"type":"string","description":"Optional one-line note about the bookmark."}},"required":["id","label"]}`)
+
+func (t *BookmarkCreateTool) Description() string {
+	return "Bookmark a journal entry under a short label so it can be recalled later. Use when the user says 'remember/tag this message'."
+}
+func (t *BookmarkCreateTool) Schema() json.RawMessage { return bookmarkCreateToolSchema }
+
 type bookmarkCreateInput struct {
 	// ID is the journal entry ID (from journal_search). Required.
 	ID string `json:"id"`
@@ -93,6 +100,13 @@ func NewBookmarkListTool(t *tags.Manager) *BookmarkListTool {
 
 func (t *BookmarkListTool) Name() string { return "bookmark_list" }
 
+var bookmarkListToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *BookmarkListTool) Description() string {
+	return "List all message bookmarks with their labels, journal entry IDs and notes."
+}
+func (t *BookmarkListTool) Schema() json.RawMessage { return bookmarkListToolSchema }
+
 func (t *BookmarkListTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.tags == nil {
 		return errorJSON("bookmarks not configured"), nil
@@ -128,6 +142,13 @@ func NewBookmarkRecallTool(t *tags.Manager, j JournalReader) *BookmarkRecallTool
 }
 
 func (t *BookmarkRecallTool) Name() string { return "bookmark_recall" }
+
+var bookmarkRecallToolSchema = json.RawMessage(`{"type":"object","properties":{"label":{"type":"string","description":"Bookmark label to recall."}},"required":["label"]}`)
+
+func (t *BookmarkRecallTool) Description() string {
+	return "Recall a bookmarked journal entry by label and return its full content and note. Use to pull a previously bookmarked message back into context."
+}
+func (t *BookmarkRecallTool) Schema() json.RawMessage { return bookmarkRecallToolSchema }
 
 type bookmarkRecallInput struct {
 	// Label is the bookmark name to recall. Required.

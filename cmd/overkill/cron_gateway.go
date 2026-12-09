@@ -57,20 +57,20 @@ func (cronReply) StartTyping() func() {
 //     shellOnFire for direct command execution.
 //   - tracker: shared activity tracker; records user/agent activity.
 //   - buf: output buffer for holding output while the agent is busy.
-func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf *cron.OutputBuffer) func(j *cron.Job) error {
+func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf *cron.OutputBuffer) func(j *cron.Job) (string, error) {
 	// Standalone daemon mode — no dispatcher wired.
 	// Fall back to shellOnFire for direct command execution.
 	if disp == nil {
 		return shellOnFire
 	}
 
-	return func(j *cron.Job) error {
+	return func(j *cron.Job) (string, error) {
 		// Validate command safety.
 		if j.Command == "" {
-			return fmt.Errorf("cron: job %q has no command", j.Name)
+			return "", fmt.Errorf("cron: job %q has no command", j.Name)
 		}
 		if err := validateShellCommand(j.Command); err != nil {
-			return fmt.Errorf("cron: %w", err)
+			return "", fmt.Errorf("cron: %w", err)
 		}
 
 		// Track in the daemon ledger.
@@ -81,14 +81,14 @@ func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf 
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[cron %s] FAILED: %v\n%s\n", j.Name, err, string(out))
 			daemonLedger.Fail(t.ID, err)
-			return err
+			return string(out), err
 		}
 		fmt.Printf("[cron %s] ok\n", j.Name)
 		daemonLedger.Complete(t.ID, "ok")
 
 		output := strings.TrimSpace(string(out))
 		if output == "" {
-			return nil // nothing to deliver
+			return string(out), nil // nothing to deliver
 		}
 
 		// Build inbound from output.
@@ -100,7 +100,10 @@ func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf 
 			Channel: channel,
 			ChatKey: "cron:" + j.ID,
 			From:    "cron/" + j.Name,
-			Text:    fmt.Sprintf("⏰ **cron: %s**\n```\n%s\n```", j.Name, output),
+			// Produced in-process: a delivery_target channel must not treat
+			// the job as an unknown sender needing a pairing code.
+			Internal: true,
+			Text:     fmt.Sprintf("⏰ **cron: %s**\n```\n%s\n```", j.Name, output),
 		}
 
 		// Idle → dispatch immediately; busy → buffer for later.
@@ -110,6 +113,6 @@ func gatewayOnFire(disp *gateway.Dispatcher, tracker *cron.ActivityTracker, buf 
 			buf.MaybeFire(j, output)
 		}
 
-		return nil
+		return string(out), nil
 	}
 }

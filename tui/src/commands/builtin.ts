@@ -80,6 +80,68 @@ export function allCommands(ctx: CommandContext): Command[] {
         });
       },
     },
+    // Context engines: agent slash commands (docs/context-engines.md).
+    {
+      id: "standing-orders",
+      title: "Standing Orders",
+      description: "List the standing orders every prompt carries (/orders add|on|off|rm)",
+      action: () => ctx.sendMessage?.("/orders"),
+    },
+    {
+      id: "harness-notes",
+      title: "Harness Notes",
+      description: "Show the harness notes the agent sees next turn (/harness)",
+      action: () => ctx.sendMessage?.("/harness"),
+    },
+    {
+      id: "introspection-status",
+      title: "Introspection Notes",
+      description: "Show this workspace's knowledge notes (/introspect)",
+      action: () => ctx.sendMessage?.("/introspect"),
+    },
+    {
+      id: "introspection-regenerate",
+      title: "Regenerate Introspection Notes",
+      description: "Rebuild CODEBASE, ARCHITECTURE, KNOWN_ISSUES and MODEL_CARD in the background",
+      action: () => ctx.sendMessage?.("/introspect regenerate"),
+    },
+    {
+      id: "deep-plan",
+      title: "Deep Plan (/deepplan)",
+      description: "Map this workspace: write plan.md, an architecture diagram and an HTML plan",
+      argumentHint: "[folder]",
+      isEnabled: () => !!ctx.sendMessage,
+      action: () => ctx.sendMessage?.("/deepplan"),
+    },
+    {
+      id: "variant",
+      title: "Compare Models (/variant)…",
+      description: "Ask several models the same prompt; answers side by side with cost",
+      argumentHint: "<models> -- <prompt>",
+      isEnabled: () => !!ctx.promptSlash,
+      action: () =>
+        ctx.promptSlash?.({
+          title: "Compare Models",
+          command: "/variant",
+          hint: "Models of the current provider, then -- and the prompt. Answers are not added to the chat.",
+          placeholder: "gpt-4o-mini gpt-4o -- explain this error",
+        }),
+    },
+    {
+      id: "diff",
+      title: "Show Diff (/diff)…",
+      description: "Unified diff of uncommitted changes against HEAD",
+      argumentHint: "[path]",
+      isEnabled: () => !!ctx.promptSlash,
+      action: () =>
+        ctx.promptSlash?.({
+          title: "Show Diff",
+          command: "/diff",
+          hint: "Optional path to narrow the diff; Enter alone shows every change.",
+          placeholder: "internal/agent",
+          allowEmpty: true,
+        }),
+    },
     {
       id: "undo",
       title: "Undo Last Exchange",
@@ -91,6 +153,57 @@ export function allCommands(ctx: CommandContext): Command[] {
       title: "Retry Last Message",
       description: "Resend your last message to the agent",
       action: () => ctx.retryLastMessage(),
+    },
+    {
+      id: "btw",
+      title: "Ask a Side Question (/btw)",
+      description: "Read-only side question with this chat's context; not added to the history",
+      argumentHint: "<question>",
+      action: () => ctx.open("btw"),
+    },
+    {
+      id: "btw-promote",
+      title: "Promote Side Answer (/btw promote)",
+      description: "Add the last side question and answer to this chat",
+      action: () => ctx.sendMessage?.("/btw promote"),
+    },
+    {
+      id: "btw-drop",
+      title: "Discard Side Answer (/btw drop)",
+      description: "Forget the last side answer",
+      action: () => ctx.sendMessage?.("/btw drop"),
+    },
+    {
+      id: "snapshot",
+      title: "Git Snapshot Now (/snapshot)",
+      description: "Save the working tree as a hidden git snapshot (never your branch)",
+      action: () => ctx.sendMessage?.("/snapshot"),
+    },
+    {
+      id: "snapshots",
+      title: "List Git Snapshots (/snapshots)",
+      description: "Show this chat's git snapshots",
+      action: () => ctx.sendMessage?.("/snapshots"),
+    },
+    {
+      id: "rollback",
+      title: "Roll Back to Snapshot (/rollback)",
+      description: "Restore a git snapshot by number or hash; the current state is saved first",
+      argumentHint: "<N or hash>",
+      action: () => ctx.open("rollback"),
+    },
+    {
+      id: "stash-list",
+      title: "Stashed Drafts (/stash list)",
+      description: "List drafts saved with Ctrl+S or /stash",
+      keybind: "Ctrl+S stashes",
+      action: () => ctx.sendMessage?.("/stash list"),
+    },
+    {
+      id: "stash-pop",
+      title: "Restore Latest Draft (/stash pop)",
+      description: "Put the newest stashed draft back in the input box",
+      action: () => ctx.sendMessage?.("/stash pop"),
     },
     ...(['dark','light','cyberpunk','ocean'] as const).map(name=>({
       id:`theme-${name}`,title:`Theme: ${name[0]!.toUpperCase()+name.slice(1)}`,description:`Select and save the ${name} terminal theme`,

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -57,20 +60,20 @@ func runFakeLSP(t *testing.T, in io.Reader, out io.Writer) {
 			send(out, jsonrpcMessage{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON(map[string]any{"contents": "hover text"})})
 		case "textDocument/definition":
 			send(out, jsonrpcMessage{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON(Location{
-				URI: "file:///tmp/x.go", Range: Range{Start: Position{10, 0}, End: Position{10, 5}},
+				URI: fakeURI("x.go"), Range: Range{Start: Position{10, 0}, End: Position{10, 5}},
 			})})
 		case "textDocument/references":
 			send(out, jsonrpcMessage{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON([]Location{
-				{URI: "file:///tmp/x.go", Range: Range{Start: Position{5, 2}, End: Position{5, 8}}},
-				{URI: "file:///tmp/y.go", Range: Range{Start: Position{12, 4}, End: Position{12, 10}}},
+				{URI: fakeURI("x.go"), Range: Range{Start: Position{5, 2}, End: Position{5, 8}}},
+				{URI: fakeURI("y.go"), Range: Range{Start: Position{12, 4}, End: Position{12, 10}}},
 			})})
 		case "textDocument/documentSymbol":
 			send(out, jsonrpcMessage{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON([]SymbolInformation{
-				{Name: "main", Kind: 12, Location: Location{URI: "file:///tmp/x.go", Range: Range{Start: Position{1, 0}, End: Position{1, 4}}}},
+				{Name: "main", Kind: 12, Location: Location{URI: fakeURI("x.go"), Range: Range{Start: Position{1, 0}, End: Position{1, 4}}}},
 			})})
 		case "workspace/symbol":
 			send(out, jsonrpcMessage{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON([]SymbolInformation{
-				{Name: "Foo", Kind: 5, Location: Location{URI: "file:///tmp/a.go", Range: Range{Start: Position{3, 0}, End: Position{3, 3}}}},
+				{Name: "Foo", Kind: 5, Location: Location{URI: fakeURI("a.go"), Range: Range{Start: Position{3, 0}, End: Position{3, 3}}}},
 			})})
 		default:
 			if len(msg.ID) > 0 {
@@ -100,7 +103,7 @@ func newConnectedFakeClient(t *testing.T, ctx context.Context) (*Client, func())
 	s2cR, s2cW := io.Pipe()
 	c2sR, c2sW := io.Pipe()
 	go runFakeLSP(t, c2sR, s2cW)
-	c := &Client{language: "fake", rootURI: "file:///tmp"}
+	c := &Client{language: "fake", rootURI: fakeRootURI()}
 	c.conn = newJSONRPCConn(c2sW, s2cR, 0)
 	go func() { _ = c.conn.readLoop() }()
 	c.mu.Lock()
@@ -223,16 +226,73 @@ func TestURIToPath(t *testing.T) {
 	if got := URIToPath("http://x"); got != "http://x" {
 		t.Errorf("non-file: %q", got)
 	}
-	if got := URIToPath("file:///x.go"); got != "/x.go" {
+	if got := URIToPath("file:///x.go"); got != filepath.FromSlash("/x.go") {
 		t.Errorf("file: %q", got)
 	}
 	if got := URIToPath("file://%zz"); got != "file://%zz" {
 		t.Errorf("bad: %q", got)
 	}
 	// Round trip
-	uri := pathToURI("/tmp/x.go")
-	if got := URIToPath(uri); got != "/tmp/x.go" {
+	uri := pathToURI(fakePath("x.go"))
+	if got := URIToPath(uri); got != fakePath("x.go") {
 		t.Errorf("roundtrip: %q", got)
+	}
+}
+
+func TestWindowsFileURIs(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("drive-letter and UNC file URIs are Windows-only")
+	}
+	if got := pathToURI(`C:\work\x.go`); got != "file:///C:/work/x.go" {
+		t.Errorf("drive: got %q", got)
+	}
+	if got := URIToPath("file:///C:/work/x.go"); got != `C:\work\x.go` {
+		t.Errorf("drive back: got %q", got)
+	}
+	if got := URIToPath("file:///c%3A/work/x.go"); got != `c:\work\x.go` {
+		t.Errorf("encoded colon: got %q", got)
+	}
+	if got := pathToURI(`\\host\share\x.go`); got != "file://host/share/x.go" {
+		t.Errorf("unc: got %q", got)
+	}
+	if got := URIToPath("file://host/share/x.go"); got != `\\host\share\x.go` {
+		t.Errorf("unc back: got %q", got)
+	}
+	c := &Client{rootURI: pathToURI(t.TempDir())}
+	for _, uri := range []string{"file:///etc/passwd", "file:///C:x.go", "file://host/share/x.go"} {
+		if err := c.validateLocations([]Location{{URI: uri}}); err == nil {
+			t.Errorf("accepted %s", uri)
+		}
+	}
+}
+
+// fakeRoot is the workspace the fake LSP server reports results under: /tmp
+// on Unix, the (existing) temp directory on Windows where /tmp resolves to
+// a usually missing C:\tmp.
+var fakeRoot = func() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Clean(os.TempDir())
+	}
+	return "/tmp"
+}()
+
+func fakePath(elem ...string) string {
+	return filepath.Join(append([]string{fakeRoot}, elem...)...)
+}
+
+func fakeURI(name string) string { return pathToURI(fakePath(name)) }
+
+func fakeRootURI() string { return pathToURI(fakeRoot) }
+
+// symlinkOrSkip creates a symlink, skipping on Windows hosts where the
+// process lacks the symlink privilege (no Developer Mode / not elevated).
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlink creation needs Developer Mode or SeCreateSymbolicLinkPrivilege on Windows: %v", err)
+		}
+		t.Fatal(err)
 	}
 }
 
@@ -477,19 +537,19 @@ func TestLSPInitializeAndHover(t *testing.T) {
 	s2cR, s2cW := io.Pipe()
 	c2sR, c2sW := io.Pipe()
 	go runFakeLSP(t, c2sR, s2cW)
-	c := &Client{language: "fake", rootURI: "file:///tmp"}
+	c := &Client{language: "fake", rootURI: fakeRootURI()}
 	c.conn = newJSONRPCConn(c2sW, s2cR, 0)
 	go func() { _ = c.conn.readLoop() }()
 	defer func() { c.conn.close(); _ = c2sW.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if _, err := c.conn.Call(ctx, "initialize", map[string]any{"rootUri": "file:///tmp"}); err != nil {
+	if _, err := c.conn.Call(ctx, "initialize", map[string]any{"rootUri": fakeRootURI()}); err != nil {
 		t.Fatalf("initialize: %v", err)
 	}
 	if err := c.conn.Notify("initialized", map[string]any{}); err != nil {
 		t.Fatalf("initialized: %v", err)
 	}
-	hov, err := c.Hover(ctx, "/tmp/x.go", 0, 0)
+	hov, err := c.Hover(ctx, fakePath("x.go"), 0, 0)
 	if err != nil {
 		t.Fatalf("hover: %v", err)
 	}
@@ -505,19 +565,19 @@ func TestClient_LSPMethods(t *testing.T) {
 	defer cleanup()
 
 	t.Run("Definition", func(t *testing.T) {
-		locs, err := cl.Definition(ctx, "/tmp/x.go", 10, 0)
-		if err != nil || len(locs) != 1 || locs[0].URI != "file:///tmp/x.go" {
+		locs, err := cl.Definition(ctx, fakePath("x.go"), 10, 0)
+		if err != nil || len(locs) != 1 || locs[0].URI != fakeURI("x.go") {
 			t.Fatalf("got %v, err=%v", locs, err)
 		}
 	})
 	t.Run("References", func(t *testing.T) {
-		locs, err := cl.References(ctx, "/tmp/x.go", 5, 2)
+		locs, err := cl.References(ctx, fakePath("x.go"), 5, 2)
 		if err != nil || len(locs) != 2 {
 			t.Fatalf("got %v, err=%v", locs, err)
 		}
 	})
 	t.Run("DocumentSymbols", func(t *testing.T) {
-		syms, err := cl.DocumentSymbols(ctx, "/tmp/x.go")
+		syms, err := cl.DocumentSymbols(ctx, fakePath("x.go"))
 		if err != nil || len(syms) != 1 || syms[0].Name != "main" {
 			t.Fatalf("got %v, err=%v", syms, err)
 		}
@@ -538,11 +598,11 @@ func TestClient_NullResults(t *testing.T) {
 		inR, inW := io.Pipe()
 		outR, outW := io.Pipe()
 		go nullResponder(inR, outW)
-		cl := &Client{language: "fake", rootURI: "file:///tmp"}
+		cl := &Client{language: "fake", rootURI: fakeRootURI()}
 		cl.conn = newJSONRPCConn(inW, outR, 0)
 		go func() { _ = cl.conn.readLoop() }()
 		defer cl.conn.close()
-		syms, err := cl.DocumentSymbols(ctx, "/tmp/x.go")
+		syms, err := cl.DocumentSymbols(ctx, fakePath("x.go"))
 		if err != nil || syms != nil {
 			t.Fatalf("got %v, err=%v", syms, err)
 		}
@@ -551,11 +611,11 @@ func TestClient_NullResults(t *testing.T) {
 		inR, inW := io.Pipe()
 		outR, outW := io.Pipe()
 		go nullResponder(inR, outW)
-		cl := &Client{language: "fake", rootURI: "file:///tmp"}
+		cl := &Client{language: "fake", rootURI: fakeRootURI()}
 		cl.conn = newJSONRPCConn(inW, outR, 0)
 		go func() { _ = cl.conn.readLoop() }()
 		defer cl.conn.close()
-		hov, err := cl.Hover(ctx, "/tmp/x.go", 0, 0)
+		hov, err := cl.Hover(ctx, fakePath("x.go"), 0, 0)
 		if err != nil || hov.Contents != "" {
 			t.Fatalf("got %q, err=%v", hov.Contents, err)
 		}
@@ -684,19 +744,19 @@ func TestDefaultConfig(t *testing.T) {
 // to prevent exfiltration of sensitive files like /etc/shadow.
 func TestClient_ValidatePath(t *testing.T) {
 	// Client with workspace root at /tmp
-	c := &Client{rootURI: "file:///tmp"}
+	c := &Client{rootURI: fakeRootURI()}
 
 	tests := []struct {
 		name    string
 		file    string
 		wantErr bool
 	}{
-		{"inside_root", "/tmp/main.go", false},
-		{"inside_root_subdir", "/tmp/pkg/foo.go", false},
+		{"inside_root", fakePath("main.go"), false},
+		{"inside_root_subdir", fakePath("pkg", "foo.go"), false},
 		{"outside_root_etc", "/etc/shadow", true},
 		{"outside_root_home", "/home/user/.ssh/id_rsa", true},
 		{"outside_root_var", "/var/log/auth.log", true},
-		{"root_itself", "/tmp", false},
+		{"root_itself", fakeRoot, false},
 		{"relative_inside", "main.go", false}, // relative paths resolved to abs
 	}
 
@@ -714,7 +774,7 @@ func TestClient_ValidatePath(t *testing.T) {
 
 	// Test with unset rootURI
 	c2 := &Client{}
-	err := c2.validatePath("/tmp/x.go")
+	err := c2.validatePath(fakePath("x.go"))
 	if err == nil {
 		t.Fatal("unset rootURI must fail closed")
 	}
@@ -731,7 +791,7 @@ func TestClient_MethodsRejectOutsideWorkspace(t *testing.T) {
 	defer cleanup()
 
 	// Override the rootURI to a specific path
-	cl.rootURI = "file:///tmp"
+	cl.rootURI = fakeRootURI()
 
 	outsidePaths := []string{
 		"/etc/shadow",

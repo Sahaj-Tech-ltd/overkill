@@ -34,7 +34,7 @@ var wiringExemptPackages = map[string]bool{
 	"internal/hooks":           true, // registry-based, no direct NewXxx wiring needed
 	"internal/skills":          true, // registry-based
 	"internal/events":          true, // registry-based
-	"internal/plugin":          true, // manager-driven via NewManager
+	"internal/plugin":          true, // manager-driven: pluginhost.New builds the Manager in every runtime
 	"internal/gateway":         true, // bot constructors wired from daemon_gateways.go
 	"internal/diagnostic":      true, // on-demand, not wired at boot
 	"internal/introspection":   true, // on-demand, not wired at boot
@@ -91,6 +91,10 @@ var wiringExemptPackages = map[string]bool{
 // wired=true  → confirmed called from production code
 // wired=false → intentionally not wired (must include reason as comment)
 var knownWiredConstructors = map[string]bool{
+	"agent.NewSessionCheckpointManager":     true, // cmd/overkill/runtime_setup.go and api/session_tools.go build per-session git snapshots.
+	"agent.NewHarnessDigest":                true, // cmd/overkill/context_engines.go attaches the harness-notes digest to each agent.
+	"claudecode.NewStore":                   true, // cmd/overkill/claude_accounts_cmd.go opens the account store.
+	"claudecode.NewPool":                    true, // cmd/overkill/claude_accounts_cmd.go builds the subscription pool.
 	"hotreload.NewLogReporter":              true, // CLI/API WireAgent report applied/restart-required fields without values.
 	"tools.NewBoundRemoteCoordinationTools": true, // runtimeServices.sessionCoordinationTools explicitly binds six ACP tools per persisted session.
 	"coordination.NewPeerHTTPClient":        true, // acp.Client.Coordination uses the protected transport for scoped peer operations.
@@ -121,8 +125,7 @@ var knownWiredConstructors = map[string]bool{
 	"agent.NewErrorRecovery":                 true,  // WIRED: auto-created in agent.New()
 	"agent.NewToolInventory":                 true,  // WIRED: situational awareness, SetToolInventory called at boot
 	"agent.NewSelfEvaluateLoop":              true,  // WIRED: called in slash_commands.go /auto, /build handlers
-	"agent.NewDecomposer":                    true,  // WIRED: created by NewSequentialProcessor + used in subagent manager
-	"agent.NewSequentialProcessor":           true,  // WIRED: lazy-created in runSequential() via /think toggle
+	"agent.NewDecomposer":                    true,  // WIRED: sequentialItems (runSequential/streamSequential, /think)
 	"agent.NewItemContext":                   false, // DEAD: never created in production, only in tests
 	"agent.NewSuspendedApprover":             false, // DEAD: suspend/resume approval gate, no production caller
 	"agent.NewDeepPlanner":                   true,  // WIRED: handleDeepPlan in slash_commands.go, /plan command

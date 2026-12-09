@@ -1,6 +1,9 @@
 package worktree
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestParsePorcelain(t *testing.T) {
 	tests := []struct {
@@ -47,8 +50,10 @@ func TestParsePorcelain(t *testing.T) {
 				t.Fatalf("len mismatch: want %d, got %d (%+v)", len(tc.want), len(got), got)
 			}
 			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("[%d] got %+v, want %+v", i, got[i], tc.want[i])
+				want := tc.want[i]
+				want.Path = filepath.FromSlash(want.Path)
+				if got[i] != want {
+					t.Errorf("[%d] got %+v, want %+v", i, got[i], want)
 				}
 			}
 		})

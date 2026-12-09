@@ -6,7 +6,8 @@
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-concurrency=1 test/*.test.cjs"
+    "test": "node --test --test-concurrency=1 test/*.test.cjs",
+    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.cjs"
   },
   "devDependencies": {
     "electron": "45.0.0",

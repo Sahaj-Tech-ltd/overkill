@@ -73,3 +73,129 @@ test('workspace guidance and review are explicit opt-ins in saved settings and b
   for(const field of ['workspaceInstructions','autoMode'])for(const value of ['true',1,null])assert.throws(()=>validateSettings({provider:'openai',model:'test',[field]:value}));
   assert.match(configTOML(legacy,home),/autonomy_level = "supervised"/);assert.match(configTOML(legacy,home),/enabled = false/);
 });
+
+test('agent behaviour settings validate and reach the backend config and user.yaml', () => {
+  const {validateBehaviour, userYAML} = require('../src/settings.cjs');
+  const legacy = validateSettings({provider: 'openai', model: 'main'});
+  assert.equal(legacy.behaviour, undefined); assert.equal(userYAML(legacy), null);
+  assert.doesNotMatch(configTOML(legacy, '/home'), /\[thinking\]|fallback_models/);
+  const saved = validateSettings({provider: 'openai', model: 'main', behaviour: {thinking: 'high', personality: 'witty', language: 'pt-BR', rewriter: true, autoMemory: true, compaction: 'lcm', compactSoft: 40, compactHard: 90, fallbackModels: ['backup', 'main', 'backup'], safetyProfile: 'paranoid'}});
+  assert.deepEqual(saved.behaviour.fallbackModels, ['backup', 'main']);
+  const toml = configTOML(saved, '/home');
+  assert.match(toml, /max_turns = 40\nfallback_models = \["desktop\/backup"\]\n\[agent.instructions\]/);
+  assert.match(toml, /\[\[providers.models\]\]\nid = "backup"/);
+  assert.match(toml, /\[thinking\]\nlevel = "high"/);
+  assert.match(toml, /\[personality\]\nlevel = "witty"\nlanguage = "pt-BR"/);
+  assert.match(toml, /\[rewriter\]\nenabled = true\nstrip_sycophancy = true\nanti_pattern_guard = true/);
+  assert.match(toml, /\[auto_memory\]\nenabled = true/);
+  assert.match(toml, /\[compaction\]\nstrategy = "lcm"\nsoft_trigger_percent = 40\nhard_trigger_percent = 90/);
+  assert.equal((toml.match(/^\[agent\]$/gm) || []).length, 1, 'one [agent] table');
+  assert.equal(userYAML(saved), 'schema_version: 1\nprofile: paranoid\n');
+  assert.match(toml, /\[session\]\ndata_dir = "[^"]*"\nmax_sessions = 0\n\[security\]/);
+  assert.match(toml, /sandbox_enabled = false\nbash_validators = true\n/);
+  const capped = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {maxSessions: 200, bashValidators: false}}), '/home');
+  assert.match(capped, /max_sessions = 200\n/); assert.match(capped, /bash_validators = false\n/);
+  assert.doesNotMatch(configTOML(legacy, '/home'), /max_sessions|bash_validators/);
+  assert.deepEqual(validateBehaviour({}), {thinking: 'off', personality: 'subtle', language: 'en', rewriter: false, autoMemory: false, compaction: 'auto', compactSoft: 50, compactHard: 95, fallbackModels: [], safetyProfile: 'yolo', maxSessions: 0, bashValidators: true, promptCompress: false, reflexion: true, harnessDigest: true, standingOrders: true, introspection: true});
+  // Context engines land in their config.toml tables.
+  assert.match(toml, /hard_trigger_percent = 90\nprompt_compress = false\n\[reflexion\]\nenabled = true\n\[harness_digest\]\nenabled = true\n\[standing_orders\]\ninject = true\n\[introspection\]\ninject = true\n/);
+  const engines = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {promptCompress: true, reflexion: false, harnessDigest: false, standingOrders: false, introspection: false}}), '/home');
+  assert.match(engines, /prompt_compress = true\n\[reflexion\]\nenabled = false\n\[harness_digest\]\nenabled = false\n\[standing_orders\]\ninject = false\n\[introspection\]\ninject = false/);
+  assert.throws(() => validateBehaviour({reflexion: 'yes'}), /behaviour switch/);
+  for (const bad of [{thinking: 'on'}, {personality: 'loud'}, {language: 'en"\n[x]'}, {rewriter: 'yes'}, {compaction: 'zip'}, {compactSoft: 95, compactHard: 50}, {compactHard: 101}, {fallbackModels: ['a"b']}, {fallbackModels: ['a', 'b', 'c', 'd', 'e', 'f']}, {safetyProfile: 'off'}, {maxSessions: -1}, {maxSessions: 1.5}, {bashValidators: 'yes'}, {extra: true}, []])
+    assert.throws(() => validateSettings({provider: 'openai', model: 'main', behaviour: bad}), undefined, JSON.stringify(bad));
+});
+
+test('Exclusives switches persist with the settings and land in their config.toml tables', async t => {
+  const {validateExclusives, validExclusiveKey} = require('../src/settings.cjs');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'overkill-exclusives-')); t.after(() => fs.rm(home, {recursive: true, force: true}));
+  const store = new SettingsStore(home, encryption);
+  await assert.rejects(store.setExclusive('personality.cooking', true), /Connect a provider first/);
+  await store.save({provider: 'openai', model: 'main', apiKey: 'fixture-key', behaviour: {personality: 'witty'}});
+  await store.setExclusive('personality.cooking', true);
+  await store.setExclusive('security.ouroboros.enabled', false);
+  await store.setExclusive('agent.spec_driven', true);
+  // A key the Settings dialog owns changes that setting instead.
+  await store.setExclusive('rewriter.enabled', true);
+  const saved = await store.read();
+  assert.equal(saved.apiKey, 'fixture-key', 'the credential is untouched');
+  assert.deepEqual(saved.exclusives, {'personality.cooking': true, 'security.ouroboros.enabled': false, 'agent.spec_driven': true});
+  assert.equal(saved.behaviour.rewriter, true);
+  assert.deepEqual((await store.publicSettings()).exclusives, saved.exclusives);
+  // Saving the provider dialog (which never sends exclusives) keeps them.
+  await store.save({provider: 'openai', model: 'next', behaviour: {personality: 'full'}});
+  assert.deepEqual((await store.read()).exclusives, saved.exclusives);
+  const toml = configTOML(await store.read(), home);
+  assert.match(toml, /\[personality\]\ncooking = true\nlevel = "full"/);
+  assert.match(toml, /\[agent\]\nspec_driven = true\ndefault_provider = "desktop"/);
+  assert.match(toml, /\n\[security\.ouroboros\]\nenabled = false\n$/);
+  for (const table of ['agent', 'personality', 'security']) assert.equal((toml.match(new RegExp(`^\\[${table}\\]$`, 'gm')) || []).length, 1, `one [${table}] table`);
+  // A switch for a key configTOML already wrote replaces it rather than duplicating it.
+  const replaced = configTOML(validateSettings({provider: 'openai', model: 'main', behaviour: {}, exclusives: {'rewriter.llm_rewrite': true}}), home);
+  assert.equal((replaced.match(/^llm_rewrite = /gm) || []).length, 1);
+  assert.match(replaced, /\[rewriter\]\nenabled = false\nstrip_sycophancy = false\nanti_pattern_guard = false\nllm_rewrite = true/);
+  // Without behaviour settings the new table is appended on its own.
+  assert.match(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'personality.cooking': true}}), home), /\n\[personality\]\ncooking = true\n$/);
+  for (const bad of ['cooking', 'providers.models.x', 'session.data_dir', 'security.autonomy_level', 'a.b"c', 'A.b', 'a.b.c.d.e']) assert.equal(validExclusiveKey(bad), false, bad);
+  // The Docker sandbox and the safety walls are Exclusives switches: the sandbox
+  // switch replaces the template's sandbox_enabled = false instead of duplicating it.
+  for (const good of ['security.sandbox_enabled', 'deploy_hours.enabled', 'loop_detection.enabled']) assert.equal(validExclusiveKey(good), true, good);
+  const sandboxed = configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'security.sandbox_enabled': true, 'deploy_hours.enabled': false, 'loop_detection.enabled': true}}), home);
+  assert.equal((sandboxed.match(/^sandbox_enabled = /gm) || []).length, 1);
+  assert.match(sandboxed, /\nsandbox_enabled = true\n/);
+  assert.match(sandboxed, /\n\[deploy_hours\]\nenabled = false\n/);
+  assert.match(sandboxed, /\n\[loop_detection\]\nenabled = true\n/);
+  assert.throws(() => validateExclusives({'personality.cooking': 'yes'}), /on or off/);
+  assert.throws(() => validateSettings({provider: 'openai', model: 'main', exclusives: {'x"\n[security]': true}}), /switch name/);
+  await assert.rejects(store.setExclusive('personality.cooking', 1), /on or off/);
+});
+
+test('personality and compaction switches map to their settings; feature flags stay out of config.toml', async t => {
+  const {exclusiveSwitches} = require('../src/settings.cjs');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'overkill-exclusive-map-')); t.after(() => fs.rm(home, {recursive: true, force: true}));
+  const store = new SettingsStore(home, encryption);
+  await store.save({provider: 'openai', model: 'main', apiKey: 'fixture-key', behaviour: {personality: 'witty', compaction: 'lcm'}});
+  assert.deepEqual(await store.setExclusive('personality.level', false), {key: 'personality.level', value: 'off'});
+  assert.deepEqual(await store.setExclusive('personality.level', true), {key: 'personality.level', value: 'subtle'});
+  await store.save({provider: 'openai', model: 'main', behaviour: {personality: 'full', compaction: 'lcm'}});
+  assert.deepEqual(await store.setExclusive('personality.level', true), {key: 'personality.level', value: 'full'}, 'an on level is kept');
+  assert.deepEqual(await store.setExclusive('compaction.strategy', true), {key: 'compaction.strategy', value: 'seahorse'});
+  assert.deepEqual(await store.setExclusive('compaction.strategy', false), {key: 'compaction.strategy', value: 'auto'});
+  await store.setExclusive('ouroboros.enabled', false);
+  await assert.rejects(store.setExclusive('features.speculation', true), /saved by the backend/);
+  const saved = await store.read();
+  assert.equal(saved.behaviour.personality, 'full'); assert.equal(saved.behaviour.compaction, 'auto');
+  assert.deepEqual(saved.exclusives, {'ouroboros.enabled': false});
+  assert.deepEqual(exclusiveSwitches(await store.publicSettings()), {'ouroboros.enabled': false, 'rewriter.enabled': false, 'auto_memory.enabled': false, 'agent.instructions.enabled': false, 'personality.level': true, 'compaction.strategy': false, 'compaction.prompt_compress': false, 'reflexion.enabled': true, 'harness_digest.enabled': true, 'standing_orders.inject': true, 'introspection.inject': true});
+  assert.deepEqual(exclusiveSwitches(null), {});
+  const toml = configTOML(saved, home);
+  assert.match(toml, /level = "full"/); assert.match(toml, /strategy = "auto"/);
+  assert.match(toml, /ouroboros.\nenabled = false\n$/);
+  assert.doesNotMatch(configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'features.speculation': true}}), home), /features/);
+});
+
+test('safety-wall tables tuned in the previous config.toml survive the desktop rewrite', () => {
+  const home = '/fixture-home';
+  const previous = [
+    'version = 1', '[agent]', 'default_model = "old"', '[security]', 'sandbox_enabled = true',
+    '', '  [security.sandbox]', "  image = 'golang:1.23'", "  network = 'bridge'",
+    '[session]', 'auto_title = true',
+    '[ deploy_hours ]', 'enabled = true', "action = 'block'", "timezone = 'Europe/Berlin'",
+    '[[deploy_hours.windows]]', "name = 'weekend'", "days = ['sat', 'sun']", "start = '00:00'", "end = '24:00'",
+    '[loop_detection]', 'enabled = true', 'repeat_threshold = 5',
+    '[local_database]', 'enabled = false',
+  ].join('\r\n');
+  const text = configTOML(validateSettings({provider: 'openai', model: 'main', exclusives: {'deploy_hours.enabled': false, 'security.sandbox_enabled': false}}), home, previous);
+  // The desktop's own keys win; only the four safety tables are carried, once each.
+  assert.match(text, /default_model = "main"/);
+  assert.doesNotMatch(text, /default_model = "old"|\[local_database\]|auto_title/);
+  assert.match(text, /\nsandbox_enabled = false\n/);
+  assert.match(text, /\n\[security\.sandbox\]\nimage = 'golang:1\.23'\nnetwork = 'bridge'\n/);
+  assert.match(text, /\n\[deploy_hours\]\nenabled = false\naction = 'block'\ntimezone = 'Europe\/Berlin'\n/);
+  assert.match(text, /\n\[\[deploy_hours\.windows\]\]\nname = 'weekend'\ndays = \['sat', 'sun'\]\n/);
+  assert.match(text, /\n\[loop_detection\]\nenabled = true\nrepeat_threshold = 5\n/);
+  assert.equal((text.match(/^\[deploy_hours\]$/gm) || []).length, 1);
+  assert.equal((text.match(/^sandbox_enabled = /gm) || []).length, 1);
+  // No previous file: nothing carried.
+  assert.doesNotMatch(configTOML(validateSettings({provider: 'openai', model: 'main'}), home, ''), /deploy_hours|loop_detection|security\.sandbox/);
+});

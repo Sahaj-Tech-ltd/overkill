@@ -46,6 +46,13 @@ func NewPlaybookCreateTool(s PlaybooksStore) *PlaybookCreateTool {
 }
 func (t *PlaybookCreateTool) Name() string { return "playbook_create" }
 
+var playbookCreateToolSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Playbook name."},"description":{"type":"string","description":"Short summary of when the playbook applies."},"task_types":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Task types this playbook handles, e.g. 'migration'."},"content":{"type":"string","description":"The step-by-step procedure."},"tags":{"type":"array","items":{"type":"string"},"description":"Optional tags."}},"required":["name","task_types","content"]}`)
+
+func (t *PlaybookCreateTool) Description() string {
+	return "Create a reusable playbook: a named step-by-step procedure for one or more task types. Use after successfully completing a repeatable kind of task so future runs can follow it."
+}
+func (t *PlaybookCreateTool) Schema() json.RawMessage { return playbookCreateToolSchema }
+
 type playbookCreateInput struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
@@ -82,6 +89,13 @@ type PlaybookRankTool struct{ store PlaybooksStore }
 func NewPlaybookRankTool(s PlaybooksStore) *PlaybookRankTool { return &PlaybookRankTool{store: s} }
 func (t *PlaybookRankTool) Name() string                     { return "playbook_rank" }
 
+var playbookRankToolSchema = json.RawMessage(`{"type":"object","properties":{"task_type":{"type":"string","description":"Task type to match, e.g. 'migration'."},"query":{"type":"string","description":"Free-text description of the task."},"top_k":{"type":"integer","description":"Number of playbooks to return. Default 5."}}}`)
+
+func (t *PlaybookRankTool) Description() string {
+	return "Rank stored playbooks by relevance and past success for a task type/query and return the top K. Use before starting a familiar kind of task to find a proven procedure."
+}
+func (t *PlaybookRankTool) Schema() json.RawMessage { return playbookRankToolSchema }
+
 type playbookRankInput struct {
 	TaskType string `json:"task_type,omitempty"`
 	Query    string `json:"query,omitempty"`
@@ -115,6 +129,13 @@ type PlaybookUseTool struct{ store PlaybooksStore }
 func NewPlaybookUseTool(s PlaybooksStore) *PlaybookUseTool { return &PlaybookUseTool{store: s} }
 func (t *PlaybookUseTool) Name() string                    { return "playbook_use" }
 
+var playbookUseToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Playbook ID."}},"required":["id"]}`)
+
+func (t *PlaybookUseTool) Description() string {
+	return "Record that you are following a playbook and return its full content. Call after choosing one from playbook_rank, then follow its procedure."
+}
+func (t *PlaybookUseTool) Schema() json.RawMessage { return playbookUseToolSchema }
+
 type playbookIDInput struct {
 	ID string `json:"id"`
 }
@@ -145,6 +166,13 @@ func NewPlaybookRecordOutcomeTool(s PlaybooksStore) *PlaybookRecordOutcomeTool {
 	return &PlaybookRecordOutcomeTool{store: s}
 }
 func (t *PlaybookRecordOutcomeTool) Name() string { return "playbook_record_outcome" }
+
+var playbookRecordOutcomeToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Playbook ID."},"success":{"type":"boolean","description":"Whether following the playbook succeeded."}},"required":["id","success"]}`)
+
+func (t *PlaybookRecordOutcomeTool) Description() string {
+	return "Record whether following a playbook succeeded or failed, updating its success statistics. Call after finishing a task that used playbook_use."
+}
+func (t *PlaybookRecordOutcomeTool) Schema() json.RawMessage { return playbookRecordOutcomeToolSchema }
 
 type playbookOutcomeInput struct {
 	ID      string `json:"id"`
@@ -178,6 +206,13 @@ func NewPlaybookRefineTool(s PlaybooksStore) *PlaybookRefineTool {
 }
 func (t *PlaybookRefineTool) Name() string { return "playbook_refine" }
 
+var playbookRefineToolSchema = json.RawMessage(`{"type":"object","properties":{"parent_id":{"type":"string","description":"ID of the playbook being refined."},"content":{"type":"string","description":"Revised procedure content."},"description":{"type":"string","description":"Optional updated description."}},"required":["parent_id","content"]}`)
+
+func (t *PlaybookRefineTool) Description() string {
+	return "Create a refined child version of an existing playbook with revised content, keeping the parent's history intact. Use when a playbook needed tweaks to work."
+}
+func (t *PlaybookRefineTool) Schema() json.RawMessage { return playbookRefineToolSchema }
+
 type playbookRefineInput struct {
 	ParentID    string `json:"parent_id"`
 	Content     string `json:"content"`
@@ -208,6 +243,13 @@ type PlaybookListTool struct{ store PlaybooksStore }
 
 func NewPlaybookListTool(s PlaybooksStore) *PlaybookListTool { return &PlaybookListTool{store: s} }
 func (t *PlaybookListTool) Name() string                     { return "playbook_list" }
+
+var playbookListToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *PlaybookListTool) Description() string {
+	return "List all stored playbooks with their metadata and outcome counts."
+}
+func (t *PlaybookListTool) Schema() json.RawMessage { return playbookListToolSchema }
 
 func (t *PlaybookListTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	if t.store == nil {

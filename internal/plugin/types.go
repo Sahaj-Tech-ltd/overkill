@@ -53,14 +53,25 @@ type CommandWithPlugin struct {
 
 // Status is the snapshot the /plugins dialog reads.
 type Status struct {
-	Name      string
-	Version   string
-	Running   bool
-	LastError string
-	Tools     int
-	Commands  int
-	Restarts  int
-	Disabled  bool
+	Name        string `json:"name"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	// State is running, starting, failed (the last start failed and will be
+	// retried), crashed (gave up after MaxRestarts) or disabled.
+	State           string   `json:"state"`
+	Running         bool     `json:"running"`
+	LastError       string   `json:"last_error,omitempty"`
+	Tools           int      `json:"tools"`
+	Commands        int      `json:"commands"`
+	ToolNames       []string `json:"tool_names,omitempty"`
+	CommandIDs      []string `json:"command_ids,omitempty"`
+	Events          []string `json:"events,omitempty"`
+	ContextProvider bool     `json:"context_provider,omitempty"`
+	Restarts        int      `json:"restarts"`
+	MaxRestarts     int      `json:"max_restarts"`
+	GaveUp          bool     `json:"gave_up,omitempty"`
+	Disabled        bool     `json:"disabled"`
+	Toasts          []Toast  `json:"toasts,omitempty"`
 }
 
 // HostBridge is the abstract surface a plugin Client uses to satisfy

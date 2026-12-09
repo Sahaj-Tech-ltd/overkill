@@ -37,6 +37,13 @@ func NewJournalSearchTool(q JournalQuerier) *JournalSearchTool {
 
 func (t *JournalSearchTool) Name() string { return "journal_search" }
 
+var journalSearchToolSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Text to search for in past journal entries."},"type":{"type":"string","enum":["user_input","agent_reply","tool_call","tool_result","error","system"],"description":"Optional entry type filter."},"session":{"type":"string","description":"Optional session ID filter; empty searches all sessions."},"limit":{"type":"integer","description":"Maximum hits. Default 20."}}}`)
+
+func (t *JournalSearchTool) Description() string {
+	return "Search the flight-recorder journal of past conversation entries and return a compact index of matching hits (IDs plus snippets). Start here when recalling earlier work, then drill in with journal_timeline or journal_get."
+}
+func (t *JournalSearchTool) Schema() json.RawMessage { return journalSearchToolSchema }
+
 type journalSearchInput struct {
 	Query   string `json:"query"`
 	Type    string `json:"type,omitempty"`    // user_input | agent_reply | tool_call | tool_result | error | system
@@ -80,6 +87,13 @@ func NewJournalTimelineTool(q JournalQuerier) *JournalTimelineTool {
 
 func (t *JournalTimelineTool) Name() string { return "journal_timeline" }
 
+var journalTimelineToolSchema = json.RawMessage(`{"type":"object","properties":{"anchor_id":{"type":"string","description":"Journal entry ID (from journal_search) to center the timeline on."},"depth":{"type":"integer","description":"Number of surrounding entries to include. Default 5."}},"required":["anchor_id"]}`)
+
+func (t *JournalTimelineTool) Description() string {
+	return "Return the journal entries surrounding an anchor entry to show its context. Use after journal_search to see what happened before and after a hit."
+}
+func (t *JournalTimelineTool) Schema() json.RawMessage { return journalTimelineToolSchema }
+
 type journalTimelineInput struct {
 	AnchorID string `json:"anchor_id"`
 	Depth    int    `json:"depth,omitempty"` // default 5
@@ -118,6 +132,13 @@ func NewJournalGetTool(q JournalQuerier) *JournalGetTool {
 }
 
 func (t *JournalGetTool) Name() string { return "journal_get" }
+
+var journalGetToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Journal entry ID."}},"required":["id"]}`)
+
+func (t *JournalGetTool) Description() string {
+	return "Fetch the full content of a single journal entry by ID. Use only when the search/timeline summary is not enough."
+}
+func (t *JournalGetTool) Schema() json.RawMessage { return journalGetToolSchema }
 
 type journalGetInput struct {
 	ID string `json:"id"`

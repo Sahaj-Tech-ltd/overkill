@@ -17,6 +17,7 @@ import (
 	"github.com/Sahaj-Tech-ltd/overkill/internal/cost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/gateway"
 	mmbot "github.com/Sahaj-Tech-ltd/overkill/internal/gateway/mattermost"
+	"github.com/Sahaj-Tech-ltd/overkill/internal/plugin/pluginhost"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/providers"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/security"
 	"github.com/Sahaj-Tech-ltd/overkill/internal/tokenizer"
@@ -72,7 +73,9 @@ func runMattermost(cmd *cobra.Command, args []string) error {
 	// Tool registry.
 	cwd, _ := os.Getwd()
 	toolReg := tools.NewDefaultRegistry(tools.FactoryDeps{
-		CWD: cwd,
+		CWD:                   cwd,
+		Sandbox:               commandSandbox(cfg, cwd),
+		DisableBashValidators: !cfg.Security.BashValidatorsEnabled(),
 		OuroborosWall: func() *walls.OuroborosWall {
 			if cfg.Ouroboros.Enabled {
 				ouroCfg := cfg.Ouroboros
@@ -133,7 +136,12 @@ func runMattermost(cmd *cobra.Command, args []string) error {
 		TokenLimits:   limits,
 		SystemPrompt:  buildSystemPrompt(cfg),
 	})
+	wireSafetyWalls(ag, cfg, cwd)
 	defer ag.Shutdown()
+	// Plugins: tools, slash commands, context providers and event hooks.
+	pluginHost, stopPlugins := startCommandPlugins(context.Background(), pluginhost.New(cfg), toolReg)
+	defer stopPlugins()
+	attachCommandAgent(pluginHost, ag, "mattermost", nil)
 
 	// Wire goal store and cost tracker with a shared database connection.
 	var sharedDB *sql.DB
@@ -163,7 +171,11 @@ func runMattermost(cmd *cobra.Command, args []string) error {
 
 	// Gateway dispatcher.
 	disp := gateway.NewDispatcher(ag, router)
+	wireGatewaySafety(disp, cfg)
 	disp.Logger = logger
+	wireGatewayRecovery(disp, ag, homeDir, cwd, sharedDB)
+	attachGatewayLedger(ag)
+	wireGatewayContextEngines(ag, prov, cfg, homeDir, cwd)
 
 	// A configured usage database must initialize successfully; only the
 	// deliberate no-database mode may start without a cost tracker.

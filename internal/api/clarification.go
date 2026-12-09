@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
 	"github.com/google/uuid"
@@ -14,7 +16,54 @@ import (
 // Each pending question is one-shot and generation-bound. A delayed answer can
 // never satisfy the next question in the same session. Polling never consumes it.
 func (s *Server) wireQuestionFunc(a *agent.Agent, sessionID string) {
-	a.SetQuestionFunc(func(ctx context.Context, q agent.Question) agent.Answer {
+	a.SetQuestionFunc(func(ctx context.Context, q agent.Question) agent.Answer { return s.askQuestion(ctx, sessionID, q) })
+}
+
+// Tool approvals (safe, supervised and yolo levels) are asked as clarification
+// questions, so every client that answers questions (desktop chat, TUI) can
+// approve tools. Unanswered within approvalTimeout counts as a refusal.
+const approvalTimeout = 30 * time.Minute
+
+var approvalChoices = []string{"Allow once", "Allow for the rest of this chat", "Deny"}
+
+func (s *Server) wireApprovalFunc(a *agent.Agent, sessionID string) {
+	a.SetApprovalFunc(func(toolName, args, risk string) agent.Approval {
+		// The default level (no /safe, /yolo or /auto) keeps running tools
+		// without prompts, as it always has for API clients, unless the
+		// session's safety profile (user.yaml) requires a decision.
+		if a.AutoMode() == nil && !a.PolicyRequiresApproval(toolName, args, risk) {
+			return agent.Approval{Allow: true, Unasked: true}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), approvalTimeout)
+		defer cancel()
+		detail := strings.TrimSpace(args)
+		if len(detail) > 1500 {
+			detail = detail[:1500] + "…"
+		}
+		prompt := fmt.Sprintf("Allow %s? (%s risk)\n\n%s", toolName, risk, detail)
+		// A safety wall that forces this question says why first.
+		if notice := a.ApprovalNotice(toolName, args); notice != "" {
+			prompt = notice + "\n\n" + prompt
+		}
+		answer := s.askQuestion(ctx, sessionID, agent.Question{
+			Prompt:  prompt,
+			Choices: append([]string(nil), approvalChoices...),
+		})
+		if answer.Cancel {
+			return agent.Approval{}
+		}
+		switch {
+		case answer.Index == 0 || answer.Text == approvalChoices[0]:
+			return agent.Approval{Allow: true}
+		case answer.Index == 1 || answer.Text == approvalChoices[1]:
+			return agent.Approval{Allow: true, Persist: true}
+		}
+		return agent.Approval{}
+	})
+}
+
+func (s *Server) askQuestion(ctx context.Context, sessionID string, q agent.Question) agent.Answer {
+	{
 		if ctx.Err() != nil || strings.TrimSpace(q.Prompt) == "" || len(q.Prompt) > 8192 || len(q.Choices) > 32 {
 			return agent.Answer{Cancel: true}
 		}
@@ -63,7 +112,7 @@ func (s *Server) wireQuestionFunc(a *agent.Agent, sessionID string) {
 		case <-ctx.Done():
 			return agent.Answer{Cancel: true}
 		}
-	})
+	}
 }
 
 func decodeClarification(data []byte, target any) *RPCError {

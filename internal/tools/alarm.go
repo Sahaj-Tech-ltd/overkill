@@ -67,6 +67,14 @@ func NewAlarmSetTool(gw AlarmGateway, sessionID func() string) Tool {
 
 func (t *alarmSetTool) Name() string { return "alarm_set" }
 
+var alarmSetToolSchema = json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Optional short label; defaults to the first words of the prompt."},"when":{"type":"string","description":"Fire time: RFC3339 timestamp (2026-05-13T18:00:00Z) or a future duration such as \"in 10m\", \"+1h\" or \"1h30m\"."},"prompt":{"type":"string","description":"Natural-language instruction for what should happen when the alarm fires."}},"required":["when","prompt"]}`)
+
+func (t *alarmSetTool) Description() string {
+	return "Schedule an alarm that fires at an absolute time or after a duration and runs the given prompt in this session. Use for reminders and deferred follow-up work."
+}
+
+func (t *alarmSetTool) Schema() json.RawMessage { return alarmSetToolSchema }
+
 func (t *alarmSetTool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var in alarmSetInput
 	if err := json.Unmarshal(input, &in); err != nil {
@@ -117,6 +125,14 @@ func NewAlarmListTool(gw AlarmGateway) Tool { return &alarmListTool{gw: gw} }
 
 func (t *alarmListTool) Name() string { return "alarm_list" }
 
+var alarmListToolSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+func (t *alarmListTool) Description() string {
+	return "List up to 20 scheduled alarms with id, fire time, prompt and state (pending, fired or cancelled). Use to recall what has been scheduled or to find an id to cancel."
+}
+
+func (t *alarmListTool) Schema() json.RawMessage { return alarmListToolSchema }
+
 type alarmListEntry struct {
 	ID     string    `json:"id"`
 	Name   string    `json:"name"`
@@ -159,6 +175,14 @@ type alarmCancelTool struct {
 func NewAlarmCancelTool(gw AlarmGateway) Tool { return &alarmCancelTool{gw: gw} }
 
 func (t *alarmCancelTool) Name() string { return "alarm_cancel" }
+
+var alarmCancelToolSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"Alarm id returned by alarm_set or alarm_list."}},"required":["id"]}`)
+
+func (t *alarmCancelTool) Description() string {
+	return "Cancel a pending alarm by id before it fires. Get the id from alarm_set or alarm_list."
+}
+
+func (t *alarmCancelTool) Schema() json.RawMessage { return alarmCancelToolSchema }
 
 type alarmCancelInput struct {
 	ID string `json:"id"`

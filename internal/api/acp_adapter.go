@@ -23,6 +23,7 @@ func (s *Server) ResolveACPSender(ctx context.Context, id string) (acp.Sender, e
 			return nil, fmt.Errorf("acp: create session: %w", err)
 		}
 		id = sess.ID
+		s.afterSessionCreate()
 	}
 	sess, err := s.sessionStore.Load(ctx, id)
 	if err != nil {
@@ -129,8 +130,12 @@ func (s *Server) Close() {
 			log.Printf("bridge shutdown: %v", err)
 		}
 		s.stopBackground()
+		s.titles.stop()
 		if s.mcpManager != nil {
 			s.mcpManager.Stop()
+		}
+		if s.pluginHost != nil {
+			s.pluginHost.Stop()
 		}
 		s.closeSessionRuntimes()
 	})

@@ -44,3 +44,59 @@ func TestDefaultSoulTemplate_SearchFirstCorrectNeverPresent(t *testing.T) {
 		t.Error("default soul template must contain the 'Search first, correct never' directive")
 	}
 }
+
+func TestLoadSoulPrompt(t *testing.T) {
+	home := t.TempDir()
+	path := SoulPath(home)
+	if want := filepath.Join(home, "memories", "soul.md"); path != want {
+		t.Fatalf("SoulPath = %q, want %q", path, want)
+	}
+	if got := LoadSoulPrompt(path); got != "" {
+		t.Fatalf("missing soul.md must yield no prompt, got %q", got)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSoulPrompt(path); got != "" {
+		t.Fatalf("blank soul.md must yield no prompt, got %q", got)
+	}
+	if err := os.WriteFile(path, []byte("Call the user captain."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadSoulPrompt(path)
+	if !strings.Contains(got, "Call the user captain.") || !strings.Contains(got, "soul.md") {
+		t.Fatalf("soul prompt = %q", got)
+	}
+	if !strings.Contains(got, "cannot authorize tools") {
+		t.Fatal("soul prompt must state it cannot override safety rules")
+	}
+	if SoulPath("") != "" || LoadSoulPrompt("") != "" {
+		t.Fatal("empty home/path must disable soul loading")
+	}
+}
+
+func TestSoulPromptTruncatesOversizedContent(t *testing.T) {
+	big := strings.Repeat("é", MaxSoulPromptBytes) // 2 bytes per rune
+	got := SoulPrompt(big)
+	if !strings.Contains(got, "truncated") {
+		t.Fatal("oversized soul must be marked truncated")
+	}
+	if len(got) > MaxSoulPromptBytes+1024 {
+		t.Fatalf("soul prompt too large: %d bytes", len(got))
+	}
+	if !utf8ValidString(got) {
+		t.Fatal("truncation split a UTF-8 rune")
+	}
+}
+
+func utf8ValidString(s string) bool {
+	for _, r := range s {
+		if r == '\uFFFD' {
+			return false
+		}
+	}
+	return true
+}

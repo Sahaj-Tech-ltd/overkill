@@ -43,11 +43,11 @@ func registerWhatsApp(hub *gateway.Hub, disp *gateway.Dispatcher, wa config.What
 		// path.
 		storePath := wa.Whatsmeow.StorePath
 		if storePath == "" {
-			home, err := os.UserHomeDir()
+			home, err := overkillHomeDir()
 			if err != nil {
 				return fmt.Errorf("whatsmeow: home dir: %w", err)
 			}
-			storePath = filepath.Join(home, ".overkill", "whatsapp.db")
+			storePath = filepath.Join(home, "whatsapp.db")
 		}
 		bot := wameow.NewBot(storePath, wa.AllowedFrom, disp)
 		bot.Logger = logger
@@ -134,11 +134,11 @@ func runWhatsappPair(cmd *cobra.Command, args []string) error {
 		storePath = cfg.Gateways.WhatsApp.Whatsmeow.StorePath
 	}
 	if storePath == "" {
-		home, err := os.UserHomeDir()
+		home, err := overkillHomeDir()
 		if err != nil {
 			return fmt.Errorf("whatsapp pair: home dir: %w", err)
 		}
-		storePath = filepath.Join(home, ".overkill", "whatsapp.db")
+		storePath = filepath.Join(home, "whatsapp.db")
 	}
 	if err := os.MkdirAll(filepath.Dir(storePath), 0o750); err != nil {
 		return fmt.Errorf("whatsapp pair: mkdir: %w", err)
