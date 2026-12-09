@@ -116,7 +116,7 @@ test('todo keyboard collects and edits description without placeholder RPC', asy
   const ui = mount(React.createElement(TodoPanel, { active: true, backend, sessionId: 'active-session' }));
   try {
     await waitFor(() => calls.length === 1);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // let Ink attach stdin before typing
     ui.input('a');
     await waitFor(() => ui.output().includes('New task:'));
     assert.equal(calls.length, 1, 'opening editor must not create a placeholder');
