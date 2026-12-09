@@ -1181,7 +1181,10 @@ test('security scan hands findings to a reviewer for a security red-team', async
 test('machine policy: providers, workspaces, locked settings and caps are enforced by the hub', async t => {
   const {Policy, validate} = require('../src/policy.cjs');
   const {hub, workspace} = setup(t);
-  const v = validate({allowedProviders: ['claude'], allowedWorkspaces: [workspace.split(path.sep).join('/') + '/**', workspace.split(path.sep).join('/')], maxSessionUsd: 1, maxDailyUsdPerAccount: 2, lockedSettings: {autoResume: false, safetyHooks: true, permissionMode: 'acceptEdits'}});
+  // The policy resolves symlinks before matching, and on macOS the temp root is
+  // /var -> /private/var; a rule written with the unresolved path never matches.
+  const canonical = fs.realpathSync.native(workspace).split(path.sep).join('/');
+  const v = validate({allowedProviders: ['claude'], allowedWorkspaces: [canonical + '/**', canonical], maxSessionUsd: 1, maxDailyUsdPerAccount: 2, lockedSettings: {autoResume: false, safetyHooks: true, permissionMode: 'acceptEdits'}});
   const summary = hub.setMachinePolicy(new Policy({file: 'policy.json', present: true, ...v}));
   assert.ok(summary.active);
   await assert.rejects(hub.addAccount({name: 'cx', provider: 'codex', role: 'reviewer'}), /does not allow Codex/);
