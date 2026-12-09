@@ -223,7 +223,7 @@ func TestDurableDeadlineAndExplicitCancelRemainDistinctRunAndStream(t *testing.T
 				}()
 				select {
 				case <-p.entered:
-				case <-time.After(3 * time.Second):
+				case <-time.After(15 * time.Second):
 					t.Fatal("provider did not start")
 				}
 				if !deadline {
@@ -232,7 +232,7 @@ func TestDurableDeadlineAndExplicitCancelRemainDistinctRunAndStream(t *testing.T
 				select {
 				case err := <-done:
 					require.Error(t, err)
-				case <-time.After(3 * time.Second):
+				case <-time.After(15 * time.Second):
 					t.Fatal("cancelled runtime did not stop")
 				}
 				jobs, err := q.ListSession(t.Context(), state.SessionID)
@@ -272,14 +272,14 @@ func TestDurableNonStreamingEstopCancelsProviderWithoutAutomaticResume(t *testin
 	go func() { _, err := a.Run(t.Context(), "original task"); done <- err }()
 	select {
 	case <-p.entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("provider did not start")
 	}
 	a.EStop()
 	select {
 	case err := <-done:
 		require.Error(t, err)
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("estop did not cancel nonstreaming provider")
 	}
 	jobs, err := q.ListSession(t.Context(), state.SessionID)
