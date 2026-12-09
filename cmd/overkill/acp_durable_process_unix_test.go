@@ -25,7 +25,9 @@ import (
 )
 
 func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	// Two race-built CLI processes plus PostgreSQL on a shared runner need more
+	// than the 90s this used to budget for the whole scenario.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	type instance struct {
 		home, workspace, dsn, configPath string
