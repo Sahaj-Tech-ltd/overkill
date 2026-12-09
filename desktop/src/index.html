@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src data:; frame-src overkill-ext:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Overkill</title>
-  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css"><link rel="stylesheet" href="git-graph.css">
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="canvas.css"><link rel="stylesheet" href="team.css"><link rel="stylesheet" href="git-graph.css"><link rel="stylesheet" href="account-rail.css">
   <script src="contract-editor.js" defer></script>
   <script src="orchestration-panel.js" defer></script>
   <script src="request-review.js" defer></script><script src="request-agreements.js" defer></script>
@@ -22,6 +22,7 @@
   <script src="codeintel-panel.js" defer></script>
   <script src="team.js" defer></script>
   <script src="git-graph.js" defer></script>
+<script src="account-rail.js" defer></script>
 </head>
 <body>
   <aside>
@@ -29,6 +30,8 @@
     <button id="workspace" type="button" class="workspace-chip" title="Choose the folder the agent works in"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg><span>Choose workspace</span></button>
     <p id="workspace-path" class="muted">Select a folder for your agent.</p>
     <button id="new-session" type="button" class="aside-item new-chat" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+    <div class="section-label accounts-head"><span>Accounts</span><button id="accounts-add" type="button" class="accounts-add" title="Add a Claude Code or Codex account" aria-label="Add an account">+</button></div>
+    <nav id="account-rail" class="account-rail" aria-label="AI accounts"></nav>
     <div class="section-label">Chats</div>
     <nav id="sessions" aria-label="Chats"></nav>
     <div class="aside-group" role="group" aria-label="Harness">
@@ -941,7 +944,7 @@
     <div class="dialog-actions"><button type="button" id="team-info-close" class="primary">Close</button></div>
   </dialog>
   <main>
-    <header><div class="title-block"><h1 id="chat-title">overkill</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="true" aria-controls="agents-panel">Agents</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled title="Stop every agent this app runs (/estop)">Stop all agents</button></div></header>
+    <header><div class="title-block"><h1 id="chat-title">overkill</h1><p id="connection" class="muted" role="status">Starting…</p></div><div class="header-actions"><button id="canvas-toggle" aria-expanded="false" aria-controls="canvas-panel">Canvas</button><button id="agents-toggle" aria-expanded="false" aria-controls="agents-panel">Team</button><button id="refresh">Refresh chats</button><button id="emergency-stop" type="button" disabled title="Stop every agent this app runs (/estop)">Stop all agents</button></div></header>
     <div id="error" role="alert" hidden></div>
     <p id="emergency-stop-status" role="status" hidden></p>
     <section id="flow-status" class="muted" aria-live="polite" hidden></section>
@@ -955,7 +958,7 @@
     <div id="memo-line" class="memo-line" aria-live="off" hidden><span class="memo-glyph" aria-hidden="true">🐘</span><span id="memo-text" class="memo-text"></span><span class="memo-dots" aria-hidden="true"></span><span id="memo-meta" class="memo-meta"></span></div>
     <form id="composer"><label for="message" class="sr-only">Message</label><span class="prompt-glyph" aria-hidden="true">❯</span><textarea id="message" placeholder="Talk to Overkill. / for commands, Ctrl+K for everything else" maxlength="64000" rows="3" disabled></textarea><div id="slash-hint" class="slash-hint" role="listbox" aria-label="Slash commands" hidden></div><div class="composer-actions"><span id="activity" class="muted">Ready when you are.</span><label for="chat-mode" class="mode-label">Mode</label><select id="chat-mode" title="How much this chat asks before using tools" disabled><option value="">Settings default</option><option value="safe">Safe: asks before every tool</option><option value="yolo">Yolo: asks only for dangerous commands</option><option value="auto">Auto: never asks, checks its own work</option><option value="plan">Plan: read-only, writes a plan</option><option value="build">Build: run a plan file…</option></select><span id="mode-chip" class="mode-chip" title="This chat's current mode">Default</span><label for="thinking-level" class="mode-label">Thinking</label><select id="thinking-level" title="Extended thinking level (applies to all chats)" disabled><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="x-high">Extra high</option></select><label for="chat-model" class="sr-only">Model for this chat</label><select id="chat-model" title="Model for this chat" disabled></select><button type="button" id="model-default" class="chip-button" hidden title="Use this chat’s model for new chats too">Make default</button><button type="button" id="stop" hidden>Stop response</button><button type="submit" id="send" disabled>Send</button></div><div class="composer-meta"><span id="usage-line" class="muted"></span><span class="context-meter"><meter id="context-meter" min="0" max="100" low="60" high="85" optimum="10" value="0" hidden></meter><span id="context-label" class="muted"></span></span><button type="button" id="compact-now" disabled>Compact now</button><button type="button" id="checkpoints-open" disabled>Checkpoints</button><button type="button" id="permissions-open" disabled>Permissions</button><button type="button" id="stash-draft" disabled title="Stash what is in the chat box (Ctrl+S); /stash pop brings it back">Stash</button><button type="button" id="stash-open" disabled title="Stashed drafts (/stash list)">Drafts</button></div></form>
   </main>
-  <section id="agents-panel" aria-label="Agents">
+  <section id="agents-panel" aria-label="Agents" hidden>
     <div class="agents-heading"><div><div class="section-label">WORKSPACE TEAM</div><h2>Agents</h2></div><button id="agents-refresh" type="button">Refresh</button></div>
     <div class="team-tabs" role="tablist" aria-label="Workspace details">
       <button id="team-tab-tasks" role="tab" aria-selected="true" aria-controls="team-view-tasks">Tasks</button><button id="team-tab-contracts" role="tab" aria-selected="false" aria-controls="team-view-contracts">Contracts</button><button id="team-tab-checks" role="tab" aria-selected="false" aria-controls="team-view-checks">Checks</button><button id="team-tab-subagents" role="tab" aria-selected="false" aria-controls="team-view-subagents">Sub-agents</button>
