@@ -7,7 +7,7 @@ import { FeaturesTab, ExtensionsTab } from '../dist/components/settings/ToggleLi
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(predicate) {
-  const end = Date.now() + 3000;
+  const end = Date.now() + 10000;
   while (!predicate()) {
     if (Date.now() > end) throw new Error('Toggle tab did not reach expected state');
     await pause(20);

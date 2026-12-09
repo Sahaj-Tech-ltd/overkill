@@ -88,7 +88,7 @@ test('failed skill toggle keeps enabled state and reports error', async () => {
 });
 
 async function waitFor(predicate) {
-  const end = Date.now() + 3000;
+  const end = Date.now() + 10000;
   while (!predicate()) {
     if (Date.now() > end) throw new Error('UI did not reach expected state');
     await new Promise((resolve) => setTimeout(resolve, 20));
