@@ -309,7 +309,12 @@ class ExtensionHost extends EventEmitter {
     // No fallback to an unsandboxed run on failure: an extension could fake the
     // failure to get out of the sandbox. Support is decided up front instead.
     const sandbox = this.sandbox;
-    const execArgv = sandbox ? ['--permission', `--allow-fs-read=${RUNTIME}`, `--allow-fs-read=${fs.realpathSync.native(ext.dir)}`] : [];
+    // Allow both the extension directory as configured and its real path: on
+    // macOS the temp dir is a symlink (/var -> /private/var), and the runtime
+    // requires the module by the configured path, which the real path alone
+    // does not cover (ERR_ACCESS_DENIED on realpathSync).
+    const readable = new Set([RUNTIME, ext.dir, fs.realpathSync.native(ext.dir)]);
+    const execArgv = sandbox ? ['--permission', ...[...readable].map(p => `--allow-fs-read=${p}`)] : [];
     let child;
     try { child = fork(RUNTIME, [], {cwd: ext.dir, env, execArgv, silent: true, serialization: 'json', windowsHide: true}); }
     catch (error) { ext.lastError = `Could not start: ${error.message}`; ext.status = 'crashed'; return; }
