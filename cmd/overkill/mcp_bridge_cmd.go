@@ -60,48 +60,56 @@ func runMCPBridge(ctx context.Context, endpoint, token string, in io.Reader, out
 		defer writeMu.Unlock()
 		_, _ = out.Write(append(bytes.TrimSpace(b), '\n'))
 	}
-	// A cancelled context (SIGINT/SIGTERM from main) must stop the relay: the
-	// desktop and editors kill the bridge with SIGTERM, and waiting on a
-	// blocked stdin read left the process alive forever.
-	go func() {
-		<-ctx.Done()
-		if closer, ok := in.(io.Closer); ok {
-			_ = closer.Close()
-		}
-	}()
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var msg struct {
-			ID json.RawMessage `json:"id"`
-		}
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			write([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`))
-			continue
-		}
-		hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
-		body := []byte(line)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			resp, err := bridgePost(ctx, client, endpoint, token, body)
-			if !hasID {
-				return
+	// Reading stdin is blocking and closing it does not reliably wake a read,
+	// so the read happens on its own goroutine and the loop selects on the
+	// context: SIGINT/SIGTERM (main's signal.NotifyContext) then exits the
+	// process instead of leaving it parked on stdin forever.
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line != "" {
+				lines <- line
 			}
-			if err != nil {
-				e, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": err.Error()}})
-				write(e)
-				return
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil // asked to stop
+		case line, ok := <-lines:
+			if !ok {
+				wg.Wait()
+				return scanner.Err()
 			}
-			write(resp)
-		}()
+			var msg struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(line), &msg); err != nil {
+				write([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`))
+				continue
+			}
+			hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
+			body := []byte(line)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, err := bridgePost(ctx, client, endpoint, token, body)
+				if !hasID {
+					return
+				}
+				if err != nil {
+					e, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": err.Error()}})
+					write(e)
+					return
+				}
+				write(resp)
+			}()
+		}
 	}
-	wg.Wait()
-	return scanner.Err()
 }
 
 func bridgePost(ctx context.Context, client *http.Client, endpoint, token string, body []byte) ([]byte, error) {
