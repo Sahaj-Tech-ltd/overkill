@@ -302,21 +302,22 @@ class ExtensionHost extends EventEmitter {
   startChild(ext) {
     if (ext.child || this.disposed) return;
     const permissions = ext.manifest.permissions;
-    const env = {OVERKILL_EXTENSION: ext.name, OVERKILL_EXTENSION_MAIN: path.join(ext.dir, ...ext.manifest.main.split('/')), OVERKILL_EXTENSION_PERMISSIONS: permissions.join(','), NODE_ENV: 'production'};
+    // Use the real directory everywhere: with Node's permission model the
+    // first realpath of the module path must stay inside the allowed roots, and
+    // a symlinked temp root (/var -> /private/var on macOS) otherwise resolves
+    // to an ancestor like /var and the require is refused.
+    let dir = ext.dir;
+    try { dir = fs.realpathSync.native(ext.dir); } catch {}
+    const env = {OVERKILL_EXTENSION: ext.name, OVERKILL_EXTENSION_MAIN: path.join(dir, ...ext.manifest.main.split('/')), OVERKILL_EXTENSION_PERMISSIONS: permissions.join(','), NODE_ENV: 'production'};
     // Only what a Node process needs to run; never the app's secrets or tokens.
     for (const k of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL', 'TZ']) if (process.env[k] !== undefined) env[k] = process.env[k];
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
     // No fallback to an unsandboxed run on failure: an extension could fake the
     // failure to get out of the sandbox. Support is decided up front instead.
     const sandbox = this.sandbox;
-    // Allow both the extension directory as configured and its real path: on
-    // macOS the temp dir is a symlink (/var -> /private/var), and the runtime
-    // requires the module by the configured path, which the real path alone
-    // does not cover (ERR_ACCESS_DENIED on realpathSync).
-    const readable = new Set([RUNTIME, ext.dir, fs.realpathSync.native(ext.dir)]);
-    const execArgv = sandbox ? ['--permission', ...[...readable].map(p => `--allow-fs-read=${p}`)] : [];
+    const execArgv = sandbox ? ['--permission', `--allow-fs-read=${RUNTIME}`, `--allow-fs-read=${dir}`] : [];
     let child;
-    try { child = fork(RUNTIME, [], {cwd: ext.dir, env, execArgv, silent: true, serialization: 'json', windowsHide: true}); }
+    try { child = fork(RUNTIME, [], {cwd: dir, env, execArgv, silent: true, serialization: 'json', windowsHide: true}); }
     catch (error) { ext.lastError = `Could not start: ${error.message}`; ext.status = 'crashed'; return; }
     ext.child = child; ext.status = 'starting'; ext.sandboxed = sandbox; ext.killReason = null; ext.startedAt = this.now(); ext.handlers = new Set(); ext.subscribed = false; ext.stopping = false; ext.stderr = '';
     const capture = stream => {
