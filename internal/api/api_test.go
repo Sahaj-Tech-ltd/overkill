@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Sahaj-Tech-ltd/overkill/internal/agent"
@@ -1254,16 +1255,23 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 	return s, ts
 }
 
-// mockSessionStore is a minimal in-memory session store for testing.
+// mockSessionStore is a minimal in-memory session store for testing. The
+// server persists from request goroutines while tests read, so the map needs
+// the same locking a real store has.
 type mockSessionStore struct {
+	mu       sync.Mutex
 	sessions map[string]*session.Session
 }
 
 func (m *mockSessionStore) Create(_ context.Context, s *session.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.sessions[s.ID] = s
 	return nil
 }
 func (m *mockSessionStore) Load(_ context.Context, id string) (*session.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	s, ok := m.sessions[id]
 	if !ok {
 		return nil, fmt.Errorf("session not found")
@@ -1271,10 +1279,14 @@ func (m *mockSessionStore) Load(_ context.Context, id string) (*session.Session,
 	return s, nil
 }
 func (m *mockSessionStore) Save(_ context.Context, s *session.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.sessions[s.ID] = s
 	return nil
 }
 func (m *mockSessionStore) List(_ context.Context, _ session.ListOptions) ([]*session.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var result []*session.Session
 	for _, s := range m.sessions {
 		result = append(result, s)
@@ -1282,6 +1294,8 @@ func (m *mockSessionStore) List(_ context.Context, _ session.ListOptions) ([]*se
 	return result, nil
 }
 func (m *mockSessionStore) Delete(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.sessions, id)
 	return nil
 }
