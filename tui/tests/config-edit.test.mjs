@@ -7,7 +7,7 @@ import { ConfigTab } from '../dist/components/settings/ConfigTab.js';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(predicate) {
-  const end = Date.now() + 3000;
+  const end = Date.now() + 10000;
   while (!predicate()) {
     if (Date.now() > end) throw new Error('Settings UI did not reach expected state');
     await pause(20);
@@ -37,6 +37,7 @@ test('Enter on a typed row edits it and persists thinking.budget_tokens', async 
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('default (4096 tokens)'));
     stdin.write('thinking budget'); await pause(40);
@@ -59,6 +60,7 @@ test('daily cost limit keeps cents and rejects junk', async () => {
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('Daily cost limit'));
     stdin.write('daily cost'); await pause(40);

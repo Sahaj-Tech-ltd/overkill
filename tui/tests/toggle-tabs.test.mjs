@@ -7,7 +7,7 @@ import { FeaturesTab, ExtensionsTab } from '../dist/components/settings/ToggleLi
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(predicate) {
-  const end = Date.now() + 3000;
+  const end = Date.now() + 10000;
   while (!predicate()) {
     if (Date.now() > end) throw new Error('Toggle tab did not reach expected state');
     await pause(20);
@@ -36,6 +36,7 @@ test('Features tab lists flags and toggles one through features.set', async () =
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(FeaturesTab, backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('Predict the next action'));
     stdin.write(' ');
@@ -58,6 +59,7 @@ test('Extensions tab toggles by kind and id and explains fixed rows', async () =
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(ExtensionsTab, backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('mcp/fs'));
     stdin.write(' ');

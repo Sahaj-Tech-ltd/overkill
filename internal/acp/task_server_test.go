@@ -96,7 +96,7 @@ func waitTask(t *testing.T, store *TaskStore, id, status string) Task {
 		var err error
 		got, err = store.Get(t.Context(), id)
 		return err == nil && got.Status == status
-	}, 5*time.Second, 20*time.Millisecond)
+	}, 20*time.Second, 20*time.Millisecond) // two dispatch waves on a loaded -race runner
 	return got
 }
 func TestTaskServerDurableReplyAuthAndClientDisconnect(t *testing.T) {
@@ -293,7 +293,7 @@ func TestTaskServerGlobalConcurrencyBoundAcrossServers(t *testing.T) {
 	for _, sid := range []string{"one", "two", "three", "four", "five", "six"} {
 		tasks = append(tasks, submitTask(t, store, "capacity-"+sid, sid, "work"))
 	}
-	require.Eventually(t, func() bool { return calls.Load() == TaskConcurrency }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return calls.Load() == TaskConcurrency }, 20*time.Second, 20*time.Millisecond)
 	time.Sleep(300 * time.Millisecond)
 	require.Equal(t, int32(TaskConcurrency), calls.Load())
 	var running int

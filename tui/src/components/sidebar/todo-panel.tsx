@@ -61,7 +61,9 @@ export function TodoPanel({
         void model.save(editor.text, editor.id).then((saved) => { if (saved) setEditor(null); });
         return;
       }
-      if (key.ctrl && input === "u") { setEditor({ ...editor, text: "" }); return; }
+      // Some terminals deliver Ctrl-U as the raw control byte rather than as
+      // "u" with key.ctrl; both must clear the buffer instead of being typed.
+      if ((key.ctrl && input === "u") || input === "\u0015") { setEditor({ ...editor, text: "" }); return; }
       if (key.backspace || key.delete) { setEditor({ ...editor, text: editor.text.slice(0, -1) }); return; }
       if (!key.ctrl && !key.meta && input) setEditor({ ...editor, text: editor.text + input.replace(/[\r\n]/g, " ") });
       return;

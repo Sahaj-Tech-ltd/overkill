@@ -98,7 +98,14 @@ func TestToolAdapterLiveRemoteAndProtocolFailures(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			output, err := adapter.Execute(ctx, json.RawMessage(`{}`))
-			require.ErrorContains(t, err, tt.expected)
+			if tt.name == "disconnect" {
+				// Which wording arrives depends on whether the read observes
+				// the close or the closed descriptor: both mean the same thing.
+				require.Error(t, err)
+				require.Regexp(t, `connection closed|file already closed`, err.Error())
+			} else {
+				require.ErrorContains(t, err, tt.expected)
+			}
 			require.Nil(t, output, "failed execution must not look like successful JSON output")
 			if tt.name == "is_error" || tt.name == "is_error_empty" {
 				var remote *ToolExecutionError

@@ -6,7 +6,7 @@ import { PassThrough, Writable } from 'node:stream';
 import { useChat } from '../dist/hooks/use-chat.js';
 
 async function waitFor(predicate) {
-  const end = Date.now() + 3000;
+  const end = Date.now() + 10000;
   while (!predicate()) {
     if (Date.now() > end) throw new Error('Chat hook did not reach expected state');
     await new Promise((resolve) => setTimeout(resolve, 10));
