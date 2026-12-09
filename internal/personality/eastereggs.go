@@ -383,7 +383,22 @@ func (mq *MovieQuotes) For(category QuoteCategory) (MovieQuote, bool) {
 		}
 	}
 
-	return pool[mq.rng.Intn(len(pool))], true
+	// Ten random draws all landed on recent lines (a small pool). Repeat
+	// avoidance matters more than surprise, so take the least recently
+	// delivered line rather than drawing blindly: a blind draw could return
+	// the line that was just served.
+	best := pool[0]
+	bestSince := -1
+	for _, q := range pool {
+		since, delivered := mq.used[q.Line]
+		if !delivered {
+			return q, true
+		}
+		if since > bestSince {
+			best, bestSince = q, since
+		}
+	}
+	return best, true
 }
 
 // MarkUsed tracks that a quote was delivered.
