@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -42,7 +43,7 @@ not json
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 `)
 	var out bytes.Buffer
-	if err := runMCPBridge(srv.URL+"/mcp", "tok", in, &out); err != nil {
+	if err := runMCPBridge(context.Background(), srv.URL+"/mcp", "tok", in, &out); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -68,18 +69,18 @@ func TestMCPBridgeReportsRefusalsAndRejectsRemoteURLs(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out bytes.Buffer
-	if err := runMCPBridge(srv.URL, "bad", strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}`+"\n"), &out); err != nil {
+	if err := runMCPBridge(context.Background(), srv.URL, "bad", strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}`+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), `"id":7`) || !strings.Contains(out.String(), "refused") {
 		t.Errorf("want an error response for id 7, got %s", out.String())
 	}
 	for _, u := range []string{"https://example.com/mcp", "http://10.0.0.5:9/mcp", "file:///x"} {
-		if err := runMCPBridge(u, "t", strings.NewReader(""), io.Discard); err == nil {
+		if err := runMCPBridge(context.Background(), u, "t", strings.NewReader(""), io.Discard); err == nil {
 			t.Errorf("%s should be refused", u)
 		}
 	}
-	if err := runMCPBridge("", "", strings.NewReader(""), io.Discard); err == nil {
+	if err := runMCPBridge(context.Background(), "", "", strings.NewReader(""), io.Discard); err == nil {
 		t.Error("missing env should fail")
 	}
 }

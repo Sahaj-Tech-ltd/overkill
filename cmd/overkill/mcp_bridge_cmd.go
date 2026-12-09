@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +27,7 @@ var mcpBridgeCmd = &cobra.Command{
 	Short:  "Relay MCP over stdio to the desktop app's local team bridge",
 	Hidden: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		return runMCPBridge(os.Getenv("OVERKILL_BRIDGE_URL"), os.Getenv("OVERKILL_BRIDGE_TOKEN"), os.Stdin, os.Stdout)
+		return runMCPBridge(cmd.Context(), os.Getenv("OVERKILL_BRIDGE_URL"), os.Getenv("OVERKILL_BRIDGE_TOKEN"), os.Stdin, os.Stdout)
 	},
 }
 
@@ -44,7 +45,7 @@ func bridgeURLAllowed(raw string) error {
 	return errors.New("OVERKILL_BRIDGE_URL must point at this computer (127.0.0.1)")
 }
 
-func runMCPBridge(endpoint, token string, in io.Reader, out io.Writer) error {
+func runMCPBridge(ctx context.Context, endpoint, token string, in io.Reader, out io.Writer) error {
 	if endpoint == "" || token == "" {
 		return errors.New("OVERKILL_BRIDGE_URL and OVERKILL_BRIDGE_TOKEN are required")
 	}
@@ -61,41 +62,58 @@ func runMCPBridge(endpoint, token string, in io.Reader, out io.Writer) error {
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var msg struct {
-			ID json.RawMessage `json:"id"`
-		}
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			write([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`))
-			continue
-		}
-		hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
-		body := []byte(line)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			resp, err := bridgePost(client, endpoint, token, body)
-			if !hasID {
-				return
+	// Reading stdin is blocking and closing it does not reliably wake a read,
+	// so the read happens on its own goroutine and the loop selects on the
+	// context: SIGINT/SIGTERM (main's signal.NotifyContext) then exits the
+	// process instead of leaving it parked on stdin forever.
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line != "" {
+				lines <- line
 			}
-			if err != nil {
-				e, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": err.Error()}})
-				write(e)
-				return
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil // asked to stop
+		case line, ok := <-lines:
+			if !ok {
+				wg.Wait()
+				return scanner.Err()
 			}
-			write(resp)
-		}()
+			var msg struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(line), &msg); err != nil {
+				write([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`))
+				continue
+			}
+			hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
+			body := []byte(line)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, err := bridgePost(ctx, client, endpoint, token, body)
+				if !hasID {
+					return
+				}
+				if err != nil {
+					e, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": err.Error()}})
+					write(e)
+					return
+				}
+				write(resp)
+			}()
+		}
 	}
-	wg.Wait()
-	return scanner.Err()
 }
 
-func bridgePost(client *http.Client, endpoint, token string, body []byte) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+func bridgePost(ctx context.Context, client *http.Client, endpoint, token string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
