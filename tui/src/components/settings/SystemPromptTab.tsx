@@ -15,7 +15,9 @@ export function SystemPromptTab({
   backend,
 }: SystemPromptTabProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { isFocused } = useFocus({ isActive: true });
+  // Ink 6 only marks a pane focused when something focuses it; the settings
+  // pane is the active surface, so it claims focus itself.
+  const { isFocused } = useFocus({ isActive: true, autoFocus: true });
 
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

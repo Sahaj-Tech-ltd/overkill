@@ -37,6 +37,7 @@ test('autonomy select shows labels and persists the next real level', async () =
   stdout.columns = 160; stdout.rows = 70; stdout.isTTY = false;
   const app = render(React.createElement(ConfigTab, { backend, contentHeight: 60 }),
     { stdin, stdout, stderr: stdout, debug: true, patchConsole: false, exitOnCtrlC: false });
+  await pause(60); // the pane claims focus in an effect after the first frame
   try {
     await waitFor(() => output.includes('Default — runs tools without asking'));
     assert.doesNotMatch(output, /acceptEdits/);
