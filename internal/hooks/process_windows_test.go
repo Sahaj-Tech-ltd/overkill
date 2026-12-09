@@ -54,8 +54,20 @@ func TestWindowsPowerShellHookReceivesEvent(t *testing.T) {
 	require.NoError(t, err)
 	warm, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	policy, err := exec.CommandContext(warm, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy").Output()
-	require.NoError(t, err)
+	// A shared CI runner sometimes fails the first PowerShell start (profile,
+	// module path or antivirus); retry before treating the shell as missing.
+	var policy []byte
+	var warmErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		policy, warmErr = exec.CommandContext(warm, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy").Output()
+		if warmErr == nil {
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * 500 * time.Millisecond)
+	}
+	if warmErr != nil {
+		t.Skipf("Windows PowerShell cannot start here (%v); the hook cannot run either", warmErr)
+	}
 	// Hooks deliberately keep the machine execution policy; an unsigned
 	// fixture script cannot run where that policy is AllSigned or Restricted.
 	switch strings.TrimSpace(string(policy)) {

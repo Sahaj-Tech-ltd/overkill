@@ -164,6 +164,7 @@ func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testi
 	defer provider.Close()
 	configure := func(item *instance, role string, remote []config.ACPPeerConfig) {
 		cfg := config.Default()
+		cfg.Session.AutoTitle = false // the test counts provider calls per role; a title call would add one
 		cfg.Rewriter.Enabled = false
 		cfg.Browser.Enabled = false
 		cfg.Slack.Enabled = false

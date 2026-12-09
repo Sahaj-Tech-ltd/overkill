@@ -56,6 +56,11 @@ type Client struct {
 	// onChange, when set by the Manager, is called after the plugin
 	// registers a tool or command.
 	onChange func()
+
+	// exited is closed once Wait has reaped the process. Shutdown waits on it
+	// instead of reading cmd.ProcessState, which cmd.Wait owns.
+	exited     chan struct{}
+	exitedOnce sync.Once
 }
 
 func (c *Client) notifyChange() {
@@ -433,18 +438,17 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	// with a kill escalation; the actual Wait happens elsewhere.
 	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Signal(syscall.SIGTERM)
-		// Give the process up to 3 seconds to exit. If supervise's
-		// Wait hasn't returned by then, escalate to SIGKILL. We don't
-		// wait on Wait here — the supervise goroutine owns it.
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			if c.cmd.ProcessState != nil && c.cmd.ProcessState.Exited() {
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		if c.cmd.ProcessState == nil || !c.cmd.ProcessState.Exited() {
+		// Give the process up to 3 seconds to exit, then escalate to SIGKILL.
+		// Wait belongs to the supervise goroutine, so watch its exit channel
+		// rather than reading cmd.ProcessState, which only Wait may touch.
+		select {
+		case <-c.exitedCh():
+		case <-time.After(3 * time.Second):
 			_ = c.cmd.Process.Kill()
+			select {
+			case <-c.exitedCh():
+			case <-time.After(2 * time.Second):
+			}
 		}
 	}
 	if c.stdin != nil {
@@ -536,5 +540,18 @@ func (c *Client) Wait() error {
 	if c.cmd == nil {
 		return nil
 	}
-	return c.cmd.Wait()
+	err := c.cmd.Wait()
+	c.exitedOnce.Do(func() { close(c.exitedCh()) })
+	return err
+}
+
+// exitedCh reports that Wait has reaped the process. cmd.ProcessState belongs
+// to Wait, so every other goroutine observes exit through this channel.
+func (c *Client) exitedCh() chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.exited == nil {
+		c.exited = make(chan struct{})
+	}
+	return c.exited
 }

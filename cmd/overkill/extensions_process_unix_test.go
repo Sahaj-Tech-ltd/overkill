@@ -69,6 +69,9 @@ func TestActualCLIUnifiedExtensionsInventoryAndPersistentToggle(t *testing.T) {
 	cfg.Agent.DefaultProvider, cfg.Agent.DefaultModel = "fixture", "fixture-model"
 	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", APIKey: "fixture-only", BaseURL: provider.URL, Models: []config.ModelConfig{{ID: "fixture-model", ContextWindow: 32000, MaxOutputTokens: 1024}}}}
 	cfg.MCP.Servers = []config.MCPServer{{Name: "configured-mcp", Command: "must-not-launch", Env: map[string]string{"SECRET": "CLI-PRIVATE-SECRET"}}}
+	// Discovered plugins run unless named in plugins.disabled, so put this one
+	// there: the point of the marker is that a disabled plugin never launches.
+	cfg.Plugins.Disabled = []string{"discovered-plugin"}
 	configPath := filepath.Join(home, "config.toml")
 	require.NoError(t, cfg.Save(configPath))
 	invoke := func(input string, args ...string) ([]byte, error) {

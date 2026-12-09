@@ -136,6 +136,7 @@ func TestSharedRuntimeDAGActualRunStreamMemoryToolsAndReload(t *testing.T) {
 	}))
 	defer fixture.Close()
 	cfg := config.Default()
+	cfg.Session.AutoTitle = false // the title call would be the first request and carries no tools
 	cfg.Agent.DefaultProvider = "fixture"
 	cfg.Agent.DefaultModel = "run-main"
 	cfg.Agent.MaxTurns = 8
