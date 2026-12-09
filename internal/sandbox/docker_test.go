@@ -113,6 +113,19 @@ func TestProbeReasons(t *testing.T) {
 	}
 }
 
+// A configured docker binary that is not on disk must read as "not found",
+// not as a dead engine. An explicit path makes the OS report ENOENT instead
+// of exec.ErrNotFound, which is what Linux runners hit.
+func TestProbeMissingBinaryPath(t *testing.T) {
+	d := newTestDocker(t, config.DefaultSandbox())
+	d.cfg.Docker = filepath.Join(t.TempDir(), "no-such-docker")
+	d.run = d.cli
+	st := d.Probe(context.Background())
+	if st.Available || !strings.Contains(st.Reason, "was not found") {
+		t.Fatalf("missing CLI at a path: %+v", st)
+	}
+}
+
 // TestDockerRunsInContainer runs a real container when Docker is up and the
 // default image is already on this computer (never pulls).
 func TestDockerRunsInContainer(t *testing.T) {
