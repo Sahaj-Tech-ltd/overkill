@@ -1,0 +1,34 @@
+/* Account rail: the first thing in the sidebar. One row per AI account, name
+   whatever you called it, click to open a chat as that account. */
+.accounts-head { display: flex; align-items: center; gap: 6px; }
+.accounts-head .section-label { flex: 1; }
+.accounts-add {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--subtle);
+  font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+}
+.accounts-add:hover { color: var(--text); border-color: var(--brand); background: var(--hover); }
+
+.account-rail { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 10px; }
+
+.account-row {
+  display: grid; grid-template-columns: 8px 1fr auto; align-items: center; gap: 8px;
+  width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; color: var(--soft); font: inherit; text-align: left; cursor: pointer;
+}
+.account-row:hover { background: var(--hover); color: var(--text); }
+.account-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.account-row[aria-current="true"] { background: var(--raised); border-color: var(--line-2); color: var(--text); }
+.account-row .account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-row .account-provider {
+  font-family: var(--mono); font-size: 10px; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--faint); border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 6px;
+}
+.account-row.is-claude .account-provider { color: var(--mauve); border-color: color-mix(in srgb, var(--mauve) 35%, transparent); }
+.account-row.is-codex .account-provider { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 35%, transparent); }
+.account-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 2px transparent; }
+.account-row[data-state="ready"] .account-dot { background: var(--ok); }
+.account-row[data-state="busy"] .account-dot { background: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 25%, transparent); }
+.account-row[data-state="signed-out"] .account-dot { background: var(--bad); }
+.account-empty { padding: 6px 8px; color: var(--faint); font-size: 12px; }

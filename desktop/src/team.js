@@ -253,6 +253,7 @@
     accounts = await hub.accounts();
     renderAccounts();
     for (const account of accounts) loadStatus(account.name);
+    document.dispatchEvent(new CustomEvent('overkill:accounts'));
   }
 
   // --------------------------------------------------- getting-started steps --
@@ -4739,6 +4740,10 @@ ${s.textarea.value}`;
     window.overkill.ide.closeDiffs().catch(() => {});
   });
   // Fan-out and best-of runs keep going across a window reload; pick up their
+  // The sidebar's account rail opens a chat as an account without going
+  // through the team view; share exactly the code path this view uses.
+  window.overkillTeamView = {startSession, reload: reloadAccounts, accounts: () => accounts, statuses};
+
   // state so later events update the dialogs again.
   hub.fanOutState().then(f => { if (f?.active && !fanout) fanout = f; }).catch(() => {});
   hub.bestOfState().then(g => { if (g?.active && !bestof) bestof = g; }).catch(() => {});

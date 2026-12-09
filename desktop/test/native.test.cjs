@@ -236,6 +236,11 @@ test('native window uses bundled backend/database, writes a file, and restores c
   assert.equal(coordinationCalls, 1, 'request must execute the recipient through the real provider exactly once');
   await assert.rejects(window.evaluate(({sessionID}) => window.overkill.sendPeer({sessionID, to: 'backend', message: 'forged', key: 'bad', from: 'backend'}), {sessionID: frontendID}), /Invalid coordination request/);
   await window.screenshot({path: path.resolve(__dirname, '../../.cache/desktop-agents-acceptance.png')});
+  // The team panel is closed by default now: the chat owns the window until
+  // you ask for the team.
+  await window.locator('#agents-panel').waitFor({state: 'hidden'});
+  await window.locator('#agents-toggle').click();
+  await window.locator('#agents-panel').waitFor({state: 'visible'});
   await window.locator('#agents-panel').evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
   await window.screenshot({path: path.resolve(__dirname, '../../.cache/desktop-agents-correspondence.png')});
   await application.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(860, 700));
