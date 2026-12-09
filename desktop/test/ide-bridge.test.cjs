@@ -49,6 +49,10 @@ async function setup(options = {}) {
       ws.onerror = () => {};
       await new Promise((resolve, reject) => {
         ws.onopen = resolve;
+        // A refused handshake (401) surfaces as 'error' on some runtimes and as
+        // 'error' then 'close' on others; without this a caller waiting for
+        // 'close' alone hangs forever.
+        ws.onerror = () => reject(Object.assign(new Error('closed'), {cause: 'handshake refused'}));
         ws.onclose = e => { c.closed = e; reject(Object.assign(new Error('closed'), {code: e.code})); };
       });
       ws.onclose = e => { c.closed = e; };
