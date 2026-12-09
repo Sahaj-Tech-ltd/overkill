@@ -463,11 +463,22 @@ func (p *acpCLIProcess) stop() error {
 		}
 		// A separate process group lets the test prove children were not orphaned,
 		// and clean up the whole group even if an assertion failed during startup.
-		if err := syscall.Kill(-p.command.Process.Pid, 0); err == nil {
+		// Shutdown is not instantaneous on a loaded -race runner, so give the
+		// group a bounded moment to drain before calling it an orphan.
+		var groupErr error
+		groupDeadline := time.Now().Add(10 * time.Second)
+		for {
+			groupErr = syscall.Kill(-p.command.Process.Pid, 0)
+			if errors.Is(groupErr, syscall.ESRCH) || time.Now().After(groupDeadline) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if groupErr == nil {
 			_ = syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL)
 			p.stopErr = fmt.Errorf("CLI left processes in its process group")
-		} else if !errors.Is(err, syscall.ESRCH) {
-			p.stopErr = fmt.Errorf("inspect CLI child group: %w", err)
+		} else if !errors.Is(groupErr, syscall.ESRCH) {
+			p.stopErr = fmt.Errorf("inspect CLI child group: %w", groupErr)
 		}
 	})
 	return p.stopErr

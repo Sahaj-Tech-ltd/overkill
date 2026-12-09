@@ -36,6 +36,7 @@ test('Features tab lists flags and toggles one through features.set', async () =
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(FeaturesTab, backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('Predict the next action'));
     stdin.write(' ');
@@ -58,6 +59,7 @@ test('Extensions tab toggles by kind and id and explains fixed rows', async () =
     throw new Error(`Unexpected call: ${method}`);
   }};
   const { app, stdin, out } = mount(ExtensionsTab, backend);
+  await pause(250); // let Ink attach its stdin listener before the first key
   try {
     await waitFor(() => out.text.includes('mcp/fs'));
     stdin.write(' ');
