@@ -49,6 +49,7 @@ func TestCoordinationBackgroundExplicitLifecycle(t *testing.T) {
 
 func coordinationConfig(base string) *config.Config {
 	cfg := config.Default()
+	cfg.Session.AutoTitle = false // these tests count provider calls; a title call would add one
 	cfg.Agent.DefaultProvider = "fixture"
 	cfg.Agent.DefaultModel = "backend"
 	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", APIKey: "fixture-only", BaseURL: base}}

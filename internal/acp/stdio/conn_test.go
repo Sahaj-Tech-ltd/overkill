@@ -137,9 +137,9 @@ func TestConnMalformedFrames(t *testing.T) {
 }
 
 func TestConnOversizedFrame(t *testing.T) {
-	old := maxFrameBytes
-	maxFrameBytes = 1024
-	t.Cleanup(func() { maxFrameBytes = old })
+	old := maxFrameBytes.Load()
+	maxFrameBytes.Store(1024)
+	t.Cleanup(func() { maxFrameBytes.Store(old) })
 	p := newRawPeer(t, &echoHandler{notes: make(chan string, 1)})
 	p.send(`{"jsonrpc":"2.0","id":1,"method":"echo","params":{"pad":"` + strings.Repeat("x", 4096) + `"}}`)
 	require.Equal(t, CodeParseError, errorCode(t, p.next()))

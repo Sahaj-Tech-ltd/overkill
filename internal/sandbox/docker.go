@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -90,7 +91,11 @@ func (d *Docker) Probe(ctx context.Context) Status {
 	if err != nil {
 		reason := "the Docker engine is not running (start Docker Desktop or the docker service)"
 		var execErr *exec.Error
-		if errors.As(err, &execErr) || strings.Contains(strings.ToLower(err.Error()), "executable file not found") {
+		// A configured binary that is not there fails three ways: exec.Error
+		// from PATH lookup, a plain ENOENT from an explicit path (Linux), or
+		// Windows' "executable file not found". All of them mean the CLI is
+		// missing, not that the engine is down.
+		if errors.As(err, &execErr) || errors.Is(err, fs.ErrNotExist) || strings.Contains(strings.ToLower(err.Error()), "executable file not found") {
 			reason = fmt.Sprintf("the Docker CLI %q was not found (install Docker, or set security.sandbox.docker)", d.cfg.Docker)
 		} else if ctx.Err() != nil {
 			reason = "the Docker engine did not answer within " + probeTimeout.String()

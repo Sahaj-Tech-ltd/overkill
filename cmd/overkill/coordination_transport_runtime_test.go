@@ -111,6 +111,7 @@ func TestSameHubACPBoundModelRuntimeHandoffAtSafeBoundary(t *testing.T) {
 	}))
 	defer provider.Close()
 	cfg := config.Default()
+	cfg.Session.AutoTitle = false // the title call would be the first request and carries no tools
 	cfg.Agent.DefaultProvider = "fixture"
 	cfg.Agent.DefaultModel = "frontend"
 	cfg.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", BaseURL: provider.URL, APIKey: "fixture-only"}}

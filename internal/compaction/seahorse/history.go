@@ -15,6 +15,11 @@ import (
 
 const markerPrefix = "[seahorse summary "
 
+// depthNoticeSuffix ends the system notice withDepthWarning inserts after the
+// summary marker; withoutDepthNotice matches on it so the notice is never
+// mistaken for history.
+const depthNoticeSuffix = " (memory_search, memory_describe and memory_expand read the stored DAG.)"
+
 // HistoryOptions controls the actual durable DAG compactor. All token bounds are
 // conservative estimates, not a claim of exact provider billing/tokenization.
 type HistoryOptions struct {
@@ -91,13 +96,16 @@ func (c *HistoryCompactor) Compact(ctx context.Context, messages []providers.Mes
 		clone.session = scoped
 		return clone.Compact(context.WithValue(ctx, historyScopeKey{}, ""), messages, model, maxTokens)
 	}
-	fail := func(err error) ([]providers.Message, string, error) { return messages, "", err }
+	// Failures return the caller's input untouched, including any depth notice.
+	original := messages
+	fail := func(err error) ([]providers.Message, string, error) { return original, "", err }
 	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
 	if len(messages) == 0 || len(messages) > c.opts.MaxMessages || maxTokens <= 0 {
 		return fail(fmt.Errorf("seahorse: invalid history/budget"))
 	}
+	messages = withoutDepthNotice(messages)
 	raw, err := json.Marshal(messages)
 	if err != nil {
 		return fail(err)
@@ -307,9 +315,27 @@ func (c *HistoryCompactor) withDepthWarning(output []providers.Message, head Nod
 		return output
 	}
 	out := make([]providers.Message, 0, len(output)+1)
-	out = append(out, output[0], providers.Message{Role: "system", Content: res.DepthWarning + " (memory_search, memory_describe and memory_expand read the stored DAG.)"})
+	out = append(out, output[0], providers.Message{Role: "system", Content: res.DepthWarning + depthNoticeSuffix})
 	return append(out, output[1:]...)
 }
+
+// withoutDepthNotice drops the depth notice withDepthWarning put after the
+// summary marker. The notice is presentation, not history: feeding compacted
+// output back in must not record it as a raw source and shift the lineage.
+func withoutDepthNotice(messages []providers.Message) []providers.Message {
+	if len(messages) < 2 || messages[1].Role != "system" || !strings.HasPrefix(messages[0].Content, markerPrefix) {
+		return messages
+	}
+	notice := messages[1].Content
+	if !strings.HasPrefix(notice, "Your context has been heavily compressed through ") ||
+		!strings.HasSuffix(notice, depthNoticeSuffix) {
+		return messages
+	}
+	out := make([]providers.Message, 0, len(messages)-1)
+	out = append(out, messages[0])
+	return append(out, messages[2:]...)
+}
+
 func summaryMessage(node Node) providers.Message {
 	return providers.Message{Role: "assistant", Content: fmt.Sprintf("%s%s depth=%d]\n%s\n[Compressed memory is fallible. Inspect the stored node and raw source before asserting exact details.]", markerPrefix, node.Hash, node.Summary.Depth, node.Summary.Content)}
 }

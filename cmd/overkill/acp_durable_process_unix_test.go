@@ -25,7 +25,9 @@ import (
 )
 
 func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	// Two race-built CLI processes plus PostgreSQL on a shared runner need more
+	// than the 90s this used to budget for the whole scenario.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	type instance struct {
 		home, workspace, dsn, configPath string
@@ -47,7 +49,11 @@ func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testi
 		peers[i] = item
 	}
 	binary := filepath.Join(t.TempDir(), "overkill")
-	build := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
+	// A cold build on a loaded -race runner outlives the scenario budget, so
+	// compile first with its own clock and time only the run below.
+	buildCtx, buildCancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer buildCancel()
+	build := exec.CommandContext(buildCtx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, string(output))
 	const token = "durable-acceptance-private-token"
@@ -164,6 +170,7 @@ func TestDurableACPTwoProcessesContinueIndependentWorkAndRecoverReceipt(t *testi
 	defer provider.Close()
 	configure := func(item *instance, role string, remote []config.ACPPeerConfig) {
 		cfg := config.Default()
+		cfg.Session.AutoTitle = false // the test counts provider calls per role; a title call would add one
 		cfg.Rewriter.Enabled = false
 		cfg.Browser.Enabled = false
 		cfg.Slack.Enabled = false

@@ -141,7 +141,9 @@ func TestDurableDAGRealProviderWireReloadAndSessionIsolation(t *testing.T) {
 	}
 	// PreserveLast=2 would split the parallel result batch. All four messages,
 	// including the assistant call and both reversed-order results, remain raw.
-	if !reflect.DeepEqual(output[1:], history[len(history)-4:]) {
+	// The summary marker and a possible depth-warning system message precede
+	// them, so compare the tail, not output[1:].
+	if len(output) < 4 || !reflect.DeepEqual(output[len(output)-4:], history[len(history)-4:]) {
 		t.Fatal("tool batch/raw tail changed")
 	}
 	if err = validateToolGroups(output); err != nil {

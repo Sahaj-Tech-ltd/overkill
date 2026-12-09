@@ -47,56 +47,57 @@ import (
 // packages behind a clean API for the Ink TUI to consume.
 type Server struct {
 	// startedAt is when NewServer ran; health.check reports uptime from it.
-	startedAt             time.Time
-	flowQueue             *agent.FlowQueue
-	flowCancel            context.CancelFunc
-	flowDone              chan struct{}
-	dashboardGoalReader   func(context.Context, string) (*agent.Goal, error)
-	goalControls          GoalController
-	dashboardPlanReader   func(context.Context, string) (*plan.Plan, error)
-	callbackDestinations  map[string]string
-	callbackTransport     http.RoundTripper
-	coordinationStore     *coordination.Store
-	canvasStore           *web.CanvasStore
-	backgroundMu          sync.Mutex
-	backgroundStarted     bool
-	backgroundClosed      bool
-	backgroundCancel      context.CancelFunc
-	backgroundDone        chan struct{}
-	backgroundError       bool
-	presenceMu            sync.Mutex
-	presenceObserver      string
-	presenceContext       context.Context
-	closeOnce             sync.Once
-	titles                titleWorker // background model session titles (session_titles.go)
-	admissionMu           sync.Mutex
-	sessionOperations     map[string]bool
-	sessionCancels        map[string]*sessionCancellation
-	mu                    sync.RWMutex
-	configCredentialStore credentials.Store
-	configCreateMu        sync.Mutex // serializes config.create calls to prevent concurrent overwrites (H11)
-	cfg                   *config.Config
-	sessionStore          session.Store
-	agents                map[string]*agent.Agent // session ID → agent
-	retention             sessionRetention        // session.max_sessions passes
-	toolRegistry          *tools.Registry
-	sessionRuntimeFactory SessionRuntimeFactory
-	sessionRuntimes       map[string]*SessionRuntime
-	sessionTools          sessionToolsState // stash.* and snapshots.* RPCs (session_tools.go)
-	mcpCancel             context.CancelFunc
-	mcpDone               chan struct{}
-	mcpManager            *mcp.Manager // MCP server manager (nil when no servers configured)
-	pluginHost            *pluginhost.Host
-	db                    *sql.DB // shared database pool (opened once at startup)
-	httpServer            *http.Server
-	port                  int // protected by mu
-	address               string
-	bridgeAddress         string
-	bridgeCancel          context.CancelFunc
-	bridgeDone            <-chan error
-	authToken             string
-	initErr               error
-	ready                 chan struct{}
+	startedAt                time.Time
+	flowQueue                *agent.FlowQueue
+	flowCancel               context.CancelFunc
+	flowDone                 chan struct{}
+	dashboardGoalReader      func(context.Context, string) (*agent.Goal, error)
+	goalControls             GoalController
+	dashboardPlanReader      func(context.Context, string) (*plan.Plan, error)
+	callbackDestinations     map[string]string
+	callbackTransport        http.RoundTripper
+	coordinationStore        *coordination.Store
+	canvasStore              *web.CanvasStore
+	backgroundMu             sync.Mutex
+	backgroundStarted        bool
+	backgroundClosed         bool
+	backgroundCancel         context.CancelFunc
+	backgroundDone           chan struct{}
+	backgroundError          bool
+	presenceMu               sync.Mutex
+	presenceObserver         string
+	presenceContext          context.Context
+	closeOnce                sync.Once
+	titles                   titleWorker // background model session titles (session_titles.go)
+	admissionMu              sync.Mutex
+	sessionOperations        map[string]*sessionOperation
+	sessionBackgroundWaiters map[string]int
+	sessionCancels           map[string]*sessionCancellation
+	mu                       sync.RWMutex
+	configCredentialStore    credentials.Store
+	configCreateMu           sync.Mutex // serializes config.create calls to prevent concurrent overwrites (H11)
+	cfg                      *config.Config
+	sessionStore             session.Store
+	agents                   map[string]*agent.Agent // session ID → agent
+	retention                sessionRetention        // session.max_sessions passes
+	toolRegistry             *tools.Registry
+	sessionRuntimeFactory    SessionRuntimeFactory
+	sessionRuntimes          map[string]*SessionRuntime
+	sessionTools             sessionToolsState // stash.* and snapshots.* RPCs (session_tools.go)
+	mcpCancel                context.CancelFunc
+	mcpDone                  chan struct{}
+	mcpManager               *mcp.Manager // MCP server manager (nil when no servers configured)
+	pluginHost               *pluginhost.Host
+	db                       *sql.DB // shared database pool (opened once at startup)
+	httpServer               *http.Server
+	port                     int // protected by mu
+	address                  string
+	bridgeAddress            string
+	bridgeCancel             context.CancelFunc
+	bridgeDone               <-chan error
+	authToken                string
+	initErr                  error
+	ready                    chan struct{}
 	// learningStore is wired into every agent created by this server
 	// so the TUI's agent loop can record and retrieve corrections (§6.5).
 	learningStore *learning.Store

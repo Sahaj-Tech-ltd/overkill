@@ -119,7 +119,14 @@ func TestHostLoadsPluginToolsCommandsAndContext(t *testing.T) {
 	host.WaitReady(ctx)
 
 	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) && !(reg.Has("plugin:hostfx:shout") && late.Has("plugin:hostfx:shout") && len(host.SlashCommands()) == 1) {
+	// The plugin's context contribution can land after its tools and commands,
+	// so make the readiness wait cover it too.
+	provider := host.ContextProvider(func(context.Context, string) string { return "BASE" })
+	ready := func() bool {
+		return reg.Has("plugin:hostfx:shout") && late.Has("plugin:hostfx:shout") &&
+			len(host.SlashCommands()) == 1 && strings.Contains(provider(ctx, "s1"), "HOST_FIXTURE_CONTEXT")
+	}
+	for time.Now().Before(deadline) && !ready() {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if !reg.Has("plugin:hostfx:shout") || !late.Has("plugin:hostfx:shout") {
@@ -137,7 +144,6 @@ func TestHostLoadsPluginToolsCommandsAndContext(t *testing.T) {
 	if len(cmds) != 1 || cmds[0].Name != "ping" {
 		t.Fatalf("commands = %+v", cmds)
 	}
-	provider := host.ContextProvider(func(context.Context, string) string { return "BASE" })
 	got := provider(ctx, "s1")
 	if !strings.HasPrefix(got, "BASE") || !strings.Contains(got, "HOST_FIXTURE_CONTEXT") {
 		t.Fatalf("context = %q", got)

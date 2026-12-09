@@ -101,6 +101,9 @@ func rewriterConfig(mask int, url string) *config.Config {
 	conf.Agent.MaxTurns = 1
 	conf.Rewriter = config.RewriterConfig{Enabled: mask&1 != 0, StripSycophancy: mask&2 != 0, AntiPatternGuard: mask&4 != 0, LLMRewrite: mask&8 != 0, Model: "rewrite-model"}
 	conf.Browser.Enabled = false
+	// The intent drift check writes under the workspace from a goroutine that
+	// outlives the turn and races TempDir cleanup; no rewriter test needs it.
+	conf.Drift.IntentEnabled = false
 	conf.Providers = []config.ProviderConfig{{Name: "fixture", Type: "openai", APIKey: "test-only", BaseURL: url, Models: []config.ModelConfig{{ID: "fixture", MaxTokens: 200000, MaxOutputTokens: 4096}}}}
 	return conf
 }

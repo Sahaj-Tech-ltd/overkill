@@ -23,6 +23,9 @@ for (const fixture of [
     const gate = new Promise((resolve) => { release = resolve; });
     const calls = [];
     const backend = {
+      // Post-turn speculation asks the backend for the next step; it is not
+      // what this test measures, but the hook calls it, so answer quietly.
+      async call() { return {}; },
       async *streamCall(method, params) {
         calls.push({ method, params });
         if (fixture.draft) yield { type: 'text', content: fixture.draft };

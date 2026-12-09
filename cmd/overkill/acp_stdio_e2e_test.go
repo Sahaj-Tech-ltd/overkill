@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,12 +62,31 @@ func acpFixture(t *testing.T) *httptest.Server {
 }
 
 // stdioPeer drives one `overkill acp stdio` process.
+// syncBuffer collects a child process's stderr. exec copies into it from its
+// own goroutine while the test reads it, so both sides take the same lock.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type stdioPeer struct {
 	t      *testing.T
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	frames chan map[string]any
-	stderr *strings.Builder
+	stderr *syncBuffer
 	nextID int
 	notes  []map[string]any
 	asked  []map[string]any
@@ -80,7 +100,7 @@ func startStdioPeer(t *testing.T, binary, home, workspace string) *stdioPeer {
 	require.NoError(t, err)
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
-	stderr := &strings.Builder{}
+	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
 	require.NoError(t, cmd.Start())
 	p := &stdioPeer{t: t, cmd: cmd, stdin: stdin, frames: make(chan map[string]any, 256), stderr: stderr}

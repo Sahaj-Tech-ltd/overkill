@@ -31,6 +31,7 @@ type fakeQQ struct {
 	srv *httptest.Server
 
 	mu          sync.Mutex
+	writeMu     sync.Mutex // gorilla websocket allows one writer at a time
 	tokenCalls  int
 	sent        []sentMsg
 	frames      []map[string]any // client -> server frames, all connections
@@ -72,7 +73,7 @@ func startQQ(t *testing.T) *fakeQQ {
 		f.conns = append(f.conns, c)
 		hb := f.heartbeatMs
 		f.mu.Unlock()
-		_ = c.WriteJSON(map[string]any{"op": 10, "d": map[string]any{"heartbeat_interval": hb}})
+		f.writeJSON(c, map[string]any{"op": 10, "d": map[string]any{"heartbeat_interval": hb}})
 		for {
 			var fr map[string]any
 			if err := c.ReadJSON(&fr); err != nil {
@@ -85,14 +86,14 @@ func startQQ(t *testing.T) *fakeQQ {
 			switch int(fr["op"].(float64)) {
 			case 1:
 				if !ignore {
-					_ = c.WriteJSON(map[string]any{"op": 11})
+					f.writeJSON(c, map[string]any{"op": 11})
 				}
 			case 2:
-				_ = c.WriteJSON(map[string]any{"op": 0, "s": 1, "t": "READY", "d": map[string]any{
+				f.writeJSON(c, map[string]any{"op": 0, "s": 1, "t": "READY", "d": map[string]any{
 					"version": 1, "session_id": "sess-1", "user": map[string]any{"id": "1", "username": "okbot", "bot": true}, "shard": []int{0, 1},
 				}})
 			case 6:
-				_ = c.WriteJSON(map[string]any{"op": 0, "s": 50, "t": "RESUMED", "d": ""})
+				f.writeJSON(c, map[string]any{"op": 0, "s": 50, "t": "RESUMED", "d": ""})
 			}
 		}
 	})
@@ -121,6 +122,13 @@ func (f *fakeQQ) push(v any) {
 	f.mu.Lock()
 	c := f.conns[len(f.conns)-1]
 	f.mu.Unlock()
+	f.writeJSON(c, v)
+}
+
+// writeJSON serializes writers: the server goroutine and push() both write.
+func (f *fakeQQ) writeJSON(c *websocket.Conn, v any) {
+	f.writeMu.Lock()
+	defer f.writeMu.Unlock()
 	_ = c.WriteJSON(v)
 }
 

@@ -42,7 +42,7 @@ func (s *Server) refreshRuntimePresence(ctx context.Context) error {
 	s.mu.RUnlock()
 	s.admissionMu.Lock()
 	for id := range states {
-		if s.sessionOperations[id] && states[id] == "ready" {
+		if s.sessionOperations[id] != nil && states[id] == "ready" {
 			states[id] = "busy"
 		}
 	}

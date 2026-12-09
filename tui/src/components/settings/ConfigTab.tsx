@@ -11,6 +11,7 @@ import { useSearchInput } from "../../hooks/useSearchInput.ts";
 import type { BackendClient } from "../../backend/client.ts";
 import { log } from "../../logger.ts";
 import { useTheme } from "../../hooks/use-theme.ts";
+import type { Theme } from "../../themes/definitions.ts";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -178,8 +179,10 @@ function fuzzyMatch(
   return { score, indices };
 }
 
-function highlightText(text: string, indices: number[]): React.JSX.Element[] {
-  const { theme } = useTheme();
+// highlightText renders a label with match ranges emphasised. The theme is a
+// parameter: this is a plain helper, and calling useTheme() here broke the
+// Rules of Hooks as soon as the first search match appeared.
+function highlightText(theme: Theme, text: string, indices: number[]): React.JSX.Element[] {
   if (indices.length === 0) return [<Text key={0}>{text}</Text>];
 
   const parts: React.JSX.Element[] = [];
@@ -243,7 +246,9 @@ export function ConfigTab({
   contentHeight,
 }: ConfigTabProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { isFocused } = useFocus({ isActive: true });
+  // Ink 6 only marks a pane focused when something focuses it; the settings
+  // pane is the active surface, so it claims focus itself.
+  const { isFocused } = useFocus({ isActive: true, autoFocus: true });
 
   // ─── State ─────────────────────────────────────────────────────────────
   const [config, setConfig] = useState<ConfigResponse | null>(null);
@@ -556,9 +561,10 @@ export function ConfigTab({
           security.autonomy_level ?? "supervised",
         ),
       },
-      // The Docker sandbox can be switched on only where Docker can run it;
-      // otherwise the row says why (config.update refuses it too).
-      security.sandbox_enabled || security.sandbox_available
+      // Only a live probe may unlock the toggle: a stale server value of
+      // sandbox_enabled must not make the UI claim isolation is running.
+      // Otherwise the row says why (config.update refuses it too).
+      security.sandbox_available
         ? {
             id: "security.sandbox_enabled",
             label: "Execution sandbox (Docker: shell and pty_shell)",
@@ -809,7 +815,9 @@ export function ConfigTab({
   // ─── Filter settings ────────────────────────────────────────────────────
 
   const filtered = useMemo(() => {
-    const q = isSearchMode ? searchInput.query : "";
+    // The query keeps filtering after ↓ leaves the search box for the list:
+    // dropping it here would silently reselect the first row of the full list.
+    const q = searchInput.query;
     if (q.length === 0) {
       return allSettings.map((s) => ({
         setting: s,
@@ -852,7 +860,6 @@ export function ConfigTab({
   // ─── Keyboard handling ──────────────────────────────────────────────────
 
   useInput((input, key) => {
-    if (!isFocused) return;
 
     if (editing) {
       if (key.return) {
@@ -874,8 +881,10 @@ export function ConfigTab({
       return;
     }
 
-    // Printable chars in list mode → enter search mode
-    if (!isSearchMode && input.length === 1 && input >= " " && input !== "/") {
+    // Printable chars in list mode → enter search mode. A chunk can carry more
+    // than one character (a paste, or a harness writing a whole word at once),
+    // so take the whole printable run rather than only single keystrokes.
+    if (!isSearchMode && input && !key.ctrl && !key.meta && input >= " " && input !== "/" && !/[\x00-\x1f\x7f]/.test(input)) {
       setIsSearchMode(true);
       searchInput.setQuery(input);
       return;
@@ -898,6 +907,12 @@ export function ConfigTab({
       }
       if (key.return) {
         setIsSearchMode(false);
+        return;
+      }
+      // searchInput handles single keys; a multi-character chunk (a paste, or
+      // a harness writing a whole word) is appended here instead of dropped.
+      if (input && input.length > 1 && !key.ctrl && !key.meta && !/[\x00-\x1f\x7f]/.test(input)) {
+        searchInput.setQuery(searchInput.query + input);
         return;
       }
       return;
@@ -1013,7 +1028,7 @@ export function ConfigTab({
         <Box flexGrow={1}>
           <Text color={isSelected ? "white" : undefined} bold={isSelected}>
             {matchIndices.length > 0
-              ? highlightText(setting.label, matchIndices)
+              ? highlightText(theme, setting.label, matchIndices)
               : setting.label}
           </Text>
         </Box>

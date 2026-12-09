@@ -84,6 +84,7 @@ func TestRealHTTPFlowResumesAfterBackendRestartWithToolsAndNoInputReplay(t *test
 	}))
 	defer fixture.Close()
 	cfg := config.Default()
+	cfg.Session.AutoTitle = false // the title call is a second, non-streaming provider request
 	cfg.Agent.DefaultProvider = "fixture"
 	cfg.Agent.DefaultModel = "gpt-4o-mini"
 	cfg.Agent.MaxTurns = 1

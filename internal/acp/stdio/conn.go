@@ -15,7 +15,9 @@ import (
 
 // maxFrameBytes bounds one inbound line. Prompts can carry base64 images, so
 // the limit is generous, but a runaway client cannot exhaust memory.
-var maxFrameBytes = 64 << 20
+var maxFrameBytes atomic.Int64
+
+func init() { maxFrameBytes.Store(64 << 20) }
 
 // RPCError is a JSON-RPC error object.
 type RPCError struct {
@@ -137,7 +139,7 @@ func (c *Conn) readFrame() ([]byte, error) {
 		for {
 			chunk, err := c.in.ReadSlice('\n')
 			if !tooLarge {
-				if len(buf)+len(chunk) > maxFrameBytes {
+				if len(buf)+len(chunk) > int(maxFrameBytes.Load()) {
 					tooLarge, buf = true, nil
 				} else {
 					buf = append(buf, chunk...)

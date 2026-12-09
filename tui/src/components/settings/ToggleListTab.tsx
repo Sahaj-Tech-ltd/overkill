@@ -35,7 +35,9 @@ export function ToggleListTab({
   contentHeight,
 }: ToggleListTabProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { isFocused } = useFocus({ isActive: true });
+  // Ink 6 only marks a pane focused when something focuses it; the settings
+  // pane is the active surface, so it claims focus itself.
+  const { isFocused } = useFocus({ isActive: true, autoFocus: true });
   const [rows, setRows] = useState<ToggleRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function ToggleListTab({
   }, [reload]);
 
   useInput((input, key) => {
-    if (!isFocused || !rows || busy) return;
+    if (!rows || busy) return;
     if (key.upArrow) {
       setSelected((i) => Math.max(0, i - 1));
       return;
