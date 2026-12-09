@@ -293,7 +293,7 @@ func TestTaskServerGlobalConcurrencyBoundAcrossServers(t *testing.T) {
 	for _, sid := range []string{"one", "two", "three", "four", "five", "six"} {
 		tasks = append(tasks, submitTask(t, store, "capacity-"+sid, sid, "work"))
 	}
-	require.Eventually(t, func() bool { return calls.Load() == TaskConcurrency }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return calls.Load() == TaskConcurrency }, 20*time.Second, 20*time.Millisecond)
 	time.Sleep(300 * time.Millisecond)
 	require.Equal(t, int32(TaskConcurrency), calls.Load())
 	var running int

@@ -373,10 +373,25 @@ func TestJSONRPCReadLoopCleanExit(t *testing.T) {
 
 // TestJSONRPCTypedNilError verifies that Call does not return a non-nil
 // error interface wrapping a nil concrete *jsonrpcError (Go typed-nil footgun).
+// writerFunc adapts a function to io.Writer.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 func TestJSONRPCTypedNilError(t *testing.T) {
 	// Use a single pipe: conn reads from pr, we write the response to pw.
 	pr, pw := io.Pipe()
-	conn := newJSONRPCConn(io.Discard, pr) // write side isn't used in this test
+	// Answer only once the request has been written: Call registers its
+	// pending reply before writing, so this cannot race the response arriving
+	// first and being dropped.
+	requested := make(chan struct{}, 1)
+	conn := newJSONRPCConn(writerFunc(func(p []byte) (int, error) {
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
+		return len(p), nil
+	}), pr) // write side only signals this test
 	go func() { _ = conn.readLoop() }()
 	defer conn.close()
 
@@ -389,6 +404,7 @@ func TestJSONRPCTypedNilError(t *testing.T) {
 	}
 	raw, _ := json.Marshal(msg)
 	go func() {
+		<-requested
 		_, _ = pw.Write(append(raw, '\n'))
 	}()
 
