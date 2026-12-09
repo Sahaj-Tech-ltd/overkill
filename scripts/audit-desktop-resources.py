@@ -25,14 +25,39 @@ def dyld_info(path, flags):
     return result.stdout
 
 
+def otool_rpaths(path):
+    """LC_RPATH values from otool, used when dyld_info refuses -rpaths."""
+    try:
+        text = subprocess.run(['/usr/bin/otool', '-l', str(path)],
+                              capture_output=True, text=True, timeout=30, check=True).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return []
+    values, section = [], None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == 'cmd LC_RPATH':
+            section = 'rpath'
+        elif stripped.startswith('cmd '):
+            section = None
+        elif section == 'rpath' and stripped.startswith('path '):
+            values.append(stripped.split()[1].split(' (offset')[0])
+    return values
+
+
 def inspect_binary(path):
     # Older Xcode tools omit rpaths from -dependents; request them explicitly.
-    # macOS 15's dyld_info takes one query per run and rejects the combined
-    # form with exit status 1, which failed every file in the inventory.
+    # macOS 15's dyld_info rejects the combined form (and -rpaths on its own),
+    # so ask one question at a time and treat a refused query as empty.
     try:
         stdout = dyld_info(path, DYLD_QUERIES)
     except subprocess.CalledProcessError:
-        stdout = ''.join(dyld_info(path, [query]) for query in DYLD_QUERIES)
+        chunks = []
+        for query in DYLD_QUERIES:
+            try:
+                chunks.append(dyld_info(path, [query]))
+            except subprocess.CalledProcessError:
+                continue
+        stdout = ''.join(chunks)
     architectures = {}
     current = None
     section = None
@@ -59,6 +84,11 @@ def inspect_binary(path):
                 current['platforms'].append({'name': parts[0], 'minimum': parts[1], 'sdk': parts[2]})
     if not architectures:
         raise ValueError(f'No Mach-O architecture metadata: {path}')
+    if not any(entry['rpaths'] for entry in architectures.values()):
+        fallback = otool_rpaths(path)
+        if fallback:
+            for entry in architectures.values():
+                entry['rpaths'] = list(fallback)
     return architectures
 
 
