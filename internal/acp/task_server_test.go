@@ -96,7 +96,7 @@ func waitTask(t *testing.T, store *TaskStore, id, status string) Task {
 		var err error
 		got, err = store.Get(t.Context(), id)
 		return err == nil && got.Status == status
-	}, 5*time.Second, 20*time.Millisecond)
+	}, 20*time.Second, 20*time.Millisecond) // two dispatch waves on a loaded -race runner
 	return got
 }
 func TestTaskServerDurableReplyAuthAndClientDisconnect(t *testing.T) {
