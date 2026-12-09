@@ -252,7 +252,18 @@ func TestScheduler_Fire(t *testing.T) {
 	s.Start()
 	defer s.Stop()
 
-	time.Sleep(200 * time.Millisecond)
+	// A fixed sleep races the scheduler on a loaded runner: wait for the fire
+	// itself (bounded), then confirm it fired exactly once.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		count := len(fired)
+		mu.Unlock()
+		if count > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	mu.Lock()
 	count := len(fired)
