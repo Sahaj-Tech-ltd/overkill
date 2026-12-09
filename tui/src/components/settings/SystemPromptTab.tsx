@@ -108,7 +108,6 @@ export function SystemPromptTab({
   // ─── Keyboard handling ───────────────────────────────────────────────────
 
   useInput((input, key) => {
-    if (!isFocused) return;
 
     if (editing) {
       if (key.escape) {

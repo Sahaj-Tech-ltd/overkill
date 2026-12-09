@@ -59,7 +59,7 @@ export function ToggleListTab({
   }, [reload]);
 
   useInput((input, key) => {
-    if (!isFocused || !rows || busy) return;
+    if (!rows || busy) return;
     if (key.upArrow) {
       setSelected((i) => Math.max(0, i - 1));
       return;
